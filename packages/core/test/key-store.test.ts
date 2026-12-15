@@ -10,9 +10,12 @@ import {
 const name = KeyStoreEntryName.parse("engagement/0193c0de-0000-7000-8000-000000000000/kek");
 
 describe("KeyStoreEntryName", () => {
-  test.each(["provider/openai", "engagement/abc-1/kek", "a", "x.y_z-1/2"])("accepts %p", (n) => {
-    expect(KeyStoreEntryName.safeParse(n).success).toBe(true);
-  });
+  test.each(["provider/openai", "engagement/abc-1/kek", "a", "x.y_z-1/2", "x".repeat(512)])(
+    "accepts %p",
+    (n) => {
+      expect(KeyStoreEntryName.safeParse(n).success).toBe(true);
+    },
+  );
 
   test.each([
     "",
@@ -22,7 +25,7 @@ describe("KeyStoreEntryName", () => {
     "trailing/",
     "a//b",
     "a\nb",
-    "x".repeat(129),
+    "x".repeat(513),
   ])("refuses %p", (n) => {
     expect(KeyStoreEntryName.safeParse(n).success).toBe(false);
   });

@@ -1,0 +1,47 @@
+import type { Migration } from "#src/migrate.ts";
+
+/**
+ * The engagement database's schema history. Never edit a released migration: add the next one.
+ * Encrypted columns are `BLOB NOT NULL`: even an absent value is sealed, padded to the same size
+ * class as a short present value (cell.ts), so absence does not show in the stored length.
+ * Plaintext columns are ids, our timestamps and our states (see `plaintextAtRest` in core); every
+ * encrypted cell seals a binding of them, so they cannot be changed on disk unnoticed. The
+ * table codecs (tables.ts) derive the same columns from the core schemas, and a test checks that
+ * the two agree.
+ */
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    up: [
+      `CREATE TABLE engagement (
+        id TEXT PRIMARY KEY,
+        name BLOB NOT NULL,
+        classification TEXT NOT NULL,
+        ism_version TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      ) STRICT`,
+      `CREATE TABLE evidence_files (
+        id TEXT PRIMARY KEY,
+        blob_id TEXT NOT NULL UNIQUE,
+        sha256 BLOB NOT NULL,
+        original_path BLOB NOT NULL,
+        media_type BLOB NOT NULL,
+        size_bytes BLOB NOT NULL,
+        ingested_at TEXT NOT NULL,
+        parse_status TEXT NOT NULL
+      ) STRICT`,
+      `CREATE TABLE chunks (
+        id TEXT PRIMARY KEY,
+        file_id TEXT NOT NULL REFERENCES evidence_files (id) ON DELETE CASCADE,
+        text BLOB NOT NULL,
+        page BLOB NOT NULL,
+        line_start BLOB NOT NULL,
+        line_end BLOB NOT NULL,
+        cell_range BLOB NOT NULL,
+        tokens BLOB NOT NULL
+      ) STRICT`,
+      "CREATE INDEX chunks_by_file ON chunks (file_id)",
+    ],
+    down: ["DROP TABLE chunks", "DROP TABLE evidence_files", "DROP TABLE engagement"],
+  },
+];

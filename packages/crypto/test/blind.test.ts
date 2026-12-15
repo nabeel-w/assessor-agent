@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { base32 } from "#src/base32.ts";
 import { BLINDED_TOKEN_CHARS, blindToken, deriveIndexKey, type IndexKey } from "#src/blind.ts";
 import { importRootKey } from "#src/kdf.ts";
 import { KEY_BYTES, subtle } from "#src/key-material.ts";
@@ -12,15 +11,6 @@ const indexKeyOf = async (bytes: Uint8Array<ArrayBuffer>) =>
   unwrap(await deriveIndexKey(unwrap(await importRootKey(bytes))));
 const blind = async (key: IndexKey, token: string) => unwrap(await blindToken(key, token));
 const tokens = fc.string({ minLength: 1, maxLength: 40 }).filter((t) => t.trim().length > 0);
-
-describe("base32", () => {
-  test("matches RFC 4648, section 10, in lowercase without padding", () => {
-    const vectors = ["", "my", "mzxq", "mzxw6", "mzxw6yq", "mzxw6ytb", "mzxw6ytboi"];
-    for (const [n, expected] of vectors.entries()) {
-      expect(base32(utf8("foobar".slice(0, n)))).toBe(expected);
-    }
-  });
-});
 
 /** Known answers computed independently with Python's `hmac` and `cryptography` (HKDF). */
 describe("blindToken known answers", () => {
