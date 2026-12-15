@@ -1,8 +1,9 @@
 import { styleText } from "node:util";
 import type { CheckStatus, DoctorReport } from "#src/doctor/report.ts";
 
-const STATUS_STYLE: Record<CheckStatus, "green" | "yellow" | "dim"> = {
+const STATUS_STYLE: Record<CheckStatus, "green" | "red" | "yellow" | "dim"> = {
   ok: "green",
+  failed: "red",
   not_checked: "yellow",
   skipped: "dim",
 };

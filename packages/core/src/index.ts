@@ -5,5 +5,7 @@ export * from "#src/ids.ts";
 export * from "#src/kdf-params.ts";
 export * from "#src/key-wraps.ts";
 export * from "#src/log-fields.ts";
+export * from "#src/parse.ts";
 export * from "#src/ports/index.ts";
 export * from "#src/result.ts";
+export * from "#src/search-index.ts";
