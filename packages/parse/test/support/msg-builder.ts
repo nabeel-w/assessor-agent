@@ -112,3 +112,21 @@ export function sharedChainMsg(copies: number, size: number): Uint8Array {
     view.setUint32(at + 0x74, view.getUint32((first as number) + 0x74, true), true);
   return bytes;
 }
+
+/**
+ * A `.msg` whose header claims 2^31 FAT sectors behind a DIFAT chain of one sector that names
+ * itself as the next: a reader that trusts the header's counts walks that loop until it runs out
+ * of memory.
+ */
+export function difatLoopMsg(): Uint8Array {
+  const msg = buildMsg({ subject: "s", body: "b" });
+  const loop = msg.byteLength / 512 - 1; // the sector appended below
+  const bytes = new Uint8Array(msg.byteLength + 512);
+  bytes.set(msg);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(msg.byteLength + 127 * 4, loop, true); // every slot names sector 0; next: itself
+  view.setUint32(0x2c, 0x7fffffff, true);
+  view.setUint32(0x44, loop, true);
+  view.setUint32(0x48, 0x7fffffff, true);
+  return bytes;
+}

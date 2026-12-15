@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { ParsedEntry } from "@aa/core";
 import { MEDIA } from "#src/media-types.ts";
+import {
+  deflateTail,
+  insideSpan,
+  junkAfterEntry,
+  localZip64,
+  skipOver,
+  streamedTail,
+} from "./support/hidden-locals.ts";
 import { hiddenAfterDescriptor } from "./support/hostile-zip.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
@@ -91,6 +99,28 @@ describe("zip: entries", () => {
       ["a.txt", "parsed"],
       ["b.txt", "parsed"],
     ]);
+  });
+
+  test("refuses a zip in which a streaming reader would find a record the directory does not list", async () => {
+    // Each lists only visible.txt; Java's ZipInputStream also lists the hidden record (#96 review).
+    const hiding = [insideSpan(), deflateTail(), skipOver(), streamedTail(), streamedTail("d/")];
+    for (const zip of hiding) {
+      expect(errorCode(await parseBytes(zip, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+  });
+
+  test("walks every byte before the directory: junk there is unreadable", async () => {
+    expect(errorCode(await parseBytes(junkAfterEntry(new Uint8Array(0)), MEDIA.zip))).toBe("ok");
+    const junk = junkAfterEntry(new Uint8Array(8));
+    expect(errorCode(await parseBytes(junk, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("reads local sizes from a local Zip64 field, which must agree with the central ones", async () => {
+    const entries = expectOk(await parseBytes(localZip64(), MEDIA.zip)).entries ?? [];
+    expect(entries.map((e) => [e.path[0], e.status, e.sizeBytes])).toEqual([
+      ["visible.txt", "parsed", 5],
+    ]);
+    expect(errorCode(await parseBytes(localZip64(2), MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
   });
 
   test("records an entry whose data is corrupt as failed and goes on", async () => {

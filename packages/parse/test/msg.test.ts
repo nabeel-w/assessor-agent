@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import MsgReaderModule from "@kenjiuno/msgreader";
+import { cfbChains } from "#src/email/cfb-chains.ts";
+import { MAX_DIRECTORY_ENTRIES } from "#src/email/cfb-tree.ts";
 import { msgReaderClass } from "#src/email/msg-reader.ts";
 import { MEDIA } from "#src/media-types.ts";
-import { buildMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
+import { buildMsg, difatLoopMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
 import { doublingDirectoryMsg, sharedSubtreeMsg } from "./support/msg-dag.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
@@ -87,6 +89,17 @@ describe(".msg", () => {
     }
     const badShift = await patched((h) => h.setUint16(0x1e, 13, true));
     expect(errorCode(badShift)).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("the chain check stands alone: it checks the header itself, and caps the directory", () => {
+    const started = performance.now();
+    expect(cfbChains(difatLoopMsg())).toBe("broken");
+    expect(performance.now() - started).toBeLessThan(1_000);
+    const msg = sampleMsg();
+    expect(cfbChains(msg)).toBe("ok");
+    // The sample's directory fills several sectors of 4 entries; a cap of one sector is excess.
+    expect(cfbChains(msg, 4)).toBe("excess");
+    expect(cfbChains(msg, MAX_DIRECTORY_ENTRIES)).toBe("ok");
   });
 
   test("refuses streams that share sectors as a bomb, before msgreader reads them", async () => {

@@ -3,12 +3,13 @@ import { PARSE_ERRORS } from "#src/errors.ts";
 import type { ExpansionBudget } from "#src/tree/budget.ts";
 import { canonicalZip } from "#src/zip/canonical.ts";
 import { readCentralDirectory, type ZipEntry } from "#src/zip/central-directory.ts";
-import { DEFLATED, measureInflated, STORED } from "#src/zip/inflate.ts";
+import { DEFLATED, type InflateFailure, measureInflated, STORED } from "#src/zip/inflate.ts";
 import {
   DATA_DESCRIPTOR_FLAG,
   ENCRYPTED_FLAG,
   LOCAL_BYTES,
-  LOCAL_SIGNATURE,
+  type LocalRecord,
+  readLocal,
   UTF8_FLAG,
 } from "#src/zip/local-header.ts";
 import { unlistedLocals } from "#src/zip/unlisted.ts";
@@ -35,23 +36,27 @@ const agreedFlags = (entry: ZipEntry) =>
   ENCRYPTED_FLAG | DATA_DESCRIPTOR_FLAG | (entry.nameBytes.some((b) => b > 0x7f) ? UTF8_FLAG : 0);
 
 /**
- * True if the local header at `start` describes the entry its central record does, as every
- * honest writer makes it: the same name bytes and method, and the flags in `agreedFlags`. An
- * entry whose sizes follow its data (flag bit 3) and whose central record says it holds no
- * compressed bytes must be stored and say the same in its local header: a reader that takes the
- * local header's sizes (hucre) would otherwise inflate data the central record hides.
+ * True if the local header `local` at `start` describes the entry its central record does, as
+ * every honest writer makes it: the same name bytes and method, and the flags in `agreedFlags`.
+ * Without flag bit 3, the local CRC and both sizes (through a local Zip64 field) must be the
+ * central ones too: a streaming reader (Java's `ZipInputStream`) steps to the next record by the
+ * local size, so a local size short of the central one would have it find a record inside an
+ * entry's data that the directory does not list. An entry whose sizes follow its data (bit 3)
+ * and whose central record says it holds no compressed bytes must be stored and say the same in
+ * its local header: a reader that takes the local header's sizes (hucre) would otherwise inflate
+ * data the central record hides.
  */
-function localAgrees(view: DataView, bytes: Uint8Array, start: number, entry: ZipEntry): boolean {
-  const nameLength = view.getUint16(start + 26, true);
-  const name = bytes.subarray(start + LOCAL_BYTES, start + LOCAL_BYTES + nameLength);
-  const differs = view.getUint16(start + 6, true) ^ entry.flags;
-  if ((differs & agreedFlags(entry)) !== 0) return false;
-  if (view.getUint16(start + 8, true) !== entry.method || !sameBytes(name, entry.nameBytes)) {
-    return false;
+function localAgrees(bytes: Uint8Array, local: LocalRecord, start: number, entry: ZipEntry) {
+  if (((local.flags ^ entry.flags) & agreedFlags(entry)) !== 0) return false;
+  const name = bytes.subarray(start + LOCAL_BYTES, local.nameEnd);
+  if (local.method !== entry.method || !sameBytes(name, entry.nameBytes)) return false;
+  if ((entry.flags & DATA_DESCRIPTOR_FLAG) === 0) {
+    const sizes =
+      local.compressedSize === entry.compressedSize && local.size === entry.declaredSize;
+    return sizes && local.crc32 === entry.crc32;
   }
-  if ((entry.flags & DATA_DESCRIPTOR_FLAG) === 0 || entry.compressedSize !== 0) return true;
-  const localSizes = [view.getUint32(start + 18, true), view.getUint32(start + 22, true)];
-  return entry.method === STORED && localSizes.every((size) => size === 0);
+  if (entry.compressedSize !== 0) return true;
+  return entry.method === STORED && local.compressedSize === 0 && local.size === 0;
 }
 
 /**
@@ -61,13 +66,11 @@ function localAgrees(view: DataView, bytes: Uint8Array, start: number, entry: Zi
 function locate(bytes: Uint8Array, entry: ZipEntry, directoryAt: number): ZipItem | undefined {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const start = entry.localHeaderOffset;
-  if (start + LOCAL_BYTES > directoryAt) return undefined;
-  if (view.getUint32(start, true) !== LOCAL_SIGNATURE) return undefined;
-  const dataStart =
-    start + LOCAL_BYTES + view.getUint16(start + 26, true) + view.getUint16(start + 28, true);
-  const end = dataStart + entry.compressedSize;
-  if (end > directoryAt || !localAgrees(view, bytes, start, entry)) return undefined;
-  return { entry, start, end, data: bytes.subarray(dataStart, end) };
+  const local = readLocal(view, start, directoryAt);
+  if (local === undefined || !localAgrees(bytes, local, start, entry)) return undefined;
+  const end = local.dataStart + entry.compressedSize;
+  if (end > directoryAt) return undefined;
+  return { entry, start, end, data: bytes.subarray(local.dataStart, end) };
 }
 
 /** True if two entries share bytes: the trick behind overlapping-entry zip bombs. */
@@ -87,8 +90,11 @@ export interface OpenedZip {
  * Opens a zip's central directory with every structural check, before anything is inflated: no
  * more entries than `maxEntries`, one end record with the directory right before it, every
  * entry's local header and data before the directory and agreeing with its central record (whose
- * sizes are used throughout, never the local header's), and no two entries sharing bytes, which
- * is refused as a bomb. Local records the directory does not list come back by name, to record.
+ * sizes are used throughout; without flag bit 3 the local header must repeat them), and no two
+ * entries sharing bytes, which is refused as a bomb. Then a streaming reader's walk from the
+ * first byte (`unlistedLocals`) must land on every entry in turn and on the directory: local
+ * records the directory does not list come back by name, to record, and a layout the walk cannot
+ * account for is unreadable.
  */
 export function openZip(bytes: Uint8Array, budget: ExpansionBudget): Result<OpenedZip> {
   const directory = readCentralDirectory(bytes, budget.limits.maxEntries);
@@ -98,7 +104,8 @@ export function openZip(bytes: Uint8Array, budget: ExpansionBudget): Result<Open
   if (located.some((item) => item === undefined)) return err(PARSE_ERRORS.unreadable);
   const items = located as ZipItem[];
   if (overlaps(items)) return err(PARSE_ERRORS.limit);
-  return ok({ items, unlisted: unlistedLocals(bytes, items, offset, budget.limits.maxEntries) });
+  const unlisted = unlistedLocals(bytes, items, offset, budget.limits.maxEntries);
+  return unlisted.ok ? ok({ items, unlisted: unlisted.value }) : unlisted;
 }
 
 /** True for an entry stored or deflated without encryption, the only kinds that are inflated. */
@@ -117,6 +124,34 @@ export function reserveEntry(item: ZipItem, budget: ExpansionBudget): Result<voi
     budget.takeEntryRatio(size, item.data.byteLength) &&
     budget.takeBytes(size);
   return fits ? ok(undefined) : err(PARSE_ERRORS.limit);
+}
+
+/**
+ * True for an entry whose deflate stream decides where a streaming reader (Java's
+ * `ZipInputStream`) goes next: deflated, not encrypted, with its sizes after its data (flag bit
+ * 3). Such a reader inflates it to the stream's real end and reads its data descriptor there, so
+ * the stream must end exactly at the entry's span (`unlistedLocals`): one that cannot be
+ * measured leaves the whole zip unreadable, whether or not the entry is read. Without bit 3 the
+ * reader steps by the local size, which `openZip` has made the central one.
+ */
+export const streamsDeflate = (entry: ZipEntry) =>
+  entry.method === DEFLATED &&
+  (entry.flags & (ENCRYPTED_FLAG | DATA_DESCRIPTOR_FLAG)) === DATA_DESCRIPTOR_FLAG;
+
+/** The error for an entry that does not inflate to its declared size: `over` is a broken limit. */
+export const inflateError = (failure: InflateFailure): Result<never> =>
+  err(failure === "over" ? PARSE_ERRORS.limit : PARSE_ERRORS.unreadable);
+
+/**
+ * Reserves one entry (`reserveEntry`) and measures it by inflating it up to its declared size and
+ * no further, keeping nothing: an error unless it inflates to exactly that size, its deflate
+ * stream ending on its last byte.
+ */
+export function measureEntry(item: ZipItem, budget: ExpansionBudget): Result<void> {
+  const reserved = reserveEntry(item, budget);
+  if (!reserved.ok) return reserved;
+  const failure = measureInflated(item.data, item.entry.method, item.entry.declaredSize);
+  return failure === undefined ? ok(undefined) : inflateError(failure);
 }
 
 /** A zip-based document after `verifyZipContainer`: the only bytes its leaf parser is given. */
@@ -157,11 +192,8 @@ export function verifyZipContainer(
   if (hasDuplicateNames(items)) return err(PARSE_ERRORS.unreadable);
   for (const item of items) {
     if (!canInflate(item.entry)) return err(PARSE_ERRORS.unreadable);
-    const reserved = reserveEntry(item, budget);
-    if (!reserved.ok) return reserved;
-    const failure = measureInflated(item.data, item.entry.method, item.entry.declaredSize);
-    if (failure === "over") return err(PARSE_ERRORS.limit);
-    if (failure === "corrupt") return err(PARSE_ERRORS.unreadable);
+    const measured = measureEntry(item, budget);
+    if (!measured.ok) return measured;
   }
   const canonical = canonicalZip(items);
   if (canonical === undefined || canonical.byteLength > bytes.byteLength) {

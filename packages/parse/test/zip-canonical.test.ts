@@ -7,6 +7,7 @@ import { ExpansionBudget } from "#src/tree/budget.ts";
 import { verifyZipContainer } from "#src/zip/verify.ts";
 import { canonicalLeaf, isCanonical } from "./support/canonical-leaf.ts";
 import { FIXTURES } from "./support/fixtures.ts";
+import { deflateTail, insideSpan, skipOver, streamedTail } from "./support/hidden-locals.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { buildZip, concat, dropFirstRecord, nestZip, type ZipSpec } from "./support/zip-builder.ts";
 
@@ -143,6 +144,9 @@ describe("zip layouts no honest writer produces are refused", () => {
     ],
     ["a local header whose method differs", patched(base, [[8, 0, 16]])],
     ["a local header whose name differs", patched(base, [[30, 0x5c, 8]])],
+    ["a local header whose CRC differs", patched(base, [[14, 1, 32]])],
+    ["a local compressed size short of the central one", patched(base, [[18, 1, 32]])],
+    ["a local uncompressed size other than the central one", patched(base, [[22, 1, 32]])],
     [
       "a deflated entry flagged for a data descriptor with central sizes 0",
       patched(base, [
@@ -179,6 +183,15 @@ describe("zip layouts no honest writer produces are refused", () => {
     expect(calls()).toEqual([]);
   });
 
+  test.each([
+    ["a stored entry whose local size stops short of its central span", insideSpan],
+    ["a deflated entry whose central span runs past its stream", deflateTail],
+    ["an unlisted record whose data runs over a listed entry", skipOver],
+    ["a streamed entry whose stream ends inside its span", streamedTail],
+  ])("%s, which hides a record a streaming reader finds", (_, build) => {
+    expect(errorCode(verify(build()))).toBe(UNREADABLE);
+  });
+
   test("an honest DOCX built the same way passes", async () => {
     expect(errorCode(await parseWithLeaves(base, MEDIA.docx).result)).toBe("ok");
   });
@@ -212,6 +225,21 @@ describe("files a document holds outside its package are listed, unread", () => 
       ],
     });
     expect(calls()).toHaveLength(1);
+  });
+
+  test("under the label and signature folders, unless they are those parts", async () => {
+    const hidden = [
+      "docMetadata/payload.exe",
+      "_xmlsignatures/payload.exe",
+      "_xmlsignatures/a/b.xml",
+    ];
+    const parts = ["docMetadata/LabelInfo.xml", "_xmlsignatures/sig1.xml"];
+    const named = [...hidden, ...parts, "_xmlsignatures/_rels/origin.sigs.rels"];
+    const { result } = parseWithLeaves(docx(...named.map((name) => ({ name }))), MEDIA.zip);
+    const entries = expectOk(await result).entries ?? [];
+    expect(entries.map((entry) => [entry.path, entry.status])).toEqual(
+      hidden.map((name) => [[name], "unsupported"]),
+    );
   });
 
   test("with local records its directory does not list, recorded as refused", async () => {

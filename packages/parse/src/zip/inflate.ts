@@ -8,9 +8,33 @@ const INPUT_STEP = 16 * 1024;
 
 /**
  * Why an entry gave no data: `over` if it would inflate past its declared size (a lying header),
- * `corrupt` if the data is not valid or ends short of that size.
+ * `corrupt` if the data is not valid, ends short of that size, or holds bytes after the end of
+ * its deflate stream.
  */
 export type InflateFailure = "over" | "corrupt";
+
+/**
+ * fflate's own state on an `Inflate` (0.8.4, `inflt`): `s.f` is 1 once the final block has begun,
+ * `s.l` is set while a block is open, `s.p` is the bit position in `p`, the input not yet used.
+ * fflate's typed API does not expose where a stream ends, so this is read only to fail closed: if
+ * a release changes it, every deflated entry reads as corrupt, and the tests say so.
+ */
+interface InflaterState {
+  readonly s?: { readonly f?: number; readonly l?: unknown; readonly p?: number };
+  readonly p?: Uint8Array;
+}
+
+/**
+ * True if the inflater's stream has ended (its final block is complete) on the last byte it was
+ * given. A streaming reader (Java's `ZipInputStream`) steps to its next record from the real end
+ * of a deflate stream, not from the entry's declared size, so bytes left after it could hold a
+ * record the directory does not list. fflate ignores them; here they make the entry corrupt.
+ */
+function endsExactly(inflater: Inflate): boolean {
+  const { s, p } = inflater as unknown as InflaterState;
+  if (s?.f !== 1 || s.l || s.p === undefined || p === undefined) return false;
+  return p.byteLength === Math.ceil(s.p / 8);
+}
 
 /** Thrown from the output handler to stop inflating as soon as the output passes its size. */
 class OverSize extends Error {}
@@ -48,7 +72,7 @@ function inflateTo(
   } catch (cause) {
     return cause instanceof OverSize ? "over" : "corrupt";
   }
-  return written === size ? undefined : "corrupt";
+  return written === size && endsExactly(inflater) ? undefined : "corrupt";
 }
 
 /** Inflates one entry to exactly `size` bytes, or says why it cannot. */

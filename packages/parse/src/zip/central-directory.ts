@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
 import { UTF8_FLAG } from "#src/zip/local-header.ts";
+import { u64, zip64Fields } from "#src/zip/zip64.ts";
 
 /** One file record of a zip's central directory. Sizes are declared, so never trusted alone. */
 export interface ZipEntry {
@@ -25,7 +26,6 @@ const ZIP64_LOCATOR_BYTES = 20;
 const ZIP64_EOCD_SIGNATURE = 0x06064b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const CENTRAL_BYTES = 46;
-const ZIP64_EXTRA_ID = 0x0001;
 const U16_MAX = 0xffff;
 const U32_MAX = 0xffffffff;
 const UNIX_HOST = 3;
@@ -43,15 +43,6 @@ export interface CentralDirectory {
 }
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-
-/**
- * A 64-bit field as a number. One past 2^53 is beyond any count, size or offset a file under the
- * limits can hold, so it reads as Infinity: past every limit, never rounded down to fit one.
- */
-function u64(data: DataView, at: number): number {
-  const value = data.getBigUint64(at, true);
-  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : Number.POSITIVE_INFINITY;
-}
 
 /**
  * The end-of-central-directory record: the last end-record signature in the file, which must
@@ -114,18 +105,6 @@ function readDirectory(data: DataView): Directory | undefined {
   const zip64 = zip64Directory(data, eocd);
   const agrees = zip64?.count === count && zip64.size === size && zip64.offset === offset;
   return agrees ? zip64 : undefined;
-}
-
-/** Where each Zip64 extra field (id 0x0001) of one record starts, and how long it is. */
-function zip64Fields(data: DataView, extraStart: number, extraEnd: number) {
-  const fields: { at: number; length: number }[] = [];
-  for (let at = extraStart; at + 4 <= extraEnd; ) {
-    const length = data.getUint16(at + 2, true);
-    if (at + 4 + length > extraEnd) break;
-    if (data.getUint16(at, true) === ZIP64_EXTRA_ID) fields.push({ at: at + 4, length });
-    at += 4 + length;
-  }
-  return fields;
 }
 
 /**

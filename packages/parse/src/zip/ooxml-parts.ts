@@ -5,11 +5,21 @@ import { decodeEntryName, isDirectory } from "#src/zip/names.ts";
 
 /**
  * Where the parts every OOXML package may hold live, besides `[Content_Types].xml`: package and
- * part relationships, document properties, custom XML data, the sensitivity label Office writes
- * on every labelled document (`docMetadata/LabelInfo.xml`) and digital signatures. Folders other
- * tools add (`[trash]/`, `customUI/`) stay outside: no leaf reads them, so they are listed.
+ * part relationships, document properties and custom XML data. Folders other tools add
+ * (`[trash]/`, `customUI/`) stay outside: no leaf reads them, so they are listed.
  */
-const SHARED_ROOTS = ["_rels/", "docProps/", "customXml/", "docMetadata/", "_xmlsignatures/"];
+const SHARED_ROOTS = ["_rels/", "docProps/", "customXml/"];
+
+/**
+ * Parts Office writes in folders of their own, matched by name rather than by folder, so that no
+ * other file can pass for one: the sensitivity label on every labelled document, and a digital
+ * signature's origin part, signatures and their relationships. OPC part names compare without
+ * regard to case, so neither do these.
+ */
+const SHARED_PARTS = [
+  /^docMetadata\/LabelInfo\.xml$/i,
+  /^_xmlsignatures\/(?:[^/]+\.(?:sigs|xml)|_rels\/[^/]+\.rels)$/i,
+];
 
 /** The folder that holds a zip-based document type's own parts: its marker part's folder. */
 const mainRoot = (mediaType: MediaType) => {
@@ -31,7 +41,9 @@ export function foreignParts(
   const main = mainRoot(mediaType);
   const roots = main === undefined ? SHARED_ROOTS : [...SHARED_ROOTS, main];
   const inPackage = (name: string) =>
-    name === "[Content_Types].xml" || roots.some((root) => name.startsWith(root));
+    name === "[Content_Types].xml" ||
+    roots.some((root) => name.startsWith(root)) ||
+    SHARED_PARTS.some((part) => part.test(name));
   return entries
     .filter((entry) => !isDirectory(entry))
     .map(decodeEntryName)
