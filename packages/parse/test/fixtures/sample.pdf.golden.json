@@ -1,0 +1,17 @@
+{
+  "mediaType": "application/pdf",
+  "segments": [
+    {
+      "text": "Example Agency system security plan\nSection 1: system overview\nThe system processes OFFICIAL information.",
+      "lineStart": 1,
+      "lineEnd": 3,
+      "page": 1
+    },
+    {
+      "text": "Section 2: controls\nISM-0974 multi-factor authentication is enforced.",
+      "lineStart": 1,
+      "lineEnd": 2,
+      "page": 2
+    }
+  ]
+}

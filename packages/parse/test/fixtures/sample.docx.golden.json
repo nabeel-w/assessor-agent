@@ -1,0 +1,45 @@
+{
+  "mediaType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "segments": [
+    {
+      "text": "Example Agency incident response plan",
+      "lineStart": 1,
+      "lineEnd": 1
+    },
+    {
+      "text": "Incidents are reported to the security team within one hour.",
+      "lineStart": 3,
+      "lineEnd": 3
+    },
+    {
+      "text": "Contact:\tsecurity@example.invalid",
+      "lineStart": 4,
+      "lineEnd": 4
+    },
+    {
+      "text": "Severity",
+      "lineStart": 5,
+      "lineEnd": 5
+    },
+    {
+      "text": "Response time",
+      "lineStart": 6,
+      "lineEnd": 6
+    },
+    {
+      "text": "High",
+      "lineStart": 7,
+      "lineEnd": 7
+    },
+    {
+      "text": "1 hour",
+      "lineStart": 8,
+      "lineEnd": 8
+    },
+    {
+      "text": "Reviewed annually.",
+      "lineStart": 9,
+      "lineEnd": 9
+    }
+  ]
+}

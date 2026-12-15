@@ -5,12 +5,16 @@
   "type": "module",
   "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support/testing.ts"
   },
   "imports": {
     "#src/*": "./src/*"
   },
   "dependencies": {
-    "@aa/core": "workspace:*"
+    "@aa/core": "workspace:*",
+    "hucre": "1.4.0",
+    "mammoth": "1.13.1",
+    "unpdf": "3.1.0"
   }
 }

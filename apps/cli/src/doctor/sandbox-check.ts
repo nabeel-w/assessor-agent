@@ -2,7 +2,7 @@ import { parseInSandbox, type RssProbe, SANDBOX_ERRORS } from "@aa/sandbox";
 import type { DoctorCheck } from "#src/doctor/report.ts";
 
 /** Synthetic text the check sends through the sandbox; never client data. */
-const SAMPLE = "aa doctor: parse sandbox check\n";
+const SAMPLE = "aa doctor: parse sandbox check";
 const CHECK_TIMEOUT_MS = 15_000;
 
 export interface SandboxCheckInput {

@@ -1,0 +1,95 @@
+import {
+  err,
+  fromPromise,
+  fromThrowable,
+  ok,
+  type ParsedSegment,
+  type ParserPort,
+  type Result,
+} from "@aa/core";
+import type { PDFDocumentProxy } from "unpdf/pdfjs";
+import { PAGE_LIMIT, toParseFailed } from "#src/failures.ts";
+import { blockSegments, splitLines } from "#src/text/blocks.ts";
+
+export const PDF = "application/pdf";
+
+/** Hard limit before parsing (BUILD-SPEC, Parser isolation: 5,000 PDF pages). */
+export const MAX_PDF_PAGES = 5_000;
+
+/**
+ * PDF.js options. `isEvalSupported: false` is a spec rule; the PDF.js build inside unpdf 3.1.0
+ * has no eval path left, so it is kept for any later build. No font, CMap or WASM location is
+ * given and worker fetches are off, so nothing is ever fetched; system fonts and font faces are
+ * off; PDF.js logs errors only (its warnings would go to stdout, the sandbox's reply channel).
+ */
+export const PDFJS_OPTIONS = {
+  isEvalSupported: false,
+  useWorkerFetch: false,
+  useSystemFonts: false,
+  disableFontFace: true,
+  useWasm: false,
+  isOffscreenCanvasSupported: false,
+  isImageDecoderSupported: false,
+  enableXfa: false,
+  verbosity: 0,
+} as const;
+
+/** One page's text: PDF.js text items in order, with a line break wherever PDF.js ends a line. */
+async function pageText(pdf: PDFDocumentProxy, pageNumber: number): Promise<string> {
+  const page = await pdf.getPage(pageNumber);
+  try {
+    const content = await page.getTextContent();
+    return content.items
+      .map((item) => ("str" in item ? item.str + (item.hasEOL ? "\n" : "") : ""))
+      .join("");
+  } finally {
+    page.cleanup();
+  }
+}
+
+async function pageTexts(pdf: PDFDocumentProxy): Promise<Result<string[]>> {
+  if (pdf.numPages > MAX_PDF_PAGES) return err(PAGE_LIMIT);
+  const texts: string[] = [];
+  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+    texts.push(await pageText(pdf, pageNumber));
+  }
+  return ok(texts);
+}
+
+/**
+ * Opens the document, reads every page's text, and always destroys the document. PDF.js takes
+ * ownership of the buffer it is given and refuses a Node Buffer, so it gets a plain copy.
+ */
+async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
+  const { getDocument } = await import("unpdf/pdfjs");
+  const open = fromThrowable(getDocument, toParseFailed);
+  const opening = open({ ...PDFJS_OPTIONS, data: new Uint8Array(bytes) });
+  if (!opening.ok) return opening;
+  const task = opening.value;
+  try {
+    const opened = await fromPromise(task.promise, toParseFailed);
+    if (!opened.ok) return opened;
+    const read = await fromPromise(pageTexts(opened.value), toParseFailed);
+    return read.ok ? read.value : read;
+  } finally {
+    await task.destroy().catch(() => undefined);
+  }
+}
+
+/**
+ * PDF through the PDF.js build that unpdf ships (imported as `unpdf/pdfjs`; unpdf's own entry
+ * resolves `pdfjs-dist` with `import.meta.resolve`, which the compiled binary's bytecode build
+ * rejects). PDF.js is loaded on first use, so only the parse worker pays for it. Per page, one segment per block of lines, with the page number and the block's line
+ * range within the page.
+ */
+export const pdfParser: ParserPort = {
+  mediaType: PDF,
+  async parse(bytes) {
+    const pages = await readPages(bytes);
+    if (!pages.ok) return pages;
+    const segments: ParsedSegment[] = pages.value.flatMap((text, i) =>
+      blockSegments(splitLines(text)).map((segment) => ({ ...segment, page: i + 1 })),
+    );
+    return ok({ mediaType: PDF, segments });
+  },
+};

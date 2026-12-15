@@ -5,10 +5,10 @@ import { dirname, join, resolve } from "node:path";
 import { parseInSandbox } from "@aa/sandbox";
 import { isCompiledEntryPath, parseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
+import { BINARY, buildBinary } from "./compiled-binary.ts";
 
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
 const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
-const BINARY = resolve(REPO_ROOT, "dist", "host", process.platform === "win32" ? "aa.exe" : "aa");
 const CANARY = `AA-CANARY-${Bun.randomUUIDv7()}`;
 const SAMPLE = new TextEncoder().encode(`synthetic line\n${CANARY}\n`);
 
@@ -20,12 +20,12 @@ const expectParsedSample = (result: Awaited<ReturnType<typeof parseWith>>) =>
     ok: true,
     value: {
       mediaType: "text/plain",
-      segments: [{ text: `synthetic line\n${CANARY}\n`, lineStart: 1, lineEnd: 2 }],
+      segments: [{ text: `synthetic line\n${CANARY}`, lineStart: 1, lineEnd: 2 }],
     },
   });
 
-async function run(argv: string[], env: Record<string, string> = {}) {
-  const child = Bun.spawn(argv, { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+async function run(argv: string[]) {
+  const child = Bun.spawn(argv, { env: {}, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -74,13 +74,7 @@ describe("aa __parse from source", () => {
   });
 });
 
-// The compiled binary, built with the repo's own build:host script, so the flags stay in one place.
-beforeAll(async () => {
-  const { code } = await run([process.execPath, "run", "build:host"], {
-    PATH: process.env.PATH ?? "",
-  });
-  if (code !== 0) throw new Error("bun run build:host failed");
-}, 120_000);
+beforeAll(buildBinary, 120_000);
 
 describe("aa __parse in the compiled binary (self-exec)", () => {
   test("the binary starts itself as the worker and parses", async () => {
