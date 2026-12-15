@@ -43,6 +43,8 @@ describe("check:deps", () => {
     const report = checkDeps(
       repoWith({
         "apps/cli/src/leak.ts": 'import { memoryAssets } from "@aa/controls/testing";\n',
+        "apps/cli/src/leak2.ts":
+          'export * from "@aa/controls/testing";\nconst t = await import("@aa/controls\\\\testing");\n',
         "apps/cli/test/ok.test.ts": 'import { memoryAssets } from "@aa/controls/testing";\n',
         "packages/controls/fixtures/ok.ts": 'export * from "@aa/assets";\n',
       }),
@@ -53,6 +55,24 @@ describe("check:deps", () => {
         line: 1,
         rule: "deps/test-support",
         message: '"@aa/controls/testing" is test support; only test code may import it',
+      },
+      {
+        file: "apps/cli/src/leak2.ts",
+        line: 1,
+        rule: "deps/test-support",
+        message: '"@aa/controls/testing" is test support; only test code may import it',
+      },
+      {
+        file: "apps/cli/src/leak2.ts",
+        line: 2,
+        rule: "deps/graph",
+        message: "apps/cli may not import @aa/controls\\\\testing",
+      },
+      {
+        file: "apps/cli/src/leak2.ts",
+        line: 2,
+        rule: "deps/test-support",
+        message: '"@aa/controls\\\\testing" is test support; only test code may import it',
       },
     ]);
   });

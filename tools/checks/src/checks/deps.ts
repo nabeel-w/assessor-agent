@@ -28,7 +28,7 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
         message: `${file.workspace} may not import ${pkg}`,
       });
     }
-    if (file.area === "src" && TEST_SUPPORT.test(ref.specifier)) {
+    if (file.area === "src" && TEST_SUPPORT.test(withSlashes(ref.specifier))) {
       violations.push({
         file: file.path,
         line: ref.line,

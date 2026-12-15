@@ -9,3 +9,4 @@ export * from "#src/parse.ts";
 export * from "#src/ports/index.ts";
 export * from "#src/result.ts";
 export * from "#src/schemas/ism.ts";
+export * from "#src/search-index.ts";

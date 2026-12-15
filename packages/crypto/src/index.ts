@@ -1,13 +1,22 @@
 /**
- * @aa/crypto: the crypto primitives of BUILD-SPEC, Data security (P1-T1). Keys are opaque,
- * non-extractable `CryptoKey`s behind branded types; failures come back as `Result`.
- * Internal building blocks (raw AES-GCM with a chosen nonce, raw HKDF and raw Argon2id) are not
- * exported, so product code cannot bypass nonces, labels or the Argon2id cost floor.
+ * @aa/crypto: the crypto primitives of BUILD-SPEC, Data security (P1-T1), and the file, token
+ * and vector formats built on them (P1-T3). Keys are opaque, non-extractable `CryptoKey`s behind
+ * branded types; failures come back as `Result`. Internal building blocks (raw AES-GCM with a
+ * chosen nonce, raw HKDF, raw Argon2id and the unencrypted vector shard codec) are not exported,
+ * so product code cannot bypass nonces, labels, the Argon2id cost floor or encryption.
  */
 export { type AssociatedData, type ColumnContext, columnAssociatedData } from "#src/ad.ts";
 export { type AeadKey, importAeadKey, open, SEALED_VERSION, seal } from "#src/aead.ts";
 export { ARGON2_SALT_BYTES, derivePassphraseKey } from "#src/argon2.ts";
+export {
+  BLINDED_TOKEN_CHARS,
+  type BlindedToken,
+  blindToken,
+  deriveIndexKey,
+  type IndexKey,
+} from "#src/blind.ts";
 export { constantTimeEqual } from "#src/compare.ts";
+export { deriveFileKey, type FileKey } from "#src/file-key.ts";
 export {
   aeadKeyLabel,
   deriveAeadKey,
@@ -28,4 +37,18 @@ export {
   type VerifyKey,
   verify,
 } from "#src/sign.ts";
+export {
+  decryptFile,
+  encryptFile,
+  FILE_CHUNK_BYTES,
+  type FileStream,
+  STREAM_HEADER_BYTES,
+} from "#src/stream.ts";
+export {
+  openSignCodes,
+  openVectorShard,
+  type SealedVectorShard,
+  sealVectorShard,
+} from "#src/vector-seal.ts";
+export type { SignCodes, VectorShard } from "#src/vector-shard.ts";
 export { zeroise } from "#src/zeroise.ts";
