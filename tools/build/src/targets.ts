@@ -20,6 +20,6 @@ export function isTarget(value: string): value is Target {
 }
 
 /** Bun appends `.exe` to the outfile for Windows targets; callers use this to find the binary. */
-export function binaryName(target: Target): string {
-  return target.startsWith("bun-windows-") ? "aa.exe" : "aa";
+export function binaryName(target: Target, base = "aa"): string {
+  return target.startsWith("bun-windows-") ? `${base}.exe` : base;
 }
