@@ -10,16 +10,6 @@ import type { CheckReport, Violation } from "#src/types.ts";
  * Relative imports that leave their package but are accepted, each with its reason.
  * Keep this list empty or near it: every entry is a reviewed exception to Amendment A1.
  */
-const RELATIVE_ESCAPE_EXCEPTIONS: readonly { file: string; specifier: string; reason: string }[] = [
-  {
-    file: "apps/cli/src/version.ts",
-    specifier: "../../../package.json",
-    reason: "reads only the product version from the root package.json (from P0-T1)",
-  },
-];
-
-const isException = (file: string, specifier: string) =>
-  RELATIVE_ESCAPE_EXCEPTIONS.some((e) => e.file === file && e.specifier === specifier);
 
 function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
@@ -34,7 +24,7 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
         message: `${file.workspace} may not import ${pkg}`,
       });
     }
-    if (ref.specifier.startsWith(".") && !isException(file.path, ref.specifier)) {
+    if (ref.specifier.startsWith(".")) {
       const target = posix.join(posix.dirname(file.path), ref.specifier);
       if (target !== file.workspace && !target.startsWith(`${file.workspace}/`)) {
         violations.push({
