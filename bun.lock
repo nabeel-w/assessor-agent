@@ -94,6 +94,7 @@
       "dependencies": {
         "@aa/assets": "workspace:*",
         "@aa/core": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/core": {
