@@ -66,6 +66,19 @@ export function installedLicence(repo: Repo, pkg: LockedPackage): InstalledLicen
   return { path, licence, allowed };
 }
 
+/**
+ * How the licence gate judges one locked package: a platform-specific package for another host is
+ * skipped, any other package that is not installed fails, an installed one passes if its licence
+ * is allowed. The release licence report uses the same verdict.
+ */
+export type GateVerdict = "allowed" | "not-allowed" | "not-installed" | "other-platform";
+
+/** The gate's verdict on a locked package, given its installed licence (undefined if none). */
+export function gateVerdict(pkg: LockedPackage, found: InstalledLicence | undefined): GateVerdict {
+  if (found === undefined) return pkg.platformSpecific ? "other-platform" : "not-installed";
+  return found.allowed ? "allowed" : "not-allowed";
+}
+
 /** check:licence — every package installed from bun.lock has an allowed licence. */
 export function checkLicence(repo: Repo): CheckReport {
   const locked = readLockedPackages(repo);
@@ -79,17 +92,19 @@ export function checkLicence(repo: Repo): CheckReport {
   for (const pkg of locked) {
     const id = `${pkg.name}@${pkg.version}`;
     const found = installedLicence(repo, pkg);
+    const verdict = gateVerdict(pkg, found);
+    if (verdict === "other-platform") {
+      skipped++;
+      continue;
+    }
     if (found === undefined) {
-      if (pkg.platformSpecific) skipped++;
-      else {
-        const message = `${id} is in bun.lock but not installed; run bun install --frozen-lockfile`;
-        violations.push({ file: LOCKFILE, line: 0, rule: "licence/not-installed", message });
-      }
+      const message = `${id} is in bun.lock but not installed; run bun install --frozen-lockfile`;
+      violations.push({ file: LOCKFILE, line: 0, rule: "licence/not-installed", message });
       continue;
     }
     const label = found.licence ?? "(none)";
     counts.set(label, (counts.get(label) ?? 0) + 1);
-    if (!found.allowed) {
+    if (verdict === "not-allowed") {
       violations.push({
         file: found.path,
         line: 0,

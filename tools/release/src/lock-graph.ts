@@ -26,27 +26,44 @@ function resolveKey(
   return undefined;
 }
 
+/** The resolved package graph of bun.lock, by bun.lock key. */
+export interface LockGraph {
+  /** Keys the shipped workspaces need directly at run time, sorted. */
+  readonly roots: readonly string[];
+  /** For each package key, the keys of the packages it requires at run time, sorted. */
+  readonly edges: ReadonlyMap<string, readonly string[]>;
+}
+
 /**
- * The bun.lock keys of every third-party package the shipped workspaces need at run time,
- * following dependencies, optional and peer dependencies. Names bun.lock cannot resolve (an
- * optional peer that is not installed) are skipped.
+ * Resolves every dependency, optional and peer dependency in bun.lock to the key Node would load.
+ * Names bun.lock cannot resolve (an optional peer that is not installed) are left out.
  */
-export function runtimeClosure(lock: Lockfile): ReadonlySet<string> {
+export function lockGraph(lock: Lockfile): LockGraph {
   const keys = new Map(lock.packages.map((pkg) => [pkg.key, pkg]));
-  const found = new Set<string>();
-  const queue: string[] = [];
-  const visit = (parent: readonly string[], dep: string) => {
-    const key = resolveKey(keys, parent, dep);
-    if (key === undefined || found.has(key)) return;
-    found.add(key);
-    queue.push(key);
+  const resolveAll = (parent: readonly string[], deps: readonly string[]) => {
+    const found = deps.flatMap((dep) => resolveKey(keys, parent, dep) ?? []);
+    return [...new Set(found)].sort();
   };
-  for (const workspace of lock.workspaces.filter((w) => isShippedWorkspace(w.path))) {
-    const parent = workspace.path === "" ? [] : [workspace.name];
-    for (const dep of workspace.runtime) visit(parent, dep);
-  }
+  const roots = lock.workspaces
+    .filter((w) => isShippedWorkspace(w.path))
+    .flatMap((w) => resolveAll(w.path === "" ? [] : [w.name], w.runtime));
+  const edges = new Map(
+    lock.packages.map((pkg) => [pkg.key, resolveAll(keyToNames(pkg.key), pkg.requires)]),
+  );
+  return { roots: [...new Set(roots)].sort(), edges };
+}
+
+/** The bun.lock keys of every third-party package the shipped workspaces need at run time. */
+export function runtimeClosure(graph: LockGraph): ReadonlySet<string> {
+  const found = new Set(graph.roots);
+  const queue = [...graph.roots];
   for (let key = queue.shift(); key !== undefined; key = queue.shift()) {
-    for (const dep of keys.get(key)?.requires ?? []) visit(keyToNames(key), dep);
+    for (const dep of graph.edges.get(key) ?? []) {
+      if (!found.has(dep)) {
+        found.add(dep);
+        queue.push(dep);
+      }
+    }
   }
   return found;
 }

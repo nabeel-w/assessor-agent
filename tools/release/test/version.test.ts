@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BUN_VERSION_FILE, fromRoot, ReleaseError, runtimeVersion } from "#src/context.ts";
 import { manifestVersion, releaseVersion } from "#src/version.ts";
 
 describe("releaseVersion", () => {
@@ -30,5 +31,16 @@ describe("manifestVersion", () => {
 
   test.each(["", "[]", '{"version":1}', "{}"])("is undefined for %j", (text) => {
     expect(manifestVersion(text)).toBeUndefined();
+  });
+});
+
+describe("runtimeVersion", () => {
+  test("is the running Bun when it is the pinned version", async () => {
+    const pinned = (await Bun.file(fromRoot(BUN_VERSION_FILE)).text()).trim();
+    expect(runtimeVersion(pinned)).toBe(pinned);
+  });
+
+  test("fails when the running Bun is not the pinned version", () => {
+    expect(() => runtimeVersion("0.0.0-other")).toThrow(ReleaseError);
   });
 });

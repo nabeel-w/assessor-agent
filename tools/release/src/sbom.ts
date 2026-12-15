@@ -1,4 +1,4 @@
-import type { PackageRecord } from "#src/inventory.ts";
+import type { Inventory, PackageId, PackageRecord } from "#src/inventory.ts";
 
 /** CycloneDX JSON, spec version 1.6 (https://cyclonedx.org/docs/1.6/json/). */
 export const SBOM_SPEC_VERSION = "1.6";
@@ -8,6 +8,31 @@ export const SBOM_FILE = "sbom.cdx.json";
 export interface Product {
   readonly name: string;
   readonly version: string;
+}
+
+/**
+ * The Bun runtime every binary embeds (`bun build --compile` copies the runtime of the Bun that
+ * builds it). It is not in bun.lock, so the SBOM adds it by hand. Bun's licence page: Bun is MIT
+ * and statically links JavaScriptCore and WebKit (LGPL-2) and other libraries.
+ */
+export const runtimePurl = (version: string) =>
+  `pkg:github/oven-sh/bun@bun-v${encodeURIComponent(version)}`;
+
+/** The SBOM component of the embedded Bun runtime. */
+export function runtimeComponent(version: string): Record<string, unknown> {
+  const purl = runtimePurl(version);
+  return {
+    type: "platform",
+    "bom-ref": purl,
+    name: "bun",
+    version,
+    description:
+      "Bun runtime embedded in every binary. Bun is MIT licensed and statically links " +
+      "JavaScriptCore and WebKit (LGPL-2) and other libraries listed in Bun's licence page.",
+    scope: "required",
+    licenses: [{ expression: "MIT" }],
+    purl,
+  };
 }
 
 /** Subresource-integrity algorithms: CycloneDX name and digest length in bytes. */
@@ -34,8 +59,10 @@ export function integrityHash(integrity: string): { alg: string; content: string
   return { alg: algorithm.name, content: digest.toString("hex") };
 }
 
+const purlOf = (pkg: PackageId) => npmPurl(pkg.name, pkg.version);
+
 function component(pkg: PackageRecord): Record<string, unknown> {
-  const purl = npmPurl(pkg.name, pkg.version);
+  const purl = purlOf(pkg);
   const slash = pkg.name.startsWith("@") ? pkg.name.indexOf("/") : -1;
   const hash = integrityHash(pkg.integrity);
   return {
@@ -53,14 +80,19 @@ function component(pkg: PackageRecord): Record<string, unknown> {
 }
 
 /**
- * A CycloneDX SBOM for the product from its package inventory. Deterministic: the time stamp is
- * SOURCE_DATE_EPOCH and there is no random serial number, so two builds give the same bytes.
+ * A CycloneDX SBOM for the product from its package inventory and the Bun runtime version, with
+ * the dependency graph (product to runtime and direct packages, each package to what it requires).
+ * Deterministic: the time stamp is SOURCE_DATE_EPOCH and there is no random serial number, so two
+ * builds give the same bytes.
  */
 export function buildSbom(
   product: Product,
+  runtimeVersion: string,
   timestamp: string,
-  packages: readonly PackageRecord[],
+  inventory: Inventory,
 ): Record<string, unknown> {
+  const productRef = `${product.name}@${product.version}`;
+  const runtimeRef = runtimePurl(runtimeVersion);
   return {
     bomFormat: "CycloneDX",
     specVersion: SBOM_SPEC_VERSION,
@@ -70,12 +102,20 @@ export function buildSbom(
       tools: { components: [{ type: "application", name: "@aa/tools-release" }] },
       component: {
         type: "application",
-        "bom-ref": `${product.name}@${product.version}`,
+        "bom-ref": productRef,
         name: product.name,
         version: product.version,
       },
     },
-    components: packages.map(component),
+    components: [runtimeComponent(runtimeVersion), ...inventory.packages.map(component)],
+    dependencies: [
+      { ref: productRef, dependsOn: [runtimeRef, ...inventory.direct.map(purlOf)] },
+      { ref: runtimeRef, dependsOn: [] },
+      ...inventory.packages.map((pkg) => ({
+        ref: purlOf(pkg),
+        dependsOn: pkg.dependsOn.map(purlOf),
+      })),
+    ],
   };
 }
 

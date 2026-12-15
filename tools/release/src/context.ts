@@ -43,3 +43,20 @@ export function readProduct(tag: string | undefined): Product {
   if (!checked.ok) throw new ReleaseError(checked.message);
   return { name: PRODUCT_NAME, version: checked.version };
 }
+
+/** The file that pins the Bun version CI builds with. */
+export const BUN_VERSION_FILE = ".bun-version";
+
+/**
+ * The version of the Bun runtime the build embeds: the running Bun, which must be the version
+ * pinned in .bun-version, so the SBOM names the runtime CI actually ships.
+ */
+export function runtimeVersion(running: string = Bun.version): string {
+  const pinned = repo.readText(BUN_VERSION_FILE)?.trim();
+  if (pinned !== running) {
+    throw new ReleaseError(
+      `running Bun ${running}, but ${BUN_VERSION_FILE} pins ${pinned ?? "nothing"}; build with the pinned version`,
+    );
+  }
+  return running;
+}

@@ -4,14 +4,27 @@ import type { Product } from "#src/sbom.ts";
 
 export const LICENCE_REPORT_FILE = "LICENCES.md";
 
-const NOT_INSTALLED = "(not installed on this host)";
-
-/** Packages that break the licence gate: installed here with a licence not on the allow-list. */
+/** Packages that break the licence gate: not allowed, or missing though not platform-specific. */
 export function disallowed(packages: readonly PackageRecord[]): PackageRecord[] {
-  return packages.filter((pkg) => pkg.installed && !pkg.allowed);
+  return packages.filter((pkg) => pkg.verdict === "not-allowed" || pkg.verdict === "not-installed");
 }
 
-const label = (pkg: PackageRecord) => (pkg.installed ? (pkg.licence ?? "(none)") : NOT_INSTALLED);
+/** Licence column and Allowed column of the report, by gate verdict. */
+function columns(pkg: PackageRecord): { licence: string; allowed: string } {
+  switch (pkg.verdict) {
+    case "other-platform":
+      return { licence: "(not installed on this host)", allowed: "not checked" };
+    case "not-installed":
+      return { licence: "(missing: run bun install --frozen-lockfile)", allowed: "**no**" };
+    default:
+      return {
+        licence: pkg.licence ?? "(none)",
+        allowed: pkg.verdict === "allowed" ? "yes" : "**no**",
+      };
+  }
+}
+
+const label = (pkg: PackageRecord) => columns(pkg).licence;
 
 /** Markdown table cells cannot hold a raw `|` or line break. */
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\s+/g, " ");
@@ -32,9 +45,9 @@ function countsTable(packages: readonly PackageRecord[]): string[] {
 
 function packageTable(packages: readonly PackageRecord[]): string[] {
   const rows = packages.map((pkg) => {
-    const verdict = pkg.installed ? (pkg.allowed ? "yes" : "**no**") : "not checked";
+    const { licence, allowed } = columns(pkg);
     const use = pkg.shipped ? "shipped" : "dev only";
-    return `| ${cell(pkg.name)} | ${cell(pkg.version)} | ${cell(label(pkg))} | ${use} | ${verdict} |`;
+    return `| ${cell(pkg.name)} | ${cell(pkg.version)} | ${cell(licence)} | ${use} | ${allowed} |`;
   });
   return ["| Package | Version | Licence | Use | Allowed |", "|---|---|---|---|---|", ...rows];
 }
@@ -43,7 +56,11 @@ function packageTable(packages: readonly PackageRecord[]): string[] {
  * The licence report shipped with a release: totals by licence, then every package. Uses the
  * licence data and allow-list of the tools/checks licence gate, so the two never disagree.
  */
-export function formatLicenceReport(product: Product, packages: readonly PackageRecord[]): string {
+export function formatLicenceReport(
+  product: Product,
+  runtimeVersion: string,
+  packages: readonly PackageRecord[],
+): string {
   const shipped = packages.filter((pkg) => pkg.shipped).length;
   return [
     `# Licence report: ${product.name} ${product.version}`,
@@ -52,7 +69,13 @@ export function formatLicenceReport(product: Product, packages: readonly Package
     `run-time closure, ${packages.length - shipped} used only to build and test it. Licences are`,
     "read from each installed package.json and checked against the allow-list of the repo's",
     "licence gate (tools/checks). Platform-specific packages for other hosts are listed but not",
-    "checked here.",
+    "checked here; any other package that is not installed fails, as in the gate.",
+    "",
+    "## Runtime",
+    "",
+    `Every binary embeds the Bun runtime ${runtimeVersion}. It is not in bun.lock, so the gate`,
+    "does not check it. Bun is MIT licensed and statically links JavaScriptCore and WebKit",
+    "(LGPL-2) and other libraries listed in Bun's licence page.",
     "",
     "## Totals",
     "",

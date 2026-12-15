@@ -60,10 +60,14 @@ export function lockText(): string {
   return body.replace(/\}$/, ",}");
 }
 
-/** A synthetic repo: the bun.lock above and the installed manifests of every package. */
-export function fixtureRepo(): Repo {
+/**
+ * A synthetic repo: the bun.lock above and the installed manifests of every package, except the
+ * one hoisted at `without`, if given.
+ */
+export function fixtureRepo(options: { without?: string } = {}): Repo {
   const files: Record<string, string> = { "bun.lock": lockText() };
   for (const [path, license] of Object.entries(INSTALLED)) {
+    if (path === options.without) continue;
     const name = path.split("/node_modules/").at(-1);
     files[`node_modules/${path}/package.json`] = JSON.stringify({ name, license });
   }

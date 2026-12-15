@@ -52,6 +52,23 @@ describe("parseCommand", () => {
   });
 });
 
+describe("usage text", () => {
+  test("a bad --target prints the release usage, not tools/build's", () => {
+    for (const argv of [
+      ["build", "--target", "bun-linux-x64", "bun-darwin-arm64"],
+      ["reproduce", "--target", "bun-freebsd-x64"],
+    ]) {
+      const parsed = parseCommand(argv);
+      expect(parsed.ok).toBe(false);
+      if (parsed.ok) continue;
+      expect(parsed.message).toContain("usage: bun tools/release/src/cli.ts");
+      expect(parsed.message).not.toContain("tools/build/src/build.ts");
+    }
+    const unknown = parseCommand(["reproduce", "--target", "bun-freebsd-x64"]);
+    expect(unknown.ok ? "" : unknown.message).toStartWith("unknown target: bun-freebsd-x64\n");
+  });
+});
+
 describe("isReleaseDir", () => {
   test("only folders under dist/", () => {
     expect(isReleaseDir("dist/release")).toBe(true);

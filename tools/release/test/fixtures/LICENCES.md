@@ -4,7 +4,13 @@
 run-time closure, 5 used only to build and test it. Licences are
 read from each installed package.json and checked against the allow-list of the repo's
 licence gate (tools/checks). Platform-specific packages for other hosts are listed but not
-checked here.
+checked here; any other package that is not installed fails, as in the gate.
+
+## Runtime
+
+Every binary embeds the Bun runtime 1.4.4. It is not in bun.lock, so the gate
+does not check it. Bun is MIT licensed and statically links JavaScriptCore and WebKit
+(LGPL-2) and other libraries listed in Bun's licence page.
 
 ## Totals
 

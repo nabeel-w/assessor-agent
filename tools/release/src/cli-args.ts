@@ -1,5 +1,5 @@
-import { parseArgs as parseTargets } from "@aa/tools-build/cli-args";
-import type { Target } from "@aa/tools-build/targets";
+import { USAGE as BUILD_USAGE, parseArgs as parseTargets } from "@aa/tools-build/cli-args";
+import { TARGETS, type Target } from "@aa/tools-build/targets";
 import { isSafeRelativePath } from "#src/checksums.ts";
 
 /** Default release folder, relative to the repo root. */
@@ -17,14 +17,17 @@ export type ParsedCommand =
   | { readonly ok: false; readonly message: string };
 
 export const USAGE = `usage: bun tools/release/src/cli.ts <command>
-  build [--out <dir>] [--all | --target <target>...]  reproducible build of every (or the given) target
-  reproduce [--all | --target <target>...]            build twice from clean folders and compare SHA-256
-  sbom [--out <dir>]                                  write the CycloneDX SBOM
-  licences [--out <dir>]                              write the licence report; fails on a disallowed licence
-  checksums [--out <dir>]                             write <dir>/SHA256SUMS over every file in <dir>
-  compare <SHA256SUMS> <SHA256SUMS>                   fail unless the two checksum files list the same files and hashes
-  version [--tag <vX.Y.Z>]                            print the release version; fail if the tag does not match
-<dir> is a folder under dist/ (default ${RELEASE_DIR}).`;
+  build [--out <dir>] [<targets>]   reproducible build of every (or the given) target
+  reproduce [<targets>]             build twice from clean folders and compare SHA-256
+  sbom [--out <dir>]                write the CycloneDX SBOM
+  licences [--out <dir>]            write the licence report; fails on a disallowed or missing package
+  checksums [--out <dir>]           write <dir>/SHA256SUMS over every file in <dir>
+  compare <SHA256SUMS> <SHA256SUMS> fail unless the two checksum files list the same files and hashes
+  version [--tag <vX.Y.Z>]          print the release version; fail if the tag does not match
+<dir> is a folder under dist/ (default ${RELEASE_DIR}).
+<targets> is --all (the default), or --target <target> once per target, for example
+  --target bun-linux-x64 --target bun-darwin-arm64
+targets: ${TARGETS.join(", ")}`;
 
 /** A release folder must be under the repo's dist/, so a clean build can delete it safely. */
 export function isReleaseDir(dir: string): boolean {
@@ -47,9 +50,12 @@ function withOutDir(args: readonly string[]): { outDir: string; rest: string[] }
   return isReleaseDir(outDir) ? { outDir, rest } : `not a folder under dist/: ${outDir}`;
 }
 
+/** The targets, or an error message (tools/build's own usage text replaced by ours). */
 function targetsOf(args: readonly string[]): readonly Target[] | string {
   const parsed = parseTargets(args.length === 0 ? ["--all"] : args);
-  return parsed.ok ? parsed.targets : parsed.message;
+  if (parsed.ok) return parsed.targets;
+  const reason = parsed.message.replace(BUILD_USAGE, "").trim();
+  return reason === "" ? "expected --all or --target <target>, once per target" : reason;
 }
 
 /** Parses the release tool's command line. */
@@ -60,12 +66,12 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
       const out = withOutDir(args);
       if (typeof out === "string") return fail(out);
       const targets = targetsOf(out.rest);
-      if (typeof targets === "string") return { ok: false, message: targets };
+      if (typeof targets === "string") return fail(targets);
       return { ok: true, command: { name, outDir: out.outDir, targets } };
     }
     case "reproduce": {
       const targets = targetsOf(args);
-      if (typeof targets === "string") return { ok: false, message: targets };
+      if (typeof targets === "string") return fail(targets);
       return { ok: true, command: { name, targets } };
     }
     case "sbom":

@@ -12,13 +12,20 @@ publishes anything: creating the GitHub release is a manual step for the owner.
 
 | Trigger | What happens |
 |---|---|
-| Push of a tag `v*` (for example `v0.1.0`) | Full pipeline with signing. The tag must equal `v` + the version in `apps/cli/package.json`, or the run fails. |
-| Manual run (Actions, Release, Run workflow) | Full pipeline with signing, using the version in `apps/cli/package.json`. |
-| Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Full pipeline **without** any signing, so pull-request code never sees a signing secret. |
+| Push of a tag `v*` (for example `v0.1.0`) | The only run that signs. The tag must equal `v` + the version in `apps/cli/package.json`, and the tagged commit must be reachable from `main`, or the run fails before anything is signed. The signing jobs then wait for a reviewer of the `release` environment. |
+| Manual run (Actions, Release, Run workflow) | Unsigned dry run on whatever ref it is started on: build twice, compare, hardened-runtime check, unsigned draft artefact. |
+| Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. No draft artefact. |
+| Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Unsigned dry run, as for a manual run. |
+
+Signing is gated three times: the workflow signs only on a pushed `v*` tag (`SIGNING_EVENT`); the
+signing jobs run in the `release` GitHub environment, which holds the secrets and which the owner
+limits to `v*` tags with a required reviewer; and the `verify` job fails unless the tagged commit
+is on `main`. A tag ruleset limits who can create `v*` tags at all (Owner setup, step 1).
 
 ## Jobs
 
-1. **verify**: `bun run verify`, then the tag and version check.
+1. **verify**: `bun run verify`, then the tag and version check, then (on a tag) the check that
+   the tagged commit is reachable from `main`.
 2. **build (a) and build (b)**: two clean builds on separate fresh `ubuntu-24.04` runners, with no
    cache. Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build command for
    all eight targets (`bun run release build`), writes `sbom.cdx.json`, `LICENCES.md` and
@@ -27,22 +34,34 @@ publishes anything: creating the GitHub release is a manual step for the owner.
 3. **reproducible**: checks every file against its `SHA256SUMS`, then fails unless the two
    `SHA256SUMS` list the same files with the same SHA-256 (`bun run release compare`). This is the
    P7-T1 acceptance criterion "two clean builds produce identical hashes".
-4. **sign-macos** (`macos-15`): codesigns both darwin binaries with the hardened runtime and the JIT
-   entitlements in `tools/release/macos/entitlements.plist`, then notarises them. Each part runs
-   only when its secrets exist, and otherwise prints a notice and passes the binaries on unsigned.
-5. **sign-windows** (`windows-latest`): Authenticode-signs both Windows binaries with an RFC 3161
-   time stamp, when its secrets exist; otherwise a notice.
-6. **draft**: assembles the release folder, keeps the unsigned build's checksums as
-   `SHA256SUMS.reproducible`, writes the final `SHA256SUMS`, signs it with minisign when the key
-   exists, and uploads everything as the artefact `assessor-agent-<version>-draft` (kept 30 days).
+4. **hardened-runtime** (`macos-15` for arm64, `macos-15-intel` for x64; every run, no secrets):
+   signs each darwin binary ad hoc with the hardened runtime and
+   `tools/release/macos/entitlements.plist`, then runs `aa --version` and `aa doctor --offline`.
+   The hardened runtime is enforced for an ad-hoc signature too, so this proves on every pull
+   request that the entitlements are enough. A notice also records whether the binary would run
+   with no entitlements at all.
+5. **sign-macos** (`macos-15`, tag only, `release` environment): codesigns both darwin binaries
+   with the hardened runtime and the entitlements file, then notarises them. Each part runs only
+   when its secrets exist, and otherwise prints a notice and passes the binaries on unsigned.
+   **signed-macos** then runs the signed arm64 and x64 binaries on their own architecture.
+6. **sign-windows** (`windows-2025`, tag only, `release` environment): Authenticode-signs both
+   Windows binaries with an RFC 3161 time stamp, when its secrets exist; otherwise a notice.
+7. **draft** (no secrets): assembles the release folder, keeps the unsigned build's checksums as
+   `SHA256SUMS.reproducible`, writes the final `SHA256SUMS`, and uploads everything as the
+   artefact `assessor-agent-<version>-draft` (kept 30 days). Outside a tag run the macOS and
+   Windows binaries in it are unsigned.
+8. **sign-sums** (tag only, `release` environment): downloads minisign (pinned by SHA-256), signs
+   `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
+   in this job; only the signing step sees the key, which is removed by a trap set before it is
+   written.
 
 ### Contents of the draft artefact
 
 | File | What it is |
 |---|---|
 | `bun-<target>/aa` or `aa.exe`, `aa.map` | The binary and its linked source map, for each of the eight targets |
-| `sbom.cdx.json` | CycloneDX 1.6 SBOM of every package in `bun.lock`: `scope: required` for the run-time closure of the shipped workspaces, `excluded` for build and test tooling; licence and SHA-512 from the lockfile |
-| `LICENCES.md` | Licence report: totals and every package, checked against the licence gate of `tools/checks` |
+| `sbom.cdx.json` | CycloneDX 1.6 SBOM: the embedded Bun runtime (`required`, version from `.bun-version`), and every package in `bun.lock`, `scope: required` for the run-time closure of the shipped workspaces, `excluded` for build and test tooling; licence and SHA-512 from the lockfile; a `dependencies` graph from the product to the runtime and its direct packages and from each package to what it requires |
+| `LICENCES.md` | Licence report: the runtime, totals and every package, with the verdict of the licence gate of `tools/checks` (a package that is missing but not platform-specific fails, as in the gate) |
 | `SHA256SUMS.reproducible` | Checksums of the unsigned, reproducible build |
 | `SHA256SUMS` | Checksums of every file in the draft, signed binaries included |
 | `SHA256SUMS.minisig` | minisign signature of `SHA256SUMS` (only when the key is set) |
@@ -54,9 +73,24 @@ after download.
 
 - **SBOM from `bun.lock`, not syft.** The BUILD-SPEC names syft. The SBOM is instead generated by
   `tools/release` from `bun.lock` and the installed package manifests, with the same parser and
-  licence data as the repo's licence gate. This needs no third-party binary in CI, gives the same
-  bytes on every run (the time stamp is `SOURCE_DATE_EPOCH`, there is no random serial number), and
-  marks which packages ship. syft can still be run by hand on a binary for a second opinion.
+  licence data as the repo's licence gate. Proposed in
+  [decision 0003](decisions/0003-sbom-from-lockfile.md), which needs the owner's sign-off.
+- **The Bun runtime is in the SBOM by hand.** `bun build --compile` embeds the runtime of the Bun
+  that builds, which is not in `bun.lock`. `bun run release sbom` and `licences` fail unless the
+  running Bun is the version in `.bun-version`, so the component names what CI ships. Bun is MIT
+  licensed but statically links JavaScriptCore and WebKit, which are LGPL-2 (Bun's licence page);
+  the SBOM and licence report say so. Whether that needs a notice or relinking offer in the
+  release is an owner decision.
+- **macOS entitlements: `allow-jit` only.** The BUILD-SPEC requires the JIT entitlement. Bun's
+  codesign guide (bun-types docs, `guides/runtime/codesign-macos-executable`) lists four more as
+  "optional, but recommended", with no reason: `allow-unsigned-executable-memory`,
+  `disable-executable-page-protection` (the broadest exemption, which also covers the previous
+  one), `allow-dyld-environment-variables` and `disable-library-validation`. Each weakens the
+  hardened runtime, and the guide's own `codesign` command does not even turn the hardened runtime
+  on. So only `allow-jit` is granted, and the **hardened-runtime** job runs both darwin binaries
+  under the hardened runtime on every pull request. If a Bun upgrade makes that job fail, add
+  `allow-unsigned-executable-memory` first, then `disable-executable-page-protection` only if
+  still needed, and record the failing run here.
 - **minisign is pinned in the workflow only** (version 0.12, by the SHA-256 of its release tarball)
   and downloaded only for the signing step. It is not a project dependency.
 - **Hashing in `tools/release`** uses `Bun.CryptoHasher` directly: it checks public build output in
@@ -65,9 +99,27 @@ after download.
 
 ## Owner setup
 
-Add these in GitHub: Settings, Secrets and variables, Actions. Never commit a key or certificate.
-Each signing step is skipped, with a notice in the run, until its secrets exist, so they can be
-added one at a time.
+Never commit a key or certificate.
+
+1. **Tag ruleset.** Settings, Rules, Rulesets, New tag ruleset: target tags matching `v*`,
+   enforcement Active, rules "Restrict creations", "Restrict updates" and "Restrict deletions",
+   and a bypass list of only the people who may cut a release. Agents and other contributors then
+   cannot push a `v*` tag.
+2. **`release` environment.** Settings, Environments, New environment `release`:
+   - Deployment branches and tags: "Selected branches and tags", add only the tag rule `v*`.
+   - Required reviewers: at least one person who did not write the release (the BUILD-SPEC's two
+     humans for release scripts); tick "Prevent self-review".
+   - Put **every signing secret below in this environment's secrets**, not in repository
+     secrets, and the variables in its variables. A job without `environment: release` (every
+     job a pull request or branch can run) then cannot read them. Delete any copy of them from
+     the repository secrets: a job in the environment also sees repository secrets, and every
+     other job would too.
+3. Add the secrets below to the environment. Each signing step is skipped, with a notice in the
+   run, until its secrets exist, so they can be added one at a time.
+
+On a tag run, the three signing jobs (`sign-macos`, `sign-windows`, then `sign-sums`) wait for a
+reviewer to approve the deployment; approve after checking that `verify`, `reproducible` and
+`hardened-runtime` passed.
 
 ### minisign (signature over `SHA256SUMS`)
 
@@ -75,7 +127,7 @@ added one at a time.
    `minisign -G -W ...` for a key without a password.
 2. Secret `MINISIGN_SECRET_KEY`: the whole content of `minisign.key`.
 3. Secret `MINISIGN_PASSWORD`: its password (leave unset for a `-W` key).
-4. Variable (not secret) `MINISIGN_PUBLIC_KEY`: the public key line from `minisign.pub` (the second
+4. Environment variable (not secret) `MINISIGN_PUBLIC_KEY`: the public key line from `minisign.pub` (the second
    line, starting `RW`). The workflow verifies the new signature with it.
 5. Publish the public key where users will find it (for example `SECURITY.md`) in a separate pull
    request, and keep `minisign.key` offline.
@@ -106,7 +158,7 @@ network, users clear the quarantine attribute instead (P7-T2 documents this for 
 |---|---|---|
 | `WINDOWS_CERTIFICATE_PFX` | secret | Base64 of the code-signing certificate and key as `.pfx` |
 | `WINDOWS_CERTIFICATE_PASSWORD` | secret | The `.pfx` password |
-| `AUTHENTICODE_TIMESTAMP_URL` | variable, optional | RFC 3161 time-stamp server; default `http://timestamp.digicert.com` |
+| `AUTHENTICODE_TIMESTAMP_URL` | environment variable, optional | RFC 3161 time-stamp server; default `http://timestamp.digicert.com` |
 
 Publicly trusted code-signing certificates issued since June 2023 keep the private key in
 hardware (a token, HSM or cloud signing service) and cannot be exported as a `.pfx`. If yours is
@@ -116,10 +168,12 @@ for it rather than weakening the key storage.
 ## Cutting a release
 
 1. In a pull request, set `version` in `apps/cli/package.json` (the single source of the version).
-2. After it is merged to `main`, tag that commit and push the tag:
-   `git tag v0.1.0 && git push origin v0.1.0`.
-3. Wait for the Release workflow. Check that **reproducible** passed, and read the notices: any
-   skipped signing step is listed there.
+2. After it is merged to `main`, tag that commit and push the tag (only people the tag ruleset
+   allows can): `git tag v0.1.0 && git push origin v0.1.0`. A tag on a commit that is not on
+   `main` fails in `verify`.
+3. Wait for the Release workflow. Check that **reproducible** and **hardened-runtime** passed,
+   approve the `release` deployments, and read the notices: any skipped signing step is listed
+   there.
 4. Download the `assessor-agent-<version>-draft` artefact and check it:
    `sha256sum --check SHA256SUMS` and, with the public key,
    `minisign -Vm SHA256SUMS -P <public key>`.
@@ -129,9 +183,10 @@ for it rather than weakening the key storage.
 
 ```sh
 bun run release reproduce --target bun-linux-x64   # two clean builds, compared by SHA-256
+bun run release reproduce --target bun-linux-x64 --target bun-darwin-arm64   # --target once per target
 bun run release build --out dist/release            # all eight targets
 bun run release sbom --out dist/release
-bun run release licences --out dist/release         # fails on a disallowed licence
+bun run release licences --out dist/release         # fails on a disallowed licence or a missing package
 bun run release checksums --out dist/release
 bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
 bun run release version --tag v0.1.0

@@ -11,7 +11,14 @@ import {
   SUMS_FILE,
 } from "#src/checksums.ts";
 import type { Command } from "#src/cli-args.ts";
-import { fromRoot, ReleaseError, readProduct, repo, resolveEpoch } from "#src/context.ts";
+import {
+  fromRoot,
+  ReleaseError,
+  readProduct,
+  repo,
+  resolveEpoch,
+  runtimeVersion,
+} from "#src/context.ts";
 import { epochToIso, reproducibleEnv } from "#src/epoch.ts";
 import { writeSums } from "#src/files.ts";
 import { readInventory } from "#src/inventory.ts";
@@ -87,20 +94,26 @@ export async function run(command: Command): Promise<number> {
       return reproduce(command.targets);
     case "sbom": {
       const timestamp = epochToIso(resolveEpoch(process.env));
-      const sbom = buildSbom(readProduct(undefined), timestamp, inventory());
+      const sbom = buildSbom(readProduct(undefined), runtimeVersion(), timestamp, inventory());
       await writeOut(command.outDir, SBOM_FILE, formatSbom(sbom));
       return 0;
     }
     case "licences": {
-      const packages = inventory();
+      const { packages } = inventory();
       await writeOut(
         command.outDir,
         LICENCE_REPORT_FILE,
-        formatLicenceReport(readProduct(undefined), packages),
+        formatLicenceReport(readProduct(undefined), runtimeVersion(), packages),
       );
       const bad = disallowed(packages);
-      for (const pkg of bad)
-        say(`not allowed: ${pkg.name}@${pkg.version} (${pkg.licence ?? "none"})`);
+      for (const pkg of bad) {
+        const id = `${pkg.name}@${pkg.version}`;
+        say(
+          pkg.verdict === "not-installed"
+            ? `not installed: ${id}; run bun install --frozen-lockfile`
+            : `not allowed: ${id} (${pkg.licence ?? "none"})`,
+        );
+      }
       return bad.length === 0 ? 0 : EXIT_USER;
     }
     case "checksums": {
