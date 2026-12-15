@@ -5,7 +5,9 @@ byte for byte identical, writes a CycloneDX SBOM, a licence report and `SHA256SU
 the owner has given it keys for, and leaves a **draft release as a workflow artefact**. It never
 publishes anything: creating the GitHub release is a manual step for the owner.
 
-- Workflow: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
+- Workflows: [`.github/workflows/release.yml`](../.github/workflows/release.yml), which calls
+  [`.github/workflows/release-sign.yml`](../.github/workflows/release-sign.yml) for the macOS and
+  Windows signing jobs
 - Tool: [`tools/release`](../tools/release) (`bun run release <command>`)
 
 ## When it runs
@@ -17,17 +19,26 @@ publishes anything: creating the GitHub release is a manual step for the owner.
 | Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. No draft artefact. |
 | Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Unsigned dry run, as for a manual run. |
 
-Signing is gated three times: the workflow signs only on a pushed `v*` tag (`SIGNING_EVENT`); the
-signing jobs run in the `release` GitHub environment, which holds the secrets and which the owner
-limits to `v*` tags with a required reviewer; and the `verify` job fails unless the tagged commit
-is on `main`. A tag ruleset limits who can create `v*` tags at all (Owner setup, step 1).
+What stops an unreviewed commit from being signed:
+
+- **The tag ruleset** (Owner setup, step 2) limits who can create a `v*` tag at all.
+- **The `release` environment** (step 3) holds every signing secret, admits only `v*` tags, and
+  makes a second person approve each signing job. That reviewer checks that the run's commit is
+  on `main` (Cutting a release, step 3). These two are the gates.
+- **The workflow** signs only on a pushed `v*` tag (`SIGNING_EVENT`), and the signing jobs repeat
+  that test.
+- **The `verify` job's main check** fails when the tagged commit is not reachable from `main`.
+  This is defence in depth, not a gate: it runs from the tagged commit's own workflow, so a tag
+  on an unreviewed commit could carry a workflow without it, and "on `main`" only means
+  "reviewed" while the `main` ruleset (step 1) blocks direct and force pushes.
 
 ## Jobs
 
 1. **verify**: `bun run verify`, then the tag and version check, then (on a tag) the check that
-   the tagged commit is reachable from `main`.
+   the tagged commit is reachable from `main` (defence in depth, see above).
 2. **build (a) and build (b)**: two clean builds on separate fresh `ubuntu-24.04` runners, with no
-   cache. Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build command for
+   cache (`setup-bun` runs with `no-cache: true` in every release job, so not even the Bun
+   executable comes from the Actions cache). Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build command for
    all eight targets (`bun run release build`), writes `sbom.cdx.json`, `LICENCES.md` and
    `SHA256SUMS`. The build environment also fixes `TZ=UTC` and `LC_ALL=C`; every list the tool
    writes is sorted by code unit, never by locale.
@@ -40,12 +51,15 @@ is on `main`. A tag ruleset limits who can create `v*` tags at all (Owner setup,
    It fails unless the JIT is on (a DFG-compile probe). A notice records how the binary behaves
    with no entitlements at all. macOS does not withhold the JIT from an ad-hoc signature, so the
    real entitlement check is **signed-macos** on a tag run (see Decisions).
-5. **sign-macos** (`macos-15`, tag only, `release` environment): codesigns both darwin binaries
-   with the hardened runtime and the entitlements file, then notarises them. Each part runs only
-   when its secrets exist, and otherwise prints a notice and passes the binaries on unsigned.
-   **signed-macos** then runs the signed arm64 and x64 binaries on their own architecture,
-   with the JIT probe.
-6. **sign-windows** (`windows-2025`, tag only, `release` environment): Authenticode-signs both
+5. **sign-macos** (`macos-15`, tag only, `release` environment, in `release-sign.yml`):
+   codesigns both darwin binaries with the hardened runtime and the entitlements file, then
+   notarises them. Each part runs only when its secrets exist, and otherwise prints a notice and
+   passes the binaries on unsigned. **signed-macos** (no secrets) then checks each binary on its
+   own architecture: `codesign -dvv` must show `Authority=Developer ID Application` and the
+   `runtime` flag, then `aa --version`, `aa doctor --offline` and the JIT probe must pass. It runs
+   only when sign-macos signed with the certificate, so Bun's own ad-hoc signature, which does
+   not apply the JIT restriction, can never pass as the proof.
+6. **sign-windows** (in `release-sign.yml`) (`windows-2025`, tag only, `release` environment): Authenticode-signs both
    Windows binaries with an RFC 3161 time stamp, when its secrets exist; otherwise a notice.
 7. **draft** (no secrets): assembles the release folder, keeps the unsigned build's checksums as
    `SHA256SUMS.reproducible`, writes the final `SHA256SUMS`, and uploads everything as the
@@ -98,7 +112,7 @@ after download.
     Developer-ID-signed arm64 and x64 binaries before anything is published. If it fails, add
     `allow-unsigned-executable-memory` first, then `disable-executable-page-protection` only if
     still needed, and record the failing run here.
-  - The JIT probe (`JIT_PROBE` in the workflow) runs through the binary's embedded Bun
+  - The JIT probe ([`tools/release/macos/jit-probe.cjs`](../tools/release/macos/jit-probe.cjs)) runs through the binary's embedded Bun
     (`BUN_BE_BUN=1`) and fails unless JavaScriptCore's DFG JIT compiles a hot function; without
     JIT memory JavaScriptCore silently falls back to its interpreter, so "it runs" is not enough.
 
@@ -106,25 +120,37 @@ after download.
 
 Never commit a key or certificate.
 
-1. **Tag ruleset.** Settings, Rules, Rulesets, New tag ruleset: target tags matching `v*`,
-   enforcement Active, rules "Restrict creations", "Restrict updates" and "Restrict deletions",
-   and a bypass list of only the people who may cut a release. Agents and other contributors then
-   cannot push a `v*` tag.
-2. **`release` environment.** Settings, Environments, New environment `release`:
+Do steps 1 to 3 **before the first `v*` tag is pushed**.
+
+1. **`main` ruleset.** Settings, Rules, Rulesets, New branch ruleset: target the default branch
+   (`main`), enforcement Active, rules "Restrict deletions", "Block force pushes", "Require a
+   pull request before merging" with at least one required approval ("Dismiss stale pull request
+   approvals when new commits are pushed" and "Require approval of the most recent reviewable
+   push" ticked), and "Require status checks to pass" with the CI checks. Leave the bypass list
+   empty. Without it, "the tagged commit is on `main`" says nothing about review.
+2. **Tag ruleset.** New tag ruleset: target tags matching `v*`, enforcement Active, rules
+   "Restrict creations", "Restrict updates" and "Restrict deletions". On a repository owned by a
+   user account, not an organisation, the bypass list takes roles, GitHub Apps and deploy keys,
+   not individual people: add only the **Repository admin** role, and give admin permission only
+   to the people who may cut a release. Agents and other contributors then cannot push a `v*` tag.
+3. **`release` environment.** Settings, Environments, New environment `release`. Create it before
+   the first tag: when a run names an environment that does not exist, GitHub creates it with no
+   protection rules, and those jobs run with no reviewer.
    - Deployment branches and tags: "Selected branches and tags", add only the tag rule `v*`.
    - Required reviewers: at least one person who did not write the release (the BUILD-SPEC's two
      humans for release scripts); tick "Prevent self-review".
+   - Untick "Allow administrators to bypass configured protection rules". Otherwise the owner, as
+     an admin, can approve their own deployment and skip the second person.
    - Put **every signing secret below in this environment's secrets**, not in repository
      secrets, and the variables in its variables. A job without `environment: release` (every
      job a pull request or branch can run) then cannot read them. Delete any copy of them from
      the repository secrets: a job in the environment also sees repository secrets, and every
      other job would too.
-3. Add the secrets below to the environment. Each signing step is skipped, with a notice in the
+4. Add the secrets below to the environment. Each signing step is skipped, with a notice in the
    run, until its secrets exist, so they can be added one at a time.
 
-On a tag run, the three signing jobs (`sign-macos`, `sign-windows`, then `sign-sums`) wait for a
-reviewer to approve the deployment; approve after checking that `verify`, `reproducible` and
-`hardened-runtime` passed.
+On a tag run the reviewer gets two approval prompts: `sign-macos` and `sign-windows` together,
+then `sign-sums` after `draft`. Approve only after the checks in Cutting a release, step 3.
 
 ### minisign (signature over `SHA256SUMS`)
 
@@ -176,9 +202,13 @@ for it rather than weakening the key storage.
 2. After it is merged to `main`, tag that commit and push the tag (only people the tag ruleset
    allows can): `git tag v0.1.0 && git push origin v0.1.0`. A tag on a commit that is not on
    `main` fails in `verify`.
-3. Wait for the Release workflow. Check that **reproducible** and **hardened-runtime** passed,
-   approve the `release` deployments, and read the notices: any skipped signing step is listed
-   there.
+3. Wait for the Release workflow. The reviewer of the `release` deployments, before approving:
+   - confirms that the run's commit is on `main`: open the commit from the run's summary page;
+     GitHub lists the branches that contain it under the commit message, and `main` must be one
+     (or `git merge-base --is-ancestor <sha> origin/main` after a fetch). Do not rely on the
+     `verify` job's own check for this;
+   - checks that **verify**, **reproducible** and **hardened-runtime** passed;
+   - after the run, reads the notices: any skipped signing step is listed there.
 4. Download the `assessor-agent-<version>-draft` artefact and check it:
    `sha256sum --check SHA256SUMS` and, with the public key,
    `minisign -Vm SHA256SUMS -P <public key>`.
@@ -189,7 +219,7 @@ for it rather than weakening the key storage.
 ```sh
 bun run release reproduce --target bun-linux-x64   # two clean builds, compared by SHA-256
 bun run release reproduce --target bun-linux-x64 --target bun-darwin-arm64   # --target once per target
-bun run release build --out dist/release            # all eight targets
+bun run release build --out dist/release            # all eight targets; --out may come before or after the targets
 bun run release sbom --out dist/release
 bun run release licences --out dist/release         # fails on a disallowed licence or a missing package
 bun run release checksums --out dist/release

@@ -2,8 +2,9 @@
 # chain", Testing, evaluation and release). Jobs, owner steps and secrets: docs/release.md.
 #
 # verify -> two clean builds -> reproducible (identical SHA-256) -> hardened-runtime (no secrets)
-# -> on a pushed v* tag only, in the `release` environment: sign-macos, sign-windows -> draft (no
-# secrets) -> sign-sums (minisign). Publishes nothing: the draft release is a workflow artefact.
+# -> on a pushed v* tag only, in the `release` environment: sign (release-sign.yml: sign-macos,
+# signed-macos, sign-windows) -> draft (no secrets) -> sign-sums (minisign). Publishes nothing:
+# the draft release is a workflow artefact.
 # Pull requests, manual runs and the nightly run never sign.
 name: Release
 
@@ -23,6 +24,7 @@ on:
       - tools/checks/**
       - bun.lock
       - .github/workflows/release.yml
+      - .github/workflows/release-sign.yml
 
 concurrency:
   group: release-${{ github.ref }}
@@ -41,13 +43,6 @@ env:
   # run. The signing jobs also need the `release` environment, which the owner limits to v* tags
   # with a required reviewer (docs/release.md, Owner setup).
   SIGNING_EVENT: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
-  # macOS jobs: fails unless the DFG JIT compiles a hot function (numberOfDFGCompiles returns
-  # 1000000 when the JIT is off). Run through the binary's embedded Bun with BUN_BE_BUN=1.
-  JIT_PROBE: >-
-    const { numberOfDFGCompiles } = require("bun:jsc"); const f = (a) => a + 1;
-    for (let i = 0; i < 1e8 && numberOfDFGCompiles(f) === 0; i++) f(i);
-    const n = numberOfDFGCompiles(f); console.log(`DFG compiles: ${n}`);
-    process.exit(n > 0 && n < 1000000 ? 0 : 1);
 
 jobs:
   verify:
@@ -65,6 +60,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
       - run: bun install --frozen-lockfile
       - run: bun run verify
       - name: release version matches the tag
@@ -72,7 +69,9 @@ jobs:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
           if [ -n "$TAG" ]; then bun run release version --tag "$TAG"; else bun run release version; fi
-      # Nothing is signed unless it was reviewed into main: a tag on any other commit fails here.
+      # Defence in depth, not the gate: a tag on a commit that main cannot reach fails here. The
+      # check lives in the tagged commit's own workflow and is only as strong as main's ruleset;
+      # the tag ruleset and the release environment's reviewer are the gates (docs/release.md).
       - name: the tagged commit is on main
         if: env.SIGNING_EVENT == 'true'
         run: |
@@ -101,6 +100,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
       - run: bun install --frozen-lockfile
       - name: SOURCE_DATE_EPOCH is the commit time
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
@@ -127,6 +128,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
       - run: bun install --frozen-lockfile
       - uses: actions/download-artifact@v8
         with:
@@ -161,6 +164,7 @@ jobs:
     env:
       AA: dist/release/${{ matrix.target }}/aa
       ENTITLEMENTS: tools/release/macos/entitlements.plist
+      JIT_PROBE: tools/release/macos/jit-probe.cjs
     steps:
       - uses: actions/checkout@v7
         with:
@@ -176,7 +180,7 @@ jobs:
           codesign --force --sign - --options runtime "$RUNNER_TEMP/aa-bare"
           if ! "$RUNNER_TEMP/aa-bare" doctor --offline > /dev/null 2>&1; then
             echo "::notice title=Hardened runtime, no entitlements::$AA does not run."
-          elif BUN_BE_BUN=1 "$RUNNER_TEMP/aa-bare" -e "$JIT_PROBE"; then
+          elif BUN_BE_BUN=1 "$RUNNER_TEMP/aa-bare" -e "$(cat "$JIT_PROBE")"; then
             echo "::notice title=Hardened runtime, no entitlements::$AA runs with the JIT on."
           else
             echo "::notice title=Hardened runtime, no entitlements::$AA runs, but with the JIT off."
@@ -191,190 +195,28 @@ jobs:
         run: |
           "$AA" --version
           "$AA" doctor --offline
-          BUN_BE_BUN=1 "$AA" -e "$JIT_PROBE"
+          BUN_BE_BUN=1 "$AA" -e "$(cat "$JIT_PROBE")"
 
-  sign-macos:
-    name: sign and notarise (macOS)
+  # The macOS and Windows signing jobs (sign-macos, signed-macos, sign-windows) are in
+  # release-sign.yml. Each job there that reads a secret has `environment: release`.
+  # `secrets: inherit` lets those environment jobs read the release environment's secrets; the
+  # owner keeps no signing secret in the repository's own secrets (docs/release.md).
+  sign:
+    name: sign
     needs: [verify, reproducible]
     if: needs.verify.outputs.signing == 'true'
-    environment: release
-    runs-on: macos-15
-    timeout-minutes: 45
-    env:
-      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
-      HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: tools/release/macos
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-build-a
-          path: dist/release
-      - run: chmod +x dist/release/bun-darwin-*/aa
-      - name: notice when signing is skipped
-        if: env.HAS_CERTIFICATE != 'true'
-        run: echo "::notice title=macOS signing skipped::The MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD and MACOS_SIGNING_IDENTITY secrets are not set in the release environment; the darwin binaries stay unsigned. See docs/release.md."
-      - name: import the Developer ID certificate into a temporary keychain
-        if: env.HAS_CERTIFICATE == 'true'
-        env:
-          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          umask 077
-          p12="$RUNNER_TEMP/certificate.p12"
-          trap 'rm -f "$p12"' EXIT
-          KEYCHAIN="$RUNNER_TEMP/release-signing.keychain-db"
-          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
-          keychain_password="$(openssl rand -hex 24)"
-          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$p12"
-          security create-keychain -p "$keychain_password" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
-          security unlock-keychain -p "$keychain_password" "$KEYCHAIN"
-          security import "$p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$KEYCHAIN" > /dev/null
-          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
-      - name: codesign with the hardened runtime and the JIT entitlement
-        if: env.HAS_CERTIFICATE == 'true'
-        env:
-          SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-        run: |
-          for binary in dist/release/bun-darwin-*/aa; do
-            codesign --force --timestamp --options runtime \
-              --entitlements tools/release/macos/entitlements.plist \
-              --keychain "$KEYCHAIN" --sign "$SIGNING_IDENTITY" "$binary"
-            codesign --verify --strict --verbose=2 "$binary"
-          done
-      - name: notice when notarisation is skipped
-        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY != 'true'
-        run: echo "::notice title=macOS notarisation skipped::The APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD secrets are not set in the release environment; the binaries are signed but not notarised. See docs/release.md."
-      # A bare Mach-O binary cannot be stapled; Gatekeeper checks its ticket online.
-      - name: zip the signed binaries for notarisation
-        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY == 'true'
-        run: |
-          for dir in dist/release/bun-darwin-*; do
-            ditto -c -k --keepParent "$dir/aa" "$RUNNER_TEMP/notarise-$(basename "$dir").zip"
-          done
-      - name: notarise
-        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY == 'true'
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          set -euo pipefail
-          for zip in "$RUNNER_TEMP"/notarise-*.zip; do
-            result="$(xcrun notarytool submit "$zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-              --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
-            echo "$result"
-            [ "$(jq -r .status <<<"$result")" = "Accepted" ]
-          done
-      - name: remove the temporary keychain
-        if: always() && env.KEYCHAIN != ''
-        run: security delete-keychain "$KEYCHAIN" || true
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-darwin
-          path: |
-            dist/release/bun-darwin-x64/
-            dist/release/bun-darwin-arm64/
-          if-no-files-found: error
-          retention-days: 14
-
-  # The signed binaries, on their own architecture (no secrets), must run with the JIT on: the
-  # proof that allow-jit alone is enough. Runs before anything is published.
-  signed-macos:
-    name: signed binary runs (${{ matrix.target }})
-    needs: [verify, sign-macos]
-    if: needs.verify.outputs.signing == 'true'
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: macos-15, target: bun-darwin-arm64 }
-          - { runner: macos-15-intel, target: bun-darwin-x64 }
-    env:
-      AA: dist/release/${{ matrix.target }}/aa
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-darwin
-          path: dist/release
-      - run: |
-          chmod +x "$AA"
-          codesign --verify --strict --verbose=2 "$AA"
-          "$AA" --version
-          "$AA" doctor --offline
-          BUN_BE_BUN=1 "$AA" -e "$JIT_PROBE"
-
-  sign-windows:
-    name: sign (Windows Authenticode)
-    needs: [verify, reproducible]
-    if: needs.verify.outputs.signing == 'true'
-    environment: release
-    runs-on: windows-2025
-    timeout-minutes: 20
-    env:
-      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
-      TIMESTAMP_URL: ${{ vars.AUTHENTICODE_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-build-a
-          path: dist/release
-      - name: notice when signing is skipped
-        if: env.HAS_CERTIFICATE != 'true'
-        run: echo "::notice title=Windows signing skipped::The WINDOWS_CERTIFICATE_PFX and WINDOWS_CERTIFICATE_PASSWORD secrets are not set in the release environment; the Windows binaries stay unsigned. See docs/release.md."
-      - name: Authenticode-sign with a time stamp
-        if: env.HAS_CERTIFICATE == 'true'
-        env:
-          CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
-          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
-          try {
-            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE_PFX))
-            foreach ($exe in Get-ChildItem dist/release/bun-windows-*/aa.exe) {
-              & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $env:TIMESTAMP_URL /f $pfx /p $env:CERTIFICATE_PASSWORD $exe.FullName
-              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $exe" }
-              & $signtool.FullName verify /pa /v $exe.FullName
-              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $exe" }
-            }
-          } finally {
-            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
-          }
-      - name: the x64 binary still runs
-        run: "& ./dist/release/bun-windows-x64/aa.exe --version"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-windows
-          path: |
-            dist/release/bun-windows-x64/
-            dist/release/bun-windows-arm64/
-          if-no-files-found: error
-          retention-days: 14
+    uses: ./.github/workflows/release-sign.yml
+    secrets: inherit
 
   # No secrets here. On a signing run it takes the signed macOS and Windows binaries; otherwise
   # the draft holds the unsigned ones (a dry run of the release).
   draft:
     name: draft release (artefact only)
-    needs: [verify, reproducible, hardened-runtime, sign-macos, signed-macos, sign-windows]
+    needs: [verify, reproducible, hardened-runtime, sign]
     if: >-
       !cancelled() && github.event_name != 'schedule'
       && needs.reproducible.result == 'success' && needs.hardened-runtime.result == 'success'
-      && needs.sign-macos.result == (needs.verify.outputs.signing == 'true' && 'success' || 'skipped')
-      && needs.signed-macos.result == (needs.verify.outputs.signing == 'true' && 'success' || 'skipped')
-      && needs.sign-windows.result == (needs.verify.outputs.signing == 'true' && 'success' || 'skipped')
+      && needs.sign.result == (needs.verify.outputs.signing == 'true' && 'success' || 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
@@ -389,6 +231,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
       - run: bun install --frozen-lockfile
       - name: draft name
         id: name

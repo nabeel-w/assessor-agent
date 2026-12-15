@@ -39,14 +39,27 @@ const fail = (message = ""): ParsedCommand => ({
   message: message === "" ? USAGE : `${message}\n${USAGE}`,
 });
 
-/** Splits an optional `--<flag> <value>` off the front of the arguments. */
-function takeOption(args: readonly string[], flag: string): [string | undefined, string[]] {
-  if (args[0] !== flag) return [undefined, [...args]];
-  return [args[1], args.slice(2)];
+/**
+ * Splits an optional `--<flag> <value>` out of the arguments, wherever it stands. `present` says
+ * whether the flag was given, so a flag with no value can be told from no flag.
+ */
+function takeOption(
+  args: readonly string[],
+  flag: string,
+): { present: boolean; value: string | undefined; rest: string[] } {
+  const at = args.indexOf(flag);
+  if (at === -1) return { present: false, value: undefined, rest: [...args] };
+  return {
+    present: true,
+    value: args[at + 1],
+    rest: [...args.slice(0, at), ...args.slice(at + 2)],
+  };
 }
 
 function withOutDir(args: readonly string[]): { outDir: string; rest: string[] } | string {
-  const [outDir = RELEASE_DIR, rest] = takeOption(args, "--out");
+  const { present, value, rest } = takeOption(args, "--out");
+  if (present && value === undefined) return "--out needs a folder under dist/";
+  const outDir = value ?? RELEASE_DIR;
   return isReleaseDir(outDir) ? { outDir, rest } : `not a folder under dist/: ${outDir}`;
 }
 
@@ -88,8 +101,8 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
       return { ok: true, command: { name, first, second } };
     }
     case "version": {
-      const [tag, rest] = takeOption(args, "--tag");
-      if (rest.length > 0 || (args[0] === "--tag" && tag === undefined)) return fail();
+      const { present, value: tag, rest } = takeOption(args, "--tag");
+      if (rest.length > 0 || (present && tag === undefined)) return fail();
       return { ok: true, command: { name, tag } };
     }
     default:

@@ -17,6 +17,18 @@ describe("parseCommand", () => {
     });
   });
 
+  test("--out may come after the targets", () => {
+    expect(parseCommand(["build", "--target", "bun-linux-x64", "--out", "dist/e"])).toEqual({
+      ok: true,
+      command: { name: "build", outDir: "dist/e", targets: ["bun-linux-x64"] },
+    });
+  });
+
+  test("--out with no folder names the flag, not the targets", () => {
+    const parsed = parseCommand(["build", "--target", "bun-linux-x64", "--out"]);
+    expect(parsed.ok ? "" : parsed.message).toStartWith("--out needs a folder under dist/\n");
+  });
+
   test("reproduce, sbom, licences, checksums, compare and version", () => {
     expect(parseCommand(["reproduce", "--target", "bun-darwin-arm64"])).toEqual({
       ok: true,
@@ -45,6 +57,8 @@ describe("parseCommand", () => {
     [["build", "--out", "dist/../src"]],
     [["build", "--target", "bun-freebsd-x64"]],
     [["sbom", "extra"]],
+    [["sbom", "--out"]],
+    [["build", "--out", "dist/a", "--out", "dist/b"]],
     [["compare", "a"]],
     [["version", "--tag"]],
   ])("rejects %j", (argv) => {
