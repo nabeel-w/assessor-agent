@@ -4,7 +4,8 @@
  * third-party library could. The sandbox tests start it in place of the CLI. All data is
  * synthetic.
  */
-import { LEAF_PARSERS, type LeafParser, MEDIA } from "@aa/parse";
+import { type LeafParser, MEDIA } from "@aa/parse";
+import { LEAF_PARSERS } from "@aa/parse/testing";
 import { runWiredParseWorker } from "#src/commands/parse-worker.ts";
 
 const strayLeaf = (leaf: LeafParser): LeafParser => ({

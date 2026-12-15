@@ -1,5 +1,5 @@
 import { PARSE_LIMITS } from "@aa/core";
-import { createParsers, LEAF_PARSERS, type LeafParser } from "@aa/parse";
+import { createParsers, type LeafParser } from "@aa/parse";
 import {
   createParserRegistry,
   failOnStrayRejection,
@@ -11,12 +11,12 @@ import type { Command } from "@commander-js/extra-typings";
 import { PARSE_WORKER_COMMAND } from "#src/wiring.ts";
 
 /**
- * The parse child's body, wired once for `aa __parse` (and for the tests' stand-in leaves): the
- * sandbox's stray-rejection guard goes both to the leaves that read under it (PDF), so such a
- * rejection fails that file alone, and to the worker, which fails the whole job for one seen
- * outside every leaf's scope.
+ * The parse child's body, wired once for `aa __parse` (and for the tests' stand-in leaves; no
+ * `leaves` means the built-in ones). The sandbox's stray-rejection guard goes both to the leaves
+ * that read under it (PDF), so such a rejection fails that file alone, and to the worker, which
+ * fails the whole job for one seen outside every leaf's scope.
  */
-export function runWiredParseWorker(leaves: readonly LeafParser[] = LEAF_PARSERS): Promise<void> {
+export function runWiredParseWorker(leaves?: readonly LeafParser[]): Promise<void> {
   const strayRejectionSeen = watchStrayRejections();
   const parsers = createParsers(leaves, PARSE_LIMITS, failOnStrayRejection);
   return runParseWorker(createParserRegistry(parsers), {

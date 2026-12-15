@@ -4,6 +4,8 @@
  * inputs. Never imported by product code (the deps check refuses it), so none of it reaches the
  * binary.
  */
+
+export { LEAF_PARSERS } from "#src/registry.ts";
 export {
   FIXTURES,
   GOLDEN,
