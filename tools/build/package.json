@@ -1,0 +1,11 @@
+{
+  "name": "@aa/tools-build",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cross-compiles the aa binary for every target in the platform matrix",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {}
+}
