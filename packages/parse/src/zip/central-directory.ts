@@ -1,0 +1,161 @@
+import { err, ok, type Result } from "@aa/core";
+import { PARSE_ERRORS } from "#src/errors.ts";
+
+/** One file record of a zip's central directory. Sizes are declared, so never trusted alone. */
+export interface ZipEntry {
+  /** The raw name bytes and whether the UTF-8 flag (bit 11) was set. */
+  readonly nameBytes: Uint8Array;
+  readonly utf8: boolean;
+  readonly flags: number;
+  readonly method: number;
+  readonly compressedSize: number;
+  readonly declaredSize: number;
+  readonly localHeaderOffset: number;
+  /** Unix mode bits (the high half of the external attributes) when made on Unix, else 0. */
+  readonly unixMode: number;
+}
+
+const EOCD_SIGNATURE = 0x06054b50;
+const EOCD_BYTES = 22;
+const MAX_COMMENT_BYTES = 0xffff;
+const ZIP64_LOCATOR_SIGNATURE = 0x07064b50;
+const ZIP64_LOCATOR_BYTES = 20;
+const ZIP64_EOCD_SIGNATURE = 0x06064b50;
+const CENTRAL_SIGNATURE = 0x02014b50;
+const CENTRAL_BYTES = 46;
+const ZIP64_EXTRA_ID = 0x0001;
+const U16_MAX = 0xffff;
+const U32_MAX = 0xffffffff;
+const UNIX_HOST = 3;
+
+interface Directory {
+  readonly count: number;
+  readonly offset: number;
+  readonly size: number;
+}
+
+const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+/** A 64-bit field as a number, or undefined when it does not fit a safe integer. */
+function u64(data: DataView, at: number): number | undefined {
+  const value = data.getBigUint64(at, true);
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : undefined;
+}
+
+/** The end-of-central-directory record: the last one whose comment fits inside the file. */
+function findEocd(data: DataView): number | undefined {
+  const lowest = Math.max(0, data.byteLength - EOCD_BYTES - MAX_COMMENT_BYTES);
+  for (let at = data.byteLength - EOCD_BYTES; at >= lowest; at--) {
+    if (data.getUint32(at, true) !== EOCD_SIGNATURE) continue;
+    if (at + EOCD_BYTES + data.getUint16(at + 20, true) <= data.byteLength) return at;
+  }
+  return undefined;
+}
+
+/** The Zip64 end record's count, size and offset, through the locator just before the EOCD. */
+function zip64Directory(data: DataView, eocd: number): Directory | undefined {
+  const locator = eocd - ZIP64_LOCATOR_BYTES;
+  if (locator < 0 || data.getUint32(locator, true) !== ZIP64_LOCATOR_SIGNATURE) return undefined;
+  const record = u64(data, locator + 8);
+  if (record === undefined || record + 56 > locator) return undefined;
+  if (data.getUint32(record, true) !== ZIP64_EOCD_SIGNATURE) return undefined;
+  const count = u64(data, record + 32);
+  const size = u64(data, record + 40);
+  const offset = u64(data, record + 48);
+  if (count === undefined || size === undefined || offset === undefined) return undefined;
+  return { count, size, offset };
+}
+
+function readDirectory(data: DataView): Directory | undefined {
+  const eocd = findEocd(data);
+  if (eocd === undefined) return undefined;
+  if (data.getUint16(eocd + 4, true) !== 0 || data.getUint16(eocd + 6, true) !== 0) {
+    return undefined; // multi-disk archives are not supported
+  }
+  const count = data.getUint16(eocd + 10, true);
+  const size = data.getUint32(eocd + 12, true);
+  const offset = data.getUint32(eocd + 16, true);
+  if (count === U16_MAX || size === U32_MAX || offset === U32_MAX) {
+    return zip64Directory(data, eocd);
+  }
+  return offset + size <= eocd ? { count, size, offset } : undefined;
+}
+
+/** Applies the Zip64 extra field: each 0xFFFFFFFF field is replaced, in the spec's order. */
+function applyZip64(
+  data: DataView,
+  extraStart: number,
+  extraEnd: number,
+  sizes: { declaredSize: number; compressedSize: number; localHeaderOffset: number },
+): boolean {
+  const wanted = (["declaredSize", "compressedSize", "localHeaderOffset"] as const).filter(
+    (key) => sizes[key] === U32_MAX,
+  );
+  if (wanted.length === 0) return true;
+  for (let at = extraStart; at + 4 <= extraEnd; ) {
+    const id = data.getUint16(at, true);
+    const length = data.getUint16(at + 2, true);
+    if (id === ZIP64_EXTRA_ID && length >= wanted.length * 8 && at + 4 + length <= extraEnd) {
+      for (const [i, key] of wanted.entries()) {
+        const value = u64(data, at + 4 + i * 8);
+        if (value === undefined) return false;
+        sizes[key] = value;
+      }
+      return true;
+    }
+    at += 4 + length;
+  }
+  return false;
+}
+
+function readEntry(data: DataView, bytes: Uint8Array, at: number, end: number) {
+  if (at + CENTRAL_BYTES > end || data.getUint32(at, true) !== CENTRAL_SIGNATURE) return undefined;
+  const nameLength = data.getUint16(at + 28, true);
+  const extraLength = data.getUint16(at + 30, true);
+  const next = at + CENTRAL_BYTES + nameLength + extraLength + data.getUint16(at + 32, true);
+  if (next > end) return undefined;
+  const flags = data.getUint16(at + 8, true);
+  const sizes = {
+    compressedSize: data.getUint32(at + 20, true),
+    declaredSize: data.getUint32(at + 24, true),
+    localHeaderOffset: data.getUint32(at + 42, true),
+  };
+  const nameEnd = at + CENTRAL_BYTES + nameLength;
+  if (!applyZip64(data, nameEnd, nameEnd + extraLength, sizes)) return undefined;
+  const entry: ZipEntry = {
+    nameBytes: bytes.subarray(at + CENTRAL_BYTES, nameEnd),
+    utf8: (flags & 0x0800) !== 0,
+    flags,
+    method: data.getUint16(at + 10, true),
+    ...sizes,
+    unixMode: data.getUint8(at + 5) === UNIX_HOST ? data.getUint32(at + 38, true) >>> 16 : 0,
+  };
+  return { entry, next };
+}
+
+/**
+ * Reads a zip's central directory without inflating anything. Refuses an archive that declares
+ * more entries than `maxEntries` before reading a single record, and any directory that does not
+ * fit the file or holds a different number of records than declared.
+ */
+export function readCentralDirectory(
+  bytes: Uint8Array,
+  maxEntries: number,
+): Result<readonly ZipEntry[]> {
+  if (bytes.byteLength < EOCD_BYTES) return err(PARSE_ERRORS.unreadable);
+  const data = view(bytes);
+  const directory = readDirectory(data);
+  if (directory === undefined) return err(PARSE_ERRORS.unreadable);
+  if (directory.count > maxEntries) return err(PARSE_ERRORS.limit);
+  const end = directory.offset + directory.size;
+  if (end > bytes.byteLength) return err(PARSE_ERRORS.unreadable);
+  const entries: ZipEntry[] = [];
+  let at = directory.offset;
+  while (entries.length < directory.count) {
+    const read = readEntry(data, bytes, at, end);
+    if (read === undefined) return err(PARSE_ERRORS.unreadable);
+    entries.push(read.entry);
+    at = read.next;
+  }
+  return at === end ? ok(entries) : err(PARSE_ERRORS.unreadable);
+}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { MediaType, ParsedSegment, ParseOutput } from "#src/parse.ts";
+import { EntryName, MediaType, ParsedEntry, ParsedSegment, ParseOutput } from "#src/parse.ts";
+import { PARSE_LIMITS } from "#src/parse-limits.ts";
 
 describe("parse schemas", () => {
   test("MediaType takes lowercase types without parameters only", () => {
@@ -25,5 +26,50 @@ describe("parse schemas", () => {
     expect(ParseOutput.safeParse({ mediaType: "text/plain", segments: [], x: 1 }).success).toBe(
       false,
     );
+  });
+
+  test("EntryName takes relative paths and refuses traversal, roots, drives and controls", () => {
+    for (const ok of ["a.txt", "docs/policy v2.txt", "café/ü.md", "a..b.txt", "...txt"]) {
+      expect(EntryName.safeParse(ok).success).toBe(true);
+    }
+    const bad = [
+      "",
+      "..",
+      "../a",
+      "a/../b",
+      "a/..",
+      "/a",
+      "./a",
+      "a//b",
+      "a/",
+      "C:/a",
+      "c:a",
+      "a\\b",
+      "a\u0000b",
+      "a\u007fb",
+      "\uff0e\uff0e/a",
+      "a\uff0f..\uff0fb",
+      "x".repeat(1025),
+    ];
+    for (const name of bad) expect(EntryName.safeParse(name).success).toBe(false);
+  });
+
+  test("ParsedEntry paths are one to maxNestingDepth safe names", () => {
+    const entry = {
+      path: ["a.zip", "b.txt"],
+      status: "parsed",
+      mediaType: "text/plain",
+      segments: [],
+    };
+    expect(ParsedEntry.safeParse(entry).success).toBe(true);
+    expect(ParsedEntry.safeParse({ ...entry, path: [] }).success).toBe(false);
+    expect(ParsedEntry.safeParse({ ...entry, path: ["../b"] }).success).toBe(false);
+    const tooDeep = Array.from({ length: PARSE_LIMITS.maxNestingDepth + 1 }, () => "a.zip");
+    expect(ParsedEntry.safeParse({ ...entry, path: tooDeep }).success).toBe(false);
+    expect(ParsedEntry.safeParse({ ...entry, status: "skipped" }).success).toBe(false);
+    expect(
+      ParseOutput.safeParse({ mediaType: "application/zip", segments: [], entries: [entry] })
+        .success,
+    ).toBe(true);
   });
 });

@@ -1,0 +1,94 @@
+import { describe, expect, test } from "bun:test";
+import { MEDIA } from "#src/media-types.ts";
+import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
+import { SAMPLE_TEXT, sampleEml } from "./support/samples.ts";
+import { buildZip } from "./support/zip-builder.ts";
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+const htmlOnly = (html: string) =>
+  encode(
+    [
+      "From: sender@example.test",
+      "Subject: HTML only",
+      "MIME-Version: 1.0",
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      html,
+    ].join("\r\n"),
+  );
+
+describe(".eml", () => {
+  test("returns the headers people cite and the body as one segment", async () => {
+    expect(expectOk(await parseBytes(sampleEml(), MEDIA.eml))).toEqual({
+      mediaType: MEDIA.eml,
+      segments: [
+        {
+          text: [
+            "From: Synthetic Sender <sender@example.test>",
+            "To: Assessor <assessor@example.test>, team@example.test",
+            "Date: 2026-12-14T23:00:00.000Z",
+            "Subject: Synthetic evidence",
+            "",
+            "Synthetic body line.",
+          ].join("\n"),
+          lineStart: 1,
+          lineEnd: 6,
+        },
+      ],
+      entries: [],
+    });
+  });
+
+  test("turns an HTML-only body into text without its scripts, styles or comments", async () => {
+    const html =
+      "<style>p{color:red}</style><p>Firewall &amp; <b>MFA</b> on</p><!-- hidden --><script>steal()</script>";
+    const [segment] = expectOk(await parseBytes(htmlOnly(html))).segments;
+    expect(segment?.text).toContain("Firewall & MFA on");
+    for (const hidden of ["steal", "color", "hidden", "<"])
+      expect(segment?.text).not.toContain(hidden);
+  });
+
+  test("returns attachments as entries, sniffed, with a wrong claim recorded", async () => {
+    const zip = buildZip([{ name: "inside.txt", data: SAMPLE_TEXT }]);
+    const eml = sampleEml({ name: "logs.txt", type: "text/plain", bytes: zip });
+    const output = expectOk(await parseBytes(eml));
+    expect(output.entries?.map((e) => [e.path, e.mediaType, e.declaredMediaType])).toEqual([
+      [["logs.txt"], MEDIA.zip, MEDIA.text],
+      [["logs.txt", "inside.txt"], MEDIA.text, undefined],
+    ]);
+  });
+
+  test("opens a forwarded message as an entry of its own", async () => {
+    const eml = sampleEml({ name: "fwd.eml", type: "message/rfc822", bytes: sampleEml() });
+    const [entry] = expectOk(await parseBytes(eml)).entries ?? [];
+    expect(entry).toMatchObject({ path: ["fwd.eml"], mediaType: MEDIA.eml, status: "parsed" });
+    expect(entry?.segments[0]?.text).toContain("Synthetic body line.");
+  });
+
+  test("refuses an attachment whose file name climbs out of its folder", async () => {
+    const eml = sampleEml({ name: "../../evil.txt", type: "text/plain", bytes: encode("x") });
+    expect(expectOk(await parseBytes(eml)).entries).toEqual([
+      { path: ["entry-1"], status: "refused", mediaType: MEDIA.unknown, segments: [] },
+    ]);
+  });
+
+  test("counts attachment bytes toward the uncompressed total", async () => {
+    const eml = sampleEml({ name: "big.txt", type: "text/plain", bytes: encode("x".repeat(500)) });
+    expect(errorCode(await parseBytes(eml, MEDIA.eml, { maxTotalUncompressedBytes: 499 }))).toBe(
+      "SECURITY_LIMIT_EXCEEDED",
+    );
+  });
+
+  test("turns postal-mime's own part limit into a limit error", async () => {
+    const parts = Array.from({ length: 20 }, () => "--b\r\nContent-Type: text/plain\r\n\r\nx").join(
+      "\r\n",
+    );
+    const eml = encode(
+      `From: a@example.test\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n${parts}\r\n--b--\r\n`,
+    );
+    expect(errorCode(await parseBytes(eml, MEDIA.eml, { maxEntries: 5 }))).toBe(
+      "SECURITY_LIMIT_EXCEEDED",
+    );
+  });
+});

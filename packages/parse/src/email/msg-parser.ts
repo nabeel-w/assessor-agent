@@ -1,0 +1,78 @@
+import { err, ok } from "@aa/core";
+import type { FieldsData } from "@kenjiuno/msgreader";
+import { htmlToText } from "#src/email/html-text.ts";
+import { formatMailbox, messageSegments } from "#src/email/message-text.ts";
+import { MsgReader } from "#src/email/msg-reader.ts";
+import { PARSE_ERRORS } from "#src/errors.ts";
+import { mediaTypeForName } from "#src/media-types.ts";
+import type { ContainerParser } from "#src/tree/context.ts";
+
+const recipients = (data: FieldsData, type: "to" | "cc") =>
+  (data.recipients ?? [])
+    .filter((recipient) => recipient.recipType === type)
+    .map((recipient) => formatMailbox(recipient.name, recipient.email))
+    .join(", ");
+
+/** The plain body; failing that, the HTML body converted by string rules. */
+async function bodyText(data: FieldsData): Promise<string> {
+  if (data.body) return data.body;
+  const html = data.bodyHtml ?? (data.html ? new TextDecoder().decode(data.html) : undefined);
+  return html ? htmlToText(html) : "";
+}
+
+type Reader = InstanceType<typeof MsgReader>;
+
+function readMessage(bytes: Uint8Array): { reader: Reader; data: FieldsData } | undefined {
+  try {
+    const reader = new MsgReader(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+    const data = reader.getFileData();
+    return data.error === undefined ? { reader, data } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readAttachment(reader: Reader, attachment: FieldsData) {
+  try {
+    return reader.getAttachment(attachment);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Outlook `.msg` container (@kenjiuno/msgreader): sender, recipients, date, subject and
+ * body as text, and each attachment, embedded messages included, as a file inside. Attachment
+ * bytes count toward the tree's uncompressed total; one that cannot be read is recorded as
+ * failed.
+ */
+export const parseMsg: ContainerParser = async (bytes, ctx) => {
+  const message = readMessage(bytes);
+  if (message === undefined) return err(PARSE_ERRORS.unreadable);
+  const { reader, data } = message;
+  const segments = messageSegments({
+    from: formatMailbox(data.senderName, data.senderEmail),
+    to: recipients(data, "to"),
+    cc: recipients(data, "cc"),
+    date: data.messageDeliveryTime ?? data.clientSubmitTime,
+    subject: data.subject,
+    body: await bodyText(data),
+  });
+  for (const [i, attachment] of (data.attachments ?? []).entries()) {
+    const file = readAttachment(reader, attachment);
+    const name = file?.fileName || attachment.fileName || `attachment-${i + 1}`;
+    if (file === undefined) {
+      const recorded = ctx.recordUnread(name, "failed");
+      if (!recorded.ok) return recorded;
+      continue;
+    }
+    if (!ctx.budget.takeBytes(file.content.byteLength)) return err(PARSE_ERRORS.limit);
+    const added = await ctx.addChild({
+      name,
+      bytes: file.content,
+      declaredMediaType: mediaTypeForName(name),
+    });
+    if (!added.ok) return added;
+  }
+  return ok(segments);
+};

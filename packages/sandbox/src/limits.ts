@@ -1,3 +1,5 @@
+import { PARSE_LIMITS } from "@aa/core";
+
 const MiB = 1024 * 1024;
 
 /**
@@ -19,7 +21,7 @@ export interface SandboxLimits {
 }
 
 /** Hard limit on one file's size (Parser isolation: 200 MB per file). */
-export const MAX_INPUT_BYTES = 200 * MB;
+export const MAX_INPUT_BYTES = PARSE_LIMITS.maxFileBytes;
 
 export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = Object.freeze({
   timeoutMs: 60_000,

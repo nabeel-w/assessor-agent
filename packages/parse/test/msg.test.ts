@@ -1,0 +1,76 @@
+import { describe, expect, test } from "bun:test";
+import MsgReaderModule from "@kenjiuno/msgreader";
+import { msgReaderClass } from "#src/email/msg-reader.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { buildMsg } from "./support/msg-builder.ts";
+import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
+import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
+import { buildZip } from "./support/zip-builder.ts";
+
+const encode = (text: string) => new TextEncoder().encode(text);
+
+describe(".msg", () => {
+  test("returns sender, subject and body as one segment, attachments as entries", async () => {
+    expect(expectOk(await parseBytes(sampleMsg(), MEDIA.msg))).toEqual({
+      mediaType: MEDIA.msg,
+      segments: [
+        {
+          text: "From: Synthetic Sender <sender@example.test>\nSubject: Synthetic msg subject\n\nSynthetic msg body",
+          lineStart: 1,
+          lineEnd: 4,
+        },
+      ],
+      entries: [
+        {
+          path: ["note.txt"],
+          status: "parsed",
+          mediaType: MEDIA.text,
+          sizeBytes: SAMPLE_TEXT.length,
+          segments: [{ text: SAMPLE_TEXT, lineStart: 1, lineEnd: 2 }],
+        },
+      ],
+    });
+  });
+
+  test("sniffs attachments: a zip named .txt is opened and the claim recorded", async () => {
+    const zip = buildZip([{ name: "a.txt", data: "a" }]);
+    const msg = buildMsg({ subject: "s", attachments: [{ name: "notes.txt", data: zip }] });
+    const entries = expectOk(await parseBytes(msg)).entries ?? [];
+    expect(entries.map((e) => [e.path, e.mediaType, e.declaredMediaType])).toEqual([
+      [["notes.txt"], MEDIA.zip, MEDIA.text],
+      [["notes.txt", "a.txt"], MEDIA.text, undefined],
+    ]);
+  });
+
+  test("refuses an attachment with an unsafe name and counts attachment bytes", async () => {
+    const msg = buildMsg({
+      subject: "s",
+      attachments: [{ name: "C:\\evil.txt", data: encode("x") }],
+    });
+    expect(expectOk(await parseBytes(msg)).entries?.[0]?.status).toBe("refused");
+    const big = buildMsg({
+      subject: "s",
+      attachments: [{ name: "a.txt", data: encode("x".repeat(100)) }],
+    });
+    expect(errorCode(await parseBytes(big, MEDIA.msg, { maxTotalUncompressedBytes: 99 }))).toBe(
+      "SECURITY_LIMIT_EXCEEDED",
+    );
+  });
+
+  test("a broken message fails cleanly; a compound file that is no message is unsupported", async () => {
+    const broken = sampleMsg();
+    new DataView(broken.buffer).setUint32(0x30, 0xfffffffe, true); // no directory sector
+    expect(errorCode(await parseBytes(broken, MEDIA.msg))).toBe("INTERNAL_PARSE_FAILED");
+    const output = expectOk(await parseBytes(sampleMsg().slice(0, 512), MEDIA.msg));
+    expect(output).toEqual({
+      mediaType: MEDIA.cfb,
+      declaredMediaType: MEDIA.msg,
+      segments: [],
+    });
+  });
+
+  test("takes msgreader's class whether the default import is the class or module.exports", () => {
+    expect(msgReaderClass(MsgReaderModule)).toBe(MsgReaderModule);
+    expect(msgReaderClass({ default: MsgReaderModule })).toBe(MsgReaderModule);
+  });
+});

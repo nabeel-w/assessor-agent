@@ -1,0 +1,118 @@
+import {
+  type EntryStatus,
+  err,
+  type MediaType,
+  ok,
+  type ParsedEntry,
+  type ParsedSegment,
+  type ParserPort,
+  type Result,
+} from "@aa/core";
+import { PARSE_ERRORS } from "#src/errors.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { type ResolvedType, resolveMediaType } from "#src/sniff.ts";
+import type { ExpansionBudget } from "#src/tree/budget.ts";
+import type { ChildFile, ContainerContext, ContainerParser } from "#src/tree/context.ts";
+import { isSafeEntryName } from "#src/tree/entry-name.ts";
+
+/** Everything one parse of one file shares, from the top file down to the deepest entry. */
+export interface Walk {
+  readonly budget: ExpansionBudget;
+  readonly containers: ReadonlyMap<MediaType, ContainerParser>;
+  readonly leaves: ReadonlyMap<MediaType, ParserPort>;
+}
+
+/** One file after parsing: its type, its status, its own text and every file inside it. */
+export interface ParsedFile extends ResolvedType {
+  readonly status: Extract<EntryStatus, "parsed" | "unsupported">;
+  readonly segments: ParsedSegment[];
+  readonly entries: ParsedEntry[];
+}
+
+/** Runs a parser step; a throw is an unreadable file, never an escape. */
+async function guarded<T>(step: () => Promise<Result<T>>): Promise<Result<T>> {
+  try {
+    return await step();
+  } catch {
+    return err(PARSE_ERRORS.unreadable);
+  }
+}
+
+/** True if the walk can open or parse files of this type. */
+export const canParse = (walk: Walk) => (mediaType: MediaType) =>
+  walk.containers.has(mediaType) || walk.leaves.has(mediaType);
+
+/**
+ * Parses one file whose type is already resolved, at `path` inside the top file. A container
+ * deeper than the nesting limit is a broken limit: the whole parse ends rather than skip it.
+ */
+export async function parseResolved(
+  bytes: Uint8Array,
+  resolved: ResolvedType,
+  walk: Walk,
+  path: readonly string[],
+): Promise<Result<ParsedFile>> {
+  const container = walk.containers.get(resolved.mediaType);
+  const leaf = walk.leaves.get(resolved.mediaType);
+  if (container === undefined && leaf === undefined) {
+    return ok({ ...resolved, status: "unsupported", segments: [], entries: [] });
+  }
+  if (container !== undefined && path.length >= walk.budget.limits.maxNestingDepth) {
+    return err(PARSE_ERRORS.limit);
+  }
+  const entries: ParsedEntry[] = [];
+  const segments = await guarded(async () => {
+    if (container !== undefined) return container(bytes, containerContext(walk, path, entries));
+    const output = await (leaf as ParserPort).parse(bytes);
+    return output.ok ? ok(output.value.segments) : output;
+  });
+  if (!segments.ok) return segments;
+  return ok({ ...resolved, status: "parsed", segments: segments.value, entries });
+}
+
+/** The context a container at `path` works through; what it records goes into `entries`. */
+function containerContext(
+  walk: Walk,
+  path: readonly string[],
+  entries: ParsedEntry[],
+): ContainerContext {
+  let ordinal = 0;
+  const childPath = (name: string | undefined): [string[], boolean] => {
+    ordinal += 1;
+    const safe = isSafeEntryName(name);
+    return [[...path, safe ? name : `entry-${ordinal}`], safe];
+  };
+
+  const recordUnread: ContainerContext["recordUnread"] = (name, status) => {
+    if (!walk.budget.takeEntry()) return err(PARSE_ERRORS.limit);
+    const [entryPath, safe] = childPath(name);
+    entries.push({
+      path: entryPath,
+      status: safe ? status : "refused",
+      mediaType: MEDIA.unknown,
+      segments: [],
+    });
+    return ok(undefined);
+  };
+
+  const addChild = async (child: ChildFile): Promise<Result<void>> => {
+    if (!isSafeEntryName(child.name)) return recordUnread(child.name, "refused");
+    if (child.bytes.byteLength > walk.budget.limits.maxFileBytes || !walk.budget.takeEntry()) {
+      return err(PARSE_ERRORS.limit);
+    }
+    const [entryPath] = childPath(child.name);
+    const resolved = resolveMediaType(child.bytes, child.declaredMediaType, canParse(walk));
+    const parsed = await parseResolved(child.bytes, resolved, walk, entryPath);
+    const base = { path: entryPath, ...resolved, sizeBytes: child.bytes.byteLength };
+    if (!parsed.ok) {
+      if (parsed.error.code === PARSE_ERRORS.limit.code) return parsed;
+      entries.push({ ...base, status: "failed", segments: [] });
+      return ok(undefined);
+    }
+    entries.push({ ...base, status: parsed.value.status, segments: parsed.value.segments });
+    entries.push(...parsed.value.entries);
+    return ok(undefined);
+  };
+
+  return { budget: walk.budget, addChild, recordUnread };
+}
