@@ -220,7 +220,7 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 - **Vectors**: int8 vectors in encrypted shards of 4,096; the 1-bit sign codes used for prefiltering are also encrypted on disk and only decoded into memory after unlock.
 - **Nonce rule**: never reuse a nonce with a key. Per-row and per-file subkeys keep encryptions per key far below the random-nonce limit. A property test checks uniqueness across a million seals.
 
-**What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, Argon2 parameters and salt, wrapped keys, and the audit chain head hash. Nothing else.
+**What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, and the audit chain head hash. Nothing else.
 
 **Runtime rules**
 
@@ -323,7 +323,7 @@ These apply to every agent working in the repo, orchestrator or worker. The full
 **Never**
 
 1. Add, remove, upgrade or swap a dependency, or copy third-party code in. Propose it in the pull request description.
-2. Add network access outside `packages/llm`, or add any call to a hosted service, telemetry, update check, CDN or remote model.
+2. Add network access outside `packages/llm`, or add any call to a hosted service, telemetry, update check, CDN or remote model, except the opt-in hosted model providers that Amendment A1 allows.
 3. Write client-derived data to disk unencrypted, including temp files, logs, test snapshots and debug dumps.
 4. Import `crypto.subtle`, `node:crypto` or `Bun.secrets` outside `packages/crypto`, or write SQL outside `packages/store`.
 5. Weaken a security test, skip a test, mark one `.todo` to get green, or lower a coverage or evaluation threshold.
@@ -366,7 +366,7 @@ Goal: a repo where a worker agent can open a correct pull request without help. 
 |---|---|---|---|---|
 | P0-T1 | Create Bun workspace, folder layout from the Architecture section, `tsconfig` (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Biome config, pinned `package.json` and `bun.lock` | root | none | `bun install --frozen-lockfile` and `bun run verify` pass on an empty repo |
 | P0-T2 | `AGENTS.md`, `CLAUDE.md` pointer, pull request template, issue template, `CODEOWNERS` with the review gates | root | P0-T1 | Files match the Appendices text |
-| P0-T3 | Repo checks: dependency-graph check, no-network lint, crypto-and-SQL location check, approved-dependency check, licence gate | `tools/` | P0-T1 | Each check fails on a planted violation and passes on clean code (tests included) |
+| P0-T3 | Repo checks: dependency-graph check (including no `../` out of a package, Amendment A1), no-network lint, crypto-and-SQL location check, approved-dependency check, licence gate, file-size check (500 lines, Amendment A1) | `tools/` | P0-T1 | Each check fails on a planted violation and passes on clean code (tests included) |
 | P0-T4 | CI: build all six targets on Linux, smoke test on six native runners, cache, artefact upload | `.github/` | P0-T1 | Six binaries print a version and pass `aa doctor --offline` on their runners |
 | P0-T5 | Platform spike: verify the verify items from Package decisions (`Bun.secrets` on macOS and Windows, FTS5 and `contentless_delete` in macOS SQLite, Ink on Windows terminals, Argon2id on arm64, `.eml`/`.msg` libs compiled) and write results in `docs/decisions/0001-platform-spike.md` | `tools/spike` | P0-T4 | Every item marked pass, fail or workaround, with logs; any fail opens a decision issue for a human |
 | P0-T6 | `core`: `Result`, `AaError` codes, branded ids (UUIDv7), `ClockPort`, logger with redaction | `core`, `apps/cli` | P0-T1 | Redaction test: planted secret and evidence strings never appear in log output |
@@ -499,6 +499,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | Command | Purpose | Model needed |
 |---|---|---|
 | `aa init` | Create an engagement (wizard) | no |
+| `aa model set \| list \| test` | Choose, list or test the chat and embeddings provider; hosted providers need `--allow-hosted` (Amendment A1) | yes |
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
 | `aa ingest <path>` | Add evidence | embeddings only |
 | `aa controls list` | Controls in scope | no |
@@ -596,8 +597,8 @@ Requested by the product owner on 15 December 2026. Where this amendment and an 
 **Code style (all packages)**
 
 - DRY is enforced strictly: one definition per concept, reused, never copied.
-- No source file over 500 lines, tests and fixtures included. `bun run check` fails on a longer file.
-- Imports: across packages as `@aa/<name>`; inside a package as `#src/<path>` (package.json `imports`). No `../` that leaves a package.
+- No source file over 500 lines, tests and fixtures included. Scope: `.ts`, `.tsx`, `.js`, `.json` and `.md` files under `packages/`, `apps/` and `tools/`; `docs/` and `bun.lock` are exempt. The `check:file-size` repo check (added to P0-T3) fails `bun run check` on a longer file.
+- Imports: across packages as `@aa/<name>`; inside a package as `#src/<path>` (package.json `imports`). No `../` that leaves a package; the `check:deps` repo check (added to P0-T3) fails on one.
 
 **Hosted model providers (opt-in trial mode)**
 
@@ -606,7 +607,8 @@ Assessors may try the product with a hosted model they already pay for. This nar
 - Supported by API key: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, and any other OpenAI-compatible service (for example Groq, Mistral, Together, Azure OpenAI) given a base URL. Local servers (llama.cpp, Ollama, vLLM) remain the default.
 - All providers go through the existing `openai` client using each provider's OpenAI-compatible endpoint, behind `LlmPort` in `packages/llm`. No new dependency. `packages/llm` stays the only package with network access, and the endpoint allow-list still applies: the provider's host is the one allowed host.
 - Off by default. Choosing a hosted provider needs an explicit `--allow-hosted` at `aa init` (or `aa model set`), prints a warning, and is audited.
-- Allowed only for engagements classified NC (non-classified) and for the synthetic evaluation pack. `aa` refuses hosted providers for OS, P, S and TS engagements with exit code 2 (security refusal), following DTA guidance that OFFICIAL: Sensitive and above must not go into public AI services.
+- Allowed only for engagements classified NC (non-classified). The synthetic evaluation pack runs as an NC engagement, so it qualifies by the same rule. `aa` refuses hosted providers for OS, P, S and TS engagements with exit code 2 (security refusal), checked at setup and again before every model call, in line with Australian Government guidance that security-classified and OFFICIAL: Sensitive information must not be entered into public generative AI services.
 - API keys are stored only in the OS keychain through `packages/crypto` (`KeyStorePort`), or read from an environment variable named by the user at run time. They are never written to config, logs, the audit log or terminal output.
 - Consumer subscription logins (ChatGPT Plus or Pro, Google Antigravity and similar) are out of scope: these plans offer no API for other applications, and reusing their sign-in tokens would likely breach the providers' terms. Users of those plans can use an API key from the same provider.
 - The minimisation rules still apply: only selected chunks are sent, every request is audited by size and chunk ids, TLS is required.
+- Earlier statements that the product never calls a hosted model (PRD summary, non-goals and SR-1; Implementation plan, Repository and workflow) are amended to the same effect; each carries a pointer to this amendment.

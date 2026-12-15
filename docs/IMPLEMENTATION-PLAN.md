@@ -155,7 +155,7 @@ Coding agents make this build fast, but only if the repo tells them the rules an
 - Changes to `guards`, `audit`, `parse-worker`, `llm` or the prompts need a second reviewer and a full evaluation run.
 - Keep pull requests small; agents are good at splitting work if asked.
 
-The coding agents you use to build the product can be cloud tools, because the repo holds no client data. The product itself must never call a cloud model.
+The coding agents you use to build the product can be cloud tools, because the repo holds no client data. The product itself must never call a cloud model. (Amended by [BUILD-SPEC Amendment A1](BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers): an opt-in hosted provider is allowed for non-classified engagements only.)
 
 ## Testing, evaluation and release pipeline
 

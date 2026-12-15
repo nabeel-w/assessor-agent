@@ -4,7 +4,7 @@
 
 ## Summary
 
-The product is a terminal agent, in the style of Claude Code, that an IRAP assessor runs against a model hosted on their own hardware. It reads the evidence an assessed organisation hands over, maps it to ISM controls, and drafts the controls matrix and report sections the IRAP Common Assessment Framework asks for. The assessor approves every outcome. Nothing leaves the server.
+The product is a terminal agent, in the style of Claude Code, that an IRAP assessor runs against a model hosted on their own hardware. It reads the evidence an assessed organisation hands over, maps it to ISM controls, and drafts the controls matrix and report sections the IRAP Common Assessment Framework asks for. The assessor approves every outcome. Nothing leaves the server. (Amended: an opt-in trial mode may use a hosted model for non-classified engagements only; see [BUILD-SPEC Amendment A1](BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers).)
 
 The working name in this doc is **Assessor Agent**. Avoid putting "IRAP" in the product name until ASD's IRAP brand and marketing guidelines have been checked.
 
@@ -96,7 +96,7 @@ The product succeeds if an assessor finishes a first full pass of the controls m
 
 - Accrediting, certifying or authorising anything, or rating risk. The CAF leaves risk to the authorising officer.
 - Setting final control outcomes without a human. There is no "auto-approve" mode.
-- Calling any hosted model API, even optionally, in the default build.
+- Calling any hosted model API, even optionally, in the default build. (Amended by [BUILD-SPEC Amendment A1](BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers): the default build stays local only, and a hosted provider can be chosen with `--allow-hosted` for non-classified engagements only.)
 - SECRET and TOP SECRET systems in the first releases (the tool may still be usable, but it is not designed or tested for those environments).
 - Active technical testing, scanning or exploitation of the assessed system in the MVP. Test evidence is ingested, not generated.
 - Replacing a GRC platform for the assessed organisation's year-round compliance program.
@@ -287,7 +287,7 @@ The tool holds the most sensitive material an assessed organisation owns, so it 
 
 | ID | Requirement | Driven by |
 |---|---|---|
-| SR-1 | No outbound network by default: the CLI refuses to start if it can reach the internet, and the model server binds to localhost or a private interface | DTA public AI guidance; AI data security |
+| SR-1 | No outbound network by default: the CLI refuses to start if it can reach the internet, and the model server binds to localhost or a private interface. Amended by BUILD-SPEC Amendment A1: when a hosted provider is chosen with `--allow-hosted` on a non-classified engagement, the only host allowed is that provider's | DTA public AI guidance; AI data security |
 | SR-2 | No telemetry, update checks or crash reporting; updates arrive as signed offline bundles | Air-gap operation |
 | SR-3 | Release binaries, container images and offline bundles are signed; publish an SBOM and a cryptographic bill of materials (CBOM) with each release | ISM-2082, ISM-2083; supply chain guidance |
 | SR-4 | Model weights load only from safetensors or GGUF files whose hashes match a signed manifest; remote code execution in model loaders is disabled | ISM-2086; AI and ML supply chain guidance |

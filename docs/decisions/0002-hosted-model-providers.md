@@ -35,12 +35,16 @@ Chat and embeddings providers are configured separately, so a hosted chat model 
 ## Guardrails
 
 - Off by default; `--allow-hosted` required; warning printed; choice audited.
-- Refused for OS, P, S and TS engagements (exit 2).
+- Refused for OS, P, S and TS engagements (exit 2), checked at setup and again before every model call. The synthetic evaluation pack runs as an NC engagement.
 - Keys only in the OS keychain via `packages/crypto`, or an environment variable named at run time; never in config, logs, audit payloads or output. The logger's allow-list never includes key material.
-- Endpoint allow-list unchanged in mechanism: exactly the provider's host, https only, redirects refused.
+- Endpoint allow-list unchanged in mechanism: exactly the provider's host, redirects refused. Hosted providers need https; `local` may use http only on loopback or a private interface, as the spec already allows.
 - Structured output: providers that lack `json_schema` response format fall back to a JSON-only prompt validated by the same zod schema, with the same one-repair-turn rule.
 
 ## Consequences
+
+- Statements that the product never calls a hosted model are amended with a pointer to Amendment A1: PRD summary, PRD non-goals, PRD SR-1, Implementation plan (Repository and workflow), BUILD-SPEC Never #2 and `AGENTS.md`.
+- The provider id and the name of the key's environment variable join the plaintext-on-disk list; the key never does.
+- `aa model set | list | test` joins the CLI contract.
 
 - P1's egress test gains one case: with a hosted provider configured on an NC engagement, traffic goes only to that provider's host.
 - The evaluation suite records the provider and model id like any other model, so hosted and local models can be compared on the synthetic pack.
