@@ -1,0 +1,115 @@
+/**
+ * Two views of a JavaScript or TypeScript source, both the same length as the input with
+ * newlines kept, so an index in either view is an index in the original file.
+ */
+export interface SourceViews {
+  /** Comments blanked; strings, templates and regex literals intact. Used to read import specifiers. */
+  readonly code: string;
+  /** Comments and the contents of strings, templates and regex literals blanked. Used to match code tokens. */
+  readonly bare: string;
+}
+
+const REGEX_AFTER_CHAR = new Set([..."(,=:[!&|?{};+-*%<>~^"]);
+const REGEX_AFTER_WORD =
+  /\b(?:return|typeof|case|do|else|in|of|new|delete|void|throw|instanceof|yield|await)$/;
+
+const blank = (ch: string) => (ch === "\n" ? "\n" : " ");
+
+/** True if a `/` after the code emitted so far starts a regex literal rather than a division. */
+function startsRegex(codeSoFar: readonly string[]): boolean {
+  let k = codeSoFar.length - 1;
+  while (k >= 0 && /\s/.test(codeSoFar[k] as string)) k--;
+  const last = codeSoFar[k];
+  if (last === undefined) return true;
+  if (REGEX_AFTER_CHAR.has(last)) return true;
+  return REGEX_AFTER_WORD.test(codeSoFar.slice(Math.max(0, k - 11), k + 1).join(""));
+}
+
+/** Splits a source file into the two views. Tolerates unterminated literals at end of file. */
+export function lex(source: string): SourceViews {
+  const code: string[] = [];
+  const bare: string[] = [];
+  /** Brace depth inside each open `${ ... }` template expression. */
+  const templates: number[] = [];
+  let i = 0;
+
+  const emit = (ch: string, keepInCode: boolean, keepInBare: boolean) => {
+    code.push(keepInCode ? ch : blank(ch));
+    bare.push(keepInBare ? ch : blank(ch));
+    i++;
+  };
+
+  /** Copies a quoted string body up to and including the closing quote. */
+  const quoted = (quote: string) => {
+    emit(quote, true, true);
+    while (i < source.length && source[i] !== quote && source[i] !== "\n") {
+      if (source[i] === "\\" && i + 1 < source.length) emit(source[i] as string, true, false);
+      emit(source[i] as string, true, false);
+    }
+    if (i < source.length) emit(source[i] as string, true, true);
+  };
+
+  /** Copies template text up to the closing backtick or the next `${`. */
+  const templateText = () => {
+    while (i < source.length) {
+      const ch = source[i] as string;
+      if (ch === "`") return emit(ch, true, true);
+      if (ch === "$" && source[i + 1] === "{") {
+        emit("$", true, true);
+        emit("{", true, true);
+        templates.push(0);
+        return;
+      }
+      if (ch === "\\" && i + 1 < source.length) emit(ch, true, false);
+      emit(source[i] as string, true, false);
+    }
+  };
+
+  const regex = () => {
+    emit("/", true, true);
+    let inClass = false;
+    while (i < source.length && source[i] !== "\n") {
+      const ch = source[i] as string;
+      if (ch === "/" && !inClass) return emit(ch, true, true);
+      if (ch === "\\" && i + 1 < source.length) emit(ch, true, false);
+      else if (ch === "[") inClass = true;
+      else if (ch === "]") inClass = false;
+      emit(source[i] as string, true, false);
+    }
+  };
+
+  while (i < source.length) {
+    const ch = source[i] as string;
+    const next = source[i + 1];
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") emit(source[i] as string, false, false);
+    } else if (ch === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      const stop = end === -1 ? source.length : end + 2;
+      while (i < stop) emit(source[i] as string, false, false);
+    } else if (ch === "'" || ch === '"') {
+      quoted(ch);
+    } else if (ch === "`") {
+      emit(ch, true, true);
+      templateText();
+    } else if (ch === "/" && startsRegex(code)) {
+      regex();
+    } else if (templates.length > 0 && (ch === "{" || ch === "}")) {
+      const depth = templates.pop() as number;
+      if (ch === "{") templates.push(depth + 1);
+      else if (depth > 0) templates.push(depth - 1);
+      emit(ch, true, true);
+      if (ch === "}" && depth === 0) templateText();
+    } else {
+      emit(ch, true, true);
+    }
+  }
+  return { code: code.join(""), bare: bare.join("") };
+}
+
+/** 1-based line number of a character index. */
+export function lineAt(text: string, index: number): number {
+  let line = 1;
+  for (let k = 0; k < index && k < text.length; k++) if (text[k] === "\n") line++;
+  return line;
+}

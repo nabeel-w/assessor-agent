@@ -237,6 +237,10 @@
         "@aa/store": "workspace:*",
       },
     },
+    "tools/checks": {
+      "name": "@aa/tools-checks",
+      "version": "0.0.0",
+    },
   },
   "packages": {
     "@aa/agent": ["@aa/agent@workspace:packages/agent"],
@@ -274,6 +278,8 @@
     "@aa/search": ["@aa/search@workspace:packages/search"],
 
     "@aa/store": ["@aa/store@workspace:packages/store"],
+
+    "@aa/tools-checks": ["@aa/tools-checks@workspace:tools/checks"],
 
     "@aa/ui": ["@aa/ui@workspace:packages/ui"],
 

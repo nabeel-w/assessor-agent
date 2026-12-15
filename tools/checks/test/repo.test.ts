@@ -1,0 +1,46 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { CHECKS } from "#src/checks/index.ts";
+import { diskRepo } from "#src/repo.ts";
+import { cleanFiles } from "./support.ts";
+
+const REPO_ROOT = resolve(import.meta.dir, "../../..");
+const CLI = resolve(import.meta.dir, "../src/cli.ts");
+
+describe("the real repo", () => {
+  test.each(Object.keys(CHECKS))("passes check:%s", (name) => {
+    const check = CHECKS[name];
+    expect(check?.(diskRepo(REPO_ROOT)).violations).toEqual([]);
+  });
+});
+
+describe("cli", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "aa-checks-"));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  const write = (files: Record<string, string>) => {
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(tmp, path)), { recursive: true });
+      writeFileSync(join(tmp, path), text);
+    }
+  };
+  const run = (...args: string[]) =>
+    Bun.spawnSync(["bun", CLI, ...args], { stdout: "pipe", stderr: "pipe" });
+
+  test("exits 0 on a clean repo and 1 with the violation on a planted one", () => {
+    write(cleanFiles());
+    expect(run("all", tmp).exitCode).toBe(0);
+    write({ "packages/parse/src/leak.ts": 'import { Database } from "bun:sqlite";\n' });
+    const result = run("location", tmp);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.toString()).toContain("packages/parse/src/leak.ts:1  [location/sqlite]");
+  });
+
+  test("exits 2 on an unknown check", () => {
+    const result = run("nope", tmp);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr.toString()).toContain("usage:");
+  });
+});
