@@ -1,0 +1,8 @@
+Example Agency patch management procedure
+Version 1.2, approved for the synthetic test pack.
+
+Critical patches are applied within 48 hours
+of release on internet-facing systems.
+
+
+Exceptions are recorded in the risk register.

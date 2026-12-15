@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MEDIA } from "#src/media-types.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
-import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
+import { SAMPLE_TEXT, SAMPLE_TEXT_SEGMENT, sampleMsg } from "./support/samples.ts";
 import { buildZip, nestZip } from "./support/zip-builder.ts";
 
 const leaf = buildZip([{ name: "deep.txt", data: SAMPLE_TEXT }]);
@@ -23,7 +23,7 @@ describe("zip: entries", () => {
           status: "parsed",
           mediaType: MEDIA.text,
           sizeBytes: SAMPLE_TEXT.length,
-          segments: [{ text: SAMPLE_TEXT, lineStart: 1, lineEnd: 2 }],
+          segments: [SAMPLE_TEXT_SEGMENT],
         },
         {
           path: ["stored.txt"],

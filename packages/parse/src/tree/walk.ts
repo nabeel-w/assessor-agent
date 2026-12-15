@@ -5,10 +5,10 @@ import {
   ok,
   type ParsedEntry,
   type ParsedSegment,
-  type ParserPort,
   type Result,
 } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
+import type { LeafContext, LeafParser } from "#src/leaf.ts";
 import { MEDIA, ZIP_FAMILY } from "#src/media-types.ts";
 import { type ResolvedType, resolveMediaType } from "#src/sniff.ts";
 import type { ExpansionBudget } from "#src/tree/budget.ts";
@@ -21,7 +21,9 @@ import { verifyZipContainer } from "#src/zip/verify.ts";
 export interface Walk {
   readonly budget: ExpansionBudget;
   readonly containers: ReadonlyMap<MediaType, ContainerParser>;
-  readonly leaves: ReadonlyMap<MediaType, ParserPort>;
+  readonly leaves: ReadonlyMap<MediaType, LeafParser>;
+  /** Handed to every leaf parser, the same for the whole tree. */
+  readonly leafContext: LeafContext;
 }
 
 /** One file after parsing: its type, its status, its own text and every file inside it. */
@@ -50,7 +52,7 @@ export const canParse = (walk: Walk) => (mediaType: MediaType) =>
  * only the canonical copy the checks rebuilt, never the bytes it came in.
  */
 async function parseLeaf(
-  leaf: ParserPort,
+  leaf: LeafParser,
   bytes: Uint8Array,
   walk: Walk,
   ctx: ContainerContext,
@@ -65,7 +67,7 @@ async function parseLeaf(
     }
     input = verified.value.bytes;
   }
-  const output = await leaf.parse(input);
+  const output = await leaf.parse(input, walk.leafContext);
   return output.ok ? ok(output.value.segments) : output;
 }
 
@@ -94,7 +96,7 @@ export async function parseResolved(
   const ctx = containerContext(walk, path, entries);
   const segments = await guarded(async () => {
     if (container !== undefined) return container(bytes, ctx);
-    return parseLeaf(leaf as ParserPort, bytes, walk, atDepthLimit ? depthLimited(ctx) : ctx);
+    return parseLeaf(leaf as LeafParser, bytes, walk, atDepthLimit ? depthLimited(ctx) : ctx);
   });
   if (!segments.ok) return segments;
   return ok({ ...resolved, status: "parsed", segments: segments.value, entries });

@@ -13,14 +13,18 @@ import { runParseWorker } from "#src/worker.ts";
 
 const parser = (parse: ParserPort["parse"]): ParserPort => ({ mediaType: "text/plain", parse });
 
-async function runWorker(parsers: ParserPort[], stdin: Blob): Promise<WorkerResponse | undefined> {
+async function runWorker(
+  parsers: ParserPort[],
+  stdin: Blob,
+  strayRejectionSeen = () => false,
+): Promise<WorkerResponse | undefined> {
   const written: Uint8Array[] = [];
   await runParseWorker(createParserRegistry(parsers), {
     stdin: stdin.stream(),
     writeStdout: async (bytes) => written.push(bytes),
+    strayRejectionSeen,
   });
-  expect(written).toHaveLength(1);
-  return decodeResponse(written[0] as Uint8Array);
+  return decodeResponse(Buffer.concat(written));
 }
 
 const job = (mediaType = "text/plain") =>
@@ -86,6 +90,26 @@ describe("runParseWorker", () => {
       expect(await runWorker(parsers, stdin)).toEqual(failureResponse(failure));
     });
   }
+
+  test("a stray rejection seen by the time the parser settles fails the parse", async () => {
+    let seen = false;
+    const echo = parser(async () => {
+      seen = true;
+      return ok({ mediaType: "text/plain", segments: [{ text: "partial" }] });
+    });
+    expect(await runWorker([echo], job(), () => seen)).toEqual(failureResponse("parse_failed"));
+  });
+
+  test("a stray rejection seen only after the parser settled leaves the result alone", async () => {
+    let settled = false;
+    const echo = parser(async () => ok({ mediaType: "text/plain", segments: [{ text: "x" }] }));
+    const seenAfterSettling = () => {
+      const seen = settled;
+      settled = true;
+      return seen;
+    };
+    expect((await runWorker([echo], job(), seenAfterSettling))?.ok).toBe(true);
+  });
 
   test("a registry refuses two parsers for one media type", () => {
     const p = parser(async () => ok({ mediaType: "text/plain", segments: [] }));

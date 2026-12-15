@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { MiB } from "@aa/core";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
 import { DEFAULT_SANDBOX_LIMITS } from "#src/limits.ts";
 import { platformRssProbe, type RssProbe } from "#src/rss.ts";
 import { isParseWorkerEnv, parseInSandbox } from "#src/runner.ts";
 import { hostileCommand, runHostile, SAMPLE } from "./run-hostile.ts";
-
-const MiB = 1024 * 1024;
 
 async function expectFailure(promise: ReturnType<typeof runHostile>, reason: SandboxFailure) {
   const result = await promise;
@@ -37,6 +36,21 @@ describe("parseInSandbox: an honest worker", () => {
     expect(result.ok && JSON.parse(result.value.segments[0]?.text ?? "")).toEqual(["AA_PARSE"]);
     expect(isParseWorkerEnv({ AA_PARSE: "1" })).toBe(true);
     expect(isParseWorkerEnv({})).toBe(false);
+  });
+});
+
+describe("parseInSandbox: a rejection nobody handles in the worker", () => {
+  test("one left behind while the parse runs fails the parse", async () => {
+    await expectFailure(runHostile("stray-during"), "parse_failed");
+  });
+
+  test("one left behind in the tick the parse settles fails the parse", async () => {
+    await expectFailure(runHostile("stray-same-tick"), "parse_failed");
+  });
+
+  test("one left behind after the parse settled neither ends the worker nor changes the result", async () => {
+    const result = await runHostile("stray-after");
+    expect(result.ok && result.value.segments[0]?.text).toBe(new TextDecoder().decode(SAMPLE));
   });
 });
 

@@ -5,6 +5,8 @@ import { buildZip } from "./zip-builder.ts";
 const encode = (text: string) => new TextEncoder().encode(text);
 
 export const SAMPLE_TEXT = "Synthetic policy v2\nPasswords rotate every 90 days.\n";
+/** What the text parser makes of `SAMPLE_TEXT`: one paragraph over its two lines. */
+export const SAMPLE_TEXT_SEGMENT = { text: SAMPLE_TEXT.trimEnd(), lineStart: 1, lineEnd: 2 };
 
 export const sampleEml = (attachment?: { name: string; type: string; bytes: Uint8Array }) =>
   encode(

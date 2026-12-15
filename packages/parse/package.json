@@ -5,7 +5,8 @@
   "type": "module",
   "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support/testing.ts"
   },
   "imports": {
     "#src/*": "./src/*"
@@ -14,6 +15,9 @@
     "@aa/core": "workspace:*",
     "@kenjiuno/msgreader": "1.29.0",
     "fflate": "0.8.4",
-    "postal-mime": "4.2.1"
+    "hucre": "1.4.0",
+    "mammoth": "1.13.1",
+    "postal-mime": "4.2.1",
+    "unpdf": "3.1.0"
   }
 }
