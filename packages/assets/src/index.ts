@@ -1,2 +1,8 @@
 /** @aa/assets: embedded ISM OSCAL snapshot, templates, OCR data, read through one function. */
-export const PACKAGE = "@aa/assets";
+import { EMBEDDED_FILES } from "#src/embedded.ts";
+import { type AssetReader, createAssetReader } from "#src/reader.ts";
+
+export { type AssetReader, type AssetTable, createAssetReader } from "#src/reader.ts";
+
+/** The files bundled with this build of `aa`. */
+export const bundledAssets: AssetReader = createAssetReader(EMBEDDED_FILES);

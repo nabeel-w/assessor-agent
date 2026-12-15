@@ -1,4 +1,5 @@
 import { Command } from "@commander-js/extra-typings";
+import { registerControls } from "#src/commands/controls.ts";
 import { registerDoctor } from "#src/commands/doctor.ts";
 import { VERSION } from "#src/version.ts";
 
@@ -9,6 +10,7 @@ export function buildProgram(): Command {
     .description("Assessor Agent: a local-first assistant for IRAP assessors")
     .version(VERSION, "-v, --version", "print the version")
     .showHelpAfterError();
+  registerControls(program);
   registerDoctor(program);
   return program;
 }

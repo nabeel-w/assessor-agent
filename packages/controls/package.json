@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aa/core": "workspace:*",
-    "@aa/assets": "workspace:*"
+    "@aa/assets": "workspace:*",
+    "zod": "4.6.7"
   }
 }
