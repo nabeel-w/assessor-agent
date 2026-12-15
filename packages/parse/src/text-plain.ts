@@ -1,12 +1,7 @@
 import { aaError, err, ok, type ParserPort } from "@aa/core";
+import { wholeTextSegments } from "#src/lines.ts";
 
 const NOT_UTF8 = aaError("INTERNAL_PARSE_FAILED", "Text is not valid UTF-8");
-
-/** Lines in `text`; a final line break does not start another line. */
-function countLines(text: string): number {
-  const breaks = text.match(/\r\n|\r|\n/g)?.length ?? 0;
-  return /(?:\r\n|\r|\n)$/.test(text) ? breaks : breaks + 1;
-}
 
 /**
  * The minimal `text/plain` parser: strict UTF-8 (a leading byte-order mark is dropped), returned
@@ -21,7 +16,6 @@ export const textPlainParser: ParserPort = {
     } catch {
       return err(NOT_UTF8);
     }
-    const segments = text === "" ? [] : [{ text, lineStart: 1, lineEnd: countLines(text) }];
-    return ok({ mediaType: "text/plain", segments });
+    return ok({ mediaType: "text/plain", segments: wholeTextSegments(text) });
   },
 };

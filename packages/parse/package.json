@@ -11,6 +11,9 @@
     "#src/*": "./src/*"
   },
   "dependencies": {
-    "@aa/core": "workspace:*"
+    "@aa/core": "workspace:*",
+    "@kenjiuno/msgreader": "1.29.0",
+    "fflate": "0.8.4",
+    "postal-mime": "4.2.1"
   }
 }
