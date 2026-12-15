@@ -30,7 +30,9 @@ export type AaErrorCode = z.infer<typeof AaErrorCode>;
 /**
  * The error carried by `Result` across package boundaries.
  * `message` is fixed, safe text written by us: never evidence text, file names or secrets.
- * `cause` is for debugging in memory only; it is non-enumerable, so JSON output never includes it.
+ * `cause` is for debugging in memory only; it is non-enumerable, so JSON output never includes it,
+ * and an `aaError()` value shows only `{ code, message }` in `console` and `Bun.inspect` output.
+ * Crash paths still log errors through the logger, never with `console`.
  */
 export interface AaError {
   readonly code: AaErrorCode;
@@ -42,11 +44,18 @@ export interface AaError {
 export const AaErrorJson = z.strictObject({ code: AaErrorCode, message: z.string() });
 export type AaErrorJson = z.infer<typeof AaErrorJson>;
 
+/** The symbol `Bun.inspect`, `console` and `node:util` call to render an object. */
+const INSPECT_CUSTOM = Symbol.for("nodejs.util.inspect.custom");
+
 export function aaError(code: AaErrorCode, message: string, cause?: unknown): AaError {
   const error = { code, message };
   if (cause !== undefined) {
     Object.defineProperty(error, "cause", { value: cause, enumerable: false });
   }
+  Object.defineProperty(error, INSPECT_CUSTOM, {
+    value: (): AaErrorJson => ({ code, message }),
+    enumerable: false,
+  });
   return Object.freeze(error);
 }
 

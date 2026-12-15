@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { inspect } from "node:util";
 import { AaErrorCode, AaErrorJson, aaError, EXIT_CODE, exitCodeFor } from "#src/errors.ts";
 
 describe("exitCodeFor", () => {
@@ -41,5 +42,16 @@ describe("aaError", () => {
     const error = aaError("USER_CONFLICT", "Already exists");
     expect("cause" in error).toBe(false);
     expect(Object.isFrozen(error)).toBe(true);
+  });
+
+  test("shows only code and message in inspect and console output, never the cause", () => {
+    const error = aaError("INTERNAL_IO", "Could not read", new Error("CANARY-7f3a-EVIDENCE"));
+    for (const shown of [Bun.inspect(error), inspect(error), Bun.inspect({ nested: error })]) {
+      expect(shown).not.toContain("CANARY");
+      expect(shown).not.toContain("cause");
+      expect(shown).toContain("INTERNAL_IO");
+      expect(shown).toContain("Could not read");
+    }
+    expect(Object.keys(error)).toEqual(["code", "message"]);
   });
 });

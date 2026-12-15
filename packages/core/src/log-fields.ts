@@ -13,11 +13,31 @@ import { ChunkId, EngagementId } from "#src/ids.ts";
 export const LogLevel = z.enum(["debug", "info", "warn", "error"]);
 export type LogLevel = z.infer<typeof LogLevel>;
 
-/** Event names are code constants such as `ingest.file_done`. */
-export const LogEvent = z
-  .string()
-  .max(64)
-  .regex(/^[a-z][a-z0-9]*(?:[._][a-z0-9]+)*$/);
+/**
+ * The closed set of log event names. An event name is never built from data: a free-text
+ * pattern would let a lowercase file name, passphrase or hex key through as an "event".
+ * A task that needs a new event adds it here, in the same change that first logs it.
+ */
+export const LogEvent = z.enum([
+  "cli.start",
+  "cli.exit",
+  "cli.crash",
+  "doctor.run",
+  "doctor.check",
+  "ingest.file_done",
+  "ingest.file_skipped",
+  "ingest.file_failed",
+  /** Written by the logger itself in place of an event name that is not in this set. */
+  "log.invalid_event",
+  /** Written by the logger itself when building or writing a line failed. */
+  "log.failed",
+]);
+export type LogEvent = z.infer<typeof LogEvent>;
+
+export const INVALID_LOG_EVENT = "log.invalid_event" satisfies LogEvent;
+
+/** The one fixed line the logger writes when anything about a log call throws. */
+export const LOG_FAILED_LINE = `${JSON.stringify({ level: "error", event: "log.failed" satisfies LogEvent })}\n`;
 
 export const REDACTED = "[redacted]";
 
@@ -75,27 +95,37 @@ function reduceError(error: ErrorLike): { name: string; code?: string } {
 
 const LoggedError = z.custom<ErrorLike>(isErrorLike).transform(reduceError);
 
-export const LOG_FIELDS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
-  ["durationMs", z.number().nonnegative()],
-  ["count", count],
-  ["sizeBytes", count],
-  ["chunkCount", count],
-  ["code", AaErrorCode],
-  ["command", CliCommand],
-  ["version", z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?$/)],
-  ["platform", Platform],
-  ["arch", Arch],
-  ["exitCode", z.union(Object.values(EXIT_CODE).map((code) => z.literal(code)))],
-  ["provider", ModelProvider],
-  ["error", LoggedError],
-]);
+/** A field allow-list: a frozen object with no prototype, so it cannot be changed at runtime. */
+export type LogFieldAllowList = Readonly<Record<string, z.ZodType>>;
+
+const freezeAllowList = (fields: Record<string, z.ZodType>): LogFieldAllowList =>
+  Object.freeze(Object.assign(Object.create(null) as Record<string, z.ZodType>, fields));
+
+/** The schema for an allow-listed key, or undefined; inherited keys never count. */
+export const logFieldSchema = (allowList: LogFieldAllowList, key: string): z.ZodType | undefined =>
+  Object.hasOwn(allowList, key) ? allowList[key] : undefined;
+
+export const LOG_FIELDS = freezeAllowList({
+  durationMs: z.number().nonnegative(),
+  count,
+  sizeBytes: count,
+  chunkCount: count,
+  code: AaErrorCode,
+  command: CliCommand,
+  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?$/),
+  platform: Platform,
+  arch: Arch,
+  exitCode: z.union(Object.values(EXIT_CODE).map((code) => z.literal(code))),
+  provider: ModelProvider,
+  error: LoggedError,
+});
 
 /** `--debug` adds detail, never free text: ids and resource figures only. */
-export const DEBUG_LOG_FIELDS: ReadonlyMap<string, z.ZodType> = new Map<string, z.ZodType>([
+export const DEBUG_LOG_FIELDS = freezeAllowList({
   ...LOG_FIELDS,
-  ["engagementId", EngagementId],
-  ["chunkId", ChunkId],
-  ["attempt", count],
-  ["rssBytes", count],
-  ["heapUsedBytes", count],
-]);
+  engagementId: EngagementId,
+  chunkId: ChunkId,
+  attempt: count,
+  rssBytes: count,
+  heapUsedBytes: count,
+});

@@ -13,6 +13,8 @@ test("index re-exports the public API", () => {
     "systemClock",
     "fixedClock",
     "LOG_FIELDS",
+    "LogEvent",
+    "logFieldSchema",
     "CliCommand",
   ]) {
     expect(core).toHaveProperty(name);

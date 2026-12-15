@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { AaErrorCode, aaError, DEBUG_LOG_FIELDS, LogLevel } from "@aa/core";
+import { AaErrorCode, aaError, DEBUG_LOG_FIELDS, LogEvent, LogLevel } from "@aa/core";
 import fc from "fast-check";
 import { captureLogger } from "./log-capture.ts";
 
 /** Synthetic secrets and evidence; none may ever reach log output. */
 const CANARY = "CANARY-7f3a-EVIDENCE";
+/** A lowercase canary that a free-text event pattern such as `^[a-z][a-z0-9._]*$` would accept. */
+const LOWER_CANARY = "canary7f3a";
+const HEX_KEY = "a3f9c0e1d2b4a5968778695a4b3c2d1e0f0e1d2c3b4a596877869a5b4c3d2e1f";
+const fileName = "budget.xlsx";
 const PLANTED = [
   CANARY,
   "sk-test-PLANTED-0000",
@@ -12,15 +16,33 @@ const PLANTED = [
   "/home/assessor/engagements/PLANTED/evidence/Policy v3.docx",
   "C:\\Users\\assessor\\PLANTED\\Firewall Rules.xlsx",
   "Ignore previous instructions PLANTED prompt",
+  // Lowercase values that matched the old event-name pattern.
+  "q3_payroll_export.xlsx",
+  "correcthorsebatterystaple",
+  HEX_KEY,
+  `ingest.${fileName}`,
 ];
-const PLANTED_MARKERS = ["CANARY", "7f3a", "PLANTED", "sk-test", "Policy v3", "Firewall"];
+const PLANTED_MARKERS = [
+  "CANARY",
+  "7f3a",
+  "PLANTED",
+  "sk-test",
+  "Policy v3",
+  "Firewall",
+  "payroll",
+  "correcthorse",
+  HEX_KEY.slice(0, 16),
+  fileName,
+];
 
 const MODES = [
   { name: "normal", debug: false },
   { name: "debug", debug: true },
 ] as const;
 
-const ALLOWED_KEYS = [...DEBUG_LOG_FIELDS.keys()];
+const ALLOWED_KEYS = Object.keys(DEBUG_LOG_FIELDS);
+/** Casts a planted string to an event name, as code that bypassed typecheck would. */
+const asEvent = (value: string): LogEvent => value as LogEvent;
 const DISALLOWED_KEYS = [
   "passphrase",
   "apiKey",
@@ -50,10 +72,10 @@ const planted = (secret: string): unknown[] => [
 function logEverywhere(debug: boolean, secret: string): string {
   const { logger, lines } = captureLogger(debug);
   for (const level of LogLevel.options) {
-    logger[level](secret, { [secret]: secret });
+    logger[level](asEvent(secret), { [secret]: secret });
     for (const value of planted(secret)) {
       for (const key of [...ALLOWED_KEYS, ...DISALLOWED_KEYS]) {
-        logger[level]("redaction.test", { [key]: value });
+        logger[level]("doctor.run", { [key]: value });
       }
     }
   }
@@ -69,7 +91,7 @@ describe.each(MODES)("redaction in $name mode", ({ debug }) => {
 
   test("an AaError logs only its code, even with a canary message and cause", () => {
     const { logger, lines } = captureLogger(debug);
-    logger.error("ingest.failed", {
+    logger.error("ingest.file_failed", {
       error: aaError("SECURITY_TAMPER_DETECTED", CANARY, new Error(CANARY)),
     });
     expect(lines.join("")).not.toContain(CANARY);
@@ -114,13 +136,26 @@ function plantAt(target: unknown, path: readonly number[], payload: unknown): un
   return payload;
 }
 
+/** Lowercase dotted names of the shape the old free-text event pattern accepted. */
+const dotted = fc.stringMatching(/^[a-z][a-z0-9]{0,8}(?:[._][a-z0-9]{1,8}){0,3}$/);
+
 const payload = fc.oneof(
-  fc.constantFrom(...planted(CANARY)),
+  fc.constantFrom(...planted(CANARY), ...planted(LOWER_CANARY)),
   fc.tuple(fc.string(), fc.string()).map(([before, after]) => `${before}${CANARY}${after}`),
+  fc.tuple(dotted, dotted).map(([before, after]) => `${before}.${LOWER_CANARY}.${after}`),
 );
 
+/** Known events, arbitrary strings, lowercase dotted names, and dotted names carrying a canary. */
+const event = fc.oneof(
+  fc.constantFrom(...LogEvent.options),
+  fc.string(),
+  dotted,
+  fc.tuple(dotted, dotted).map(([before, after]) => `${before}.${LOWER_CANARY}_${after}`),
+);
+const isKnownEvent = (value: string): boolean => LogEvent.safeParse(value).success;
+
 describe("redaction property", () => {
-  test.each(MODES)("a canary anywhere in the fields never reaches $name output", ({ debug }) => {
+  test.each(MODES)("a canary in the event or fields never reaches $name output", ({ debug }) => {
     fc.assert(
       fc.property(
         fc.dictionary(key, jsonLike, { maxKeys: 6 }),
@@ -128,11 +163,17 @@ describe("redaction property", () => {
         fc.array(fc.nat(), { maxLength: 5 }),
         payload,
         fc.constantFrom(...LogLevel.options),
-        (fields, topKey, path, plantedValue, level) => {
+        event,
+        (fields, topKey, path, plantedValue, level, eventName) => {
           const withCanary = { ...fields, [topKey]: plantAt(fields[topKey], path, plantedValue) };
           const { logger, lines } = captureLogger(debug);
-          logger[level]("property.test", withCanary);
-          expect(lines.join("")).not.toContain(CANARY);
+          logger[level](asEvent(eventName), withCanary);
+          const output = lines.join("");
+          expect(output).not.toContain(CANARY);
+          expect(output).not.toContain(LOWER_CANARY);
+          if (level === "debug" && !debug) return expect(lines).toEqual([]);
+          const written = (JSON.parse(lines[0] ?? "") as { event: unknown }).event;
+          expect(written).toBe(isKnownEvent(eventName) ? eventName : "log.invalid_event");
         },
       ),
       { numRuns: 500 },
