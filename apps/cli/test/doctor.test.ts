@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { classifyLibc } from "#src/doctor/libc.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
-import { computeDoctorReport, type DoctorInput } from "#src/doctor/report.ts";
+import {
+  computeDoctorReport,
+  type DoctorCheck,
+  type DoctorInput,
+  hasFailedCheck,
+} from "#src/doctor/report.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 
 const input: DoctorInput = {
@@ -13,6 +18,7 @@ const input: DoctorInput = {
   bunVersion: "1.4.4",
   env: {},
   homedir: "/home/alex",
+  sandbox: { name: "sandbox", status: "ok", detail: "parse worker answered" },
 };
 
 describe("computeDoctorReport", () => {
@@ -29,6 +35,14 @@ describe("computeDoctorReport", () => {
       .checks.filter((c) => c.status === "not_checked")
       .map((c) => c.name);
     expect(names).toEqual(["keychain", "sqlite"]);
+  });
+
+  test("includes the parse sandbox check and flags a failed check", () => {
+    const report = computeDoctorReport(input);
+    expect(report.checks.map((c) => c.name)).toEqual(["keychain", "sqlite", "sandbox", "endpoint"]);
+    expect(hasFailedCheck(report)).toBe(false);
+    const failed: DoctorCheck = { name: "sandbox", status: "failed", detail: "worker failed" };
+    expect(hasFailedCheck(computeDoctorReport({ ...input, sandbox: failed }))).toBe(true);
   });
 
   test("skips the endpoint check offline and defers it online", () => {

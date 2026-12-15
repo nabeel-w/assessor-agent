@@ -204,6 +204,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@aa/core": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/search": {

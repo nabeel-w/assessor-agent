@@ -16,6 +16,8 @@ test("index re-exports the public API", () => {
     "LogEvent",
     "logFieldSchema",
     "CliCommand",
+    "MediaType",
+    "ParseOutput",
   ]) {
     expect(core).toHaveProperty(name);
   }
