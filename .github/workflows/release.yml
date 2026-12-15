@@ -143,10 +143,10 @@ jobs:
       - name: both builds are identical
         run: bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
 
-  # Every event: the hardened runtime is enforced for an ad-hoc signature too, so this checks on
-  # every pull request, without any secret, that the entitlements file is enough for Bun's JIT.
-  # Without JIT memory JavaScriptCore silently falls back to its interpreter, so it also runs
-  # JIT_PROBE.
+  # Every event, no secrets: the darwin binaries signed ad hoc with the hardened runtime and the
+  # entitlements file must run with the JIT on. macOS did not withhold the JIT from an ad-hoc
+  # signature even with no entitlements (the evidence step's notice), so the real check of the
+  # entitlements is signed-macos, with the Developer ID signature, on a tag run.
   hardened-runtime:
     name: hardened runtime (${{ matrix.target }})
     needs: reproducible
@@ -283,7 +283,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The signed binaries, on their own architecture (no secrets).
+  # The signed binaries, on their own architecture (no secrets), must run with the JIT on: the
+  # proof that allow-jit alone is enough. Runs before anything is published.
   signed-macos:
     name: signed binary runs (${{ matrix.target }})
     needs: [verify, sign-macos]

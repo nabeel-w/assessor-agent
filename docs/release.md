@@ -37,13 +37,14 @@ is on `main`. A tag ruleset limits who can create `v*` tags at all (Owner setup,
 4. **hardened-runtime** (`macos-15` for arm64, `macos-15-intel` for x64; every run, no secrets):
    signs each darwin binary ad hoc with the hardened runtime and
    `tools/release/macos/entitlements.plist`, then runs `aa --version` and `aa doctor --offline`.
-   The hardened runtime is enforced for an ad-hoc signature too, so this proves on every pull
-   request that the entitlements are enough. A notice also records whether the binary would run
-   with no entitlements at all.
+   It fails unless the JIT is on (a DFG-compile probe). A notice records how the binary behaves
+   with no entitlements at all. macOS does not withhold the JIT from an ad-hoc signature, so the
+   real entitlement check is **signed-macos** on a tag run (see Decisions).
 5. **sign-macos** (`macos-15`, tag only, `release` environment): codesigns both darwin binaries
    with the hardened runtime and the entitlements file, then notarises them. Each part runs only
    when its secrets exist, and otherwise prints a notice and passes the binaries on unsigned.
-   **signed-macos** then runs the signed arm64 and x64 binaries on their own architecture.
+   **signed-macos** then runs the signed arm64 and x64 binaries on their own architecture,
+   with the JIT probe.
 6. **sign-windows** (`windows-2025`, tag only, `release` environment): Authenticode-signs both
    Windows binaries with an RFC 3161 time stamp, when its secrets exist; otherwise a notice.
 7. **draft** (no secrets): assembles the release folder, keeps the unsigned build's checksums as
@@ -86,16 +87,20 @@ after download.
   "optional, but recommended", with no reason: `allow-unsigned-executable-memory`,
   `disable-executable-page-protection` (the broadest exemption, which also covers the previous
   one), `allow-dyld-environment-variables` and `disable-library-validation`. Each weakens the
-  hardened runtime, and the guide's own `codesign` command does not even turn the hardened runtime
-  on. So only `allow-jit` is granted, and the **hardened-runtime** job runs both darwin binaries
-  under the hardened runtime on every pull request. If a Bun upgrade makes that job fail, add
-  `allow-unsigned-executable-memory` first, then `disable-executable-page-protection` only if
-  still needed, and record the failing run here.
-- **minisign is pinned in the workflow only** (version 0.12, by the SHA-256 of its release tarball)
-  and downloaded only for the signing step. It is not a project dependency.
-- **Hashing in `tools/release`** uses `Bun.CryptoHasher` directly: it checks public build output in
-  a dev-only tool, as `tools/spike` does, and is not product crypto (which stays in
-  `packages/crypto`).
+  hardened runtime, and the guide's own `codesign` command does not turn the hardened runtime on,
+  so the list says nothing about what a hardened binary needs. Only `allow-jit` is granted.
+  - Evidence so far (PR #97 CI, both architectures): signed ad hoc with the hardened runtime and
+    this file, `aa --version`, `aa doctor --offline` and the JIT probe pass (`DFG compiles: 1`).
+    Signed ad hoc with the hardened runtime and **no** entitlements, they also run with the JIT
+    on, so macOS does not apply the JIT restriction to an ad-hoc signature, and the ad-hoc job
+    cannot show that `allow-jit` is enough.
+  - The proof is the **signed-macos** job of the first tag run: it runs the JIT probe on the
+    Developer-ID-signed arm64 and x64 binaries before anything is published. If it fails, add
+    `allow-unsigned-executable-memory` first, then `disable-executable-page-protection` only if
+    still needed, and record the failing run here.
+  - The JIT probe (`JIT_PROBE` in the workflow) runs through the binary's embedded Bun
+    (`BUN_BE_BUN=1`) and fails unless JavaScriptCore's DFG JIT compiles a hot function; without
+    JIT memory JavaScriptCore silently falls back to its interpreter, so "it runs" is not enough.
 
 ## Owner setup
 
