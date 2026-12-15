@@ -1,0 +1,194 @@
+# CI for Assessor Agent (BUILD-SPEC: Platform matrix, Testing, evaluation and release; task P0-T4).
+#
+#   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5)
+#   build       cross-compiles every target on one Linux host (Platform matrix, build rules)
+#   smoke       runs each binary on its native runner (Testing: "Platform smoke")
+#   smoke-musl  runs the -musl binaries in Alpine, the servers they are shipped for
+#
+# Smoke runners need no Bun and no checkout: they only run the downloaded binary, which is the
+# point of "one executable per platform" (principle P6).
+name: CI
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging, main]
+  workflow_dispatch:
+
+# One run per ref; a newer push to a pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege (principle P3): CI only reads the repo.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Bun is pinned in .bun-version (Platform matrix, build rules).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      # Package decisions: install only what the committed lockfile pins.
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+
+  build:
+    name: build (all targets)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      # Bun keeps the per-target runtimes it downloads for --compile in the same cache folder, so
+      # this key also covers them; a Bun upgrade (.bun-version) starts a fresh cache.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+          restore-keys: bun-build-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # tools/build runs the exact build command from the spec for each target.
+      - run: bun run build:all
+      # One artefact per target: the binary and its linked source map.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-linux-x64
+          path: dist/bun-linux-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-linux-arm64
+          path: dist/bun-linux-arm64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-linux-x64-musl
+          path: dist/bun-linux-x64-musl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-linux-arm64-musl
+          path: dist/bun-linux-arm64-musl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-darwin-x64
+          path: dist/bun-darwin-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-darwin-arm64
+          path: dist/bun-darwin-arm64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-windows-x64
+          path: dist/bun-windows-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-bun-windows-arm64
+          path: dist/bun-windows-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Acceptance criterion (P0-T4): six binaries print a version and pass `aa doctor --offline` on
+  # their runners. Runner labels are the "CI runner (smoke tests)" column of the platform matrix.
+  smoke:
+    name: smoke (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64, binary: aa }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64, binary: aa }
+          - { runner: macos-15-intel, target: bun-darwin-x64, binary: aa }
+          - { runner: macos-15, target: bun-darwin-arm64, binary: aa }
+          - { runner: windows-latest, target: bun-windows-x64, binary: aa.exe }
+          - { runner: windows-11-arm, target: bun-windows-arm64, binary: aa.exe }
+    defaults:
+      run:
+        shell: bash
+    env:
+      AA: bin/${{ matrix.binary }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aa-${{ matrix.target }}
+          path: bin
+      # Artefacts do not keep the executable bit.
+      - if: runner.os != 'Windows'
+        run: chmod +x "$AA"
+      - name: aa --version
+        run: |
+          version="$("$AA" --version)"
+          echo "$version"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
+      - name: aa doctor --offline
+        run: |
+          out="$("$AA" doctor --offline)"
+          echo "$out"
+          # Piped output must be plain text (Platform matrix: NO_COLOR and non-TTY).
+          if grep -q $'\e\[' <<<"$out"; then echo "colour codes in piped output"; exit 1; fi
+      - name: aa doctor --offline --json
+        run: |
+          out="$("$AA" doctor --offline --json)"
+          echo "$out"
+          grep -q '"offline": true' <<<"$out"
+
+  # The -musl variants are shipped for Alpine-style servers (platform matrix, Linux arm64 notes).
+  # Bun's musl binaries link libstdc++, which Alpine does not install by default.
+  smoke-musl:
+    name: smoke (${{ matrix.target }}, alpine:3)
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64-musl }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64-musl }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aa-${{ matrix.target }}
+          path: bin
+      - run: chmod +x bin/aa
+      - name: aa --version and aa doctor --offline in alpine:3
+        run: |
+          docker run --rm -v "$PWD/bin:/opt/aa:ro" alpine:3 sh -euc '
+            apk add --no-cache libstdc++ libgcc >/dev/null
+            /opt/aa/aa --version
+            /opt/aa/aa doctor --offline
+            /opt/aa/aa doctor --offline --json | grep -q "\"libc\": \"musl\""
+          '
