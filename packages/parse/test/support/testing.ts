@@ -1,11 +1,13 @@
 /**
- * Test support other workspaces may use (`@aa/parse/testing`): the golden fixtures and the
- * fuzzing arbitraries, so the sandbox tests in apps/cli fuzz the same inputs. Never imported by
- * product code, so none of it reaches the binary.
+ * Test support other workspaces may use (`@aa/parse/testing`): the committed fixtures, the golden
+ * fixtures and the fuzzing arbitraries, so the sandbox tests in apps/cli read and fuzz the same
+ * inputs. Never imported by product code (the deps check refuses it), so none of it reaches the
+ * binary.
  */
 export {
   FIXTURES,
-  type Fixture,
+  GOLDEN,
+  type Golden,
   goldenPath,
   PDF_UNAWAITED_PREFETCH,
   readFixture,

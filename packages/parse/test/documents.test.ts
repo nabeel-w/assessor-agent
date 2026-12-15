@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { PARSE_LIMITS } from "@aa/core";
+import { unzipSync } from "fflate";
 import { docxParser } from "#src/docx.ts";
-import { MAX_PDF_PAGES, PDFJS_OPTIONS, pdfParser } from "#src/pdf.ts";
+import { PDFJS_OPTIONS, pdfParser } from "#src/pdf.ts";
 import { xlsxParser } from "#src/xlsx.ts";
 import { readFixture } from "./support/fixtures.ts";
 import { simplePdf } from "./support/pdf-writer.ts";
-import { storedZip, zipEntries } from "./support/zip.ts";
+import { storedZip } from "./support/zip-builder.ts";
 
 const codeOf = async (parse: Promise<{ ok: boolean; error?: { code: string } }>) =>
   (await parse).error?.code;
@@ -16,7 +18,7 @@ describe("PDF", () => {
   });
 
   test("refuses a document over the page limit before reading any page", async () => {
-    const pages = Array.from({ length: MAX_PDF_PAGES + 1 }, () => ["x"]);
+    const pages = Array.from({ length: PARSE_LIMITS.maxPdfPages + 1 }, () => ["x"]);
     expect(await codeOf(pdfParser.parse(simplePdf(pages)))).toBe("SECURITY_LIMIT_EXCEEDED");
   }, 30_000);
 
@@ -45,7 +47,7 @@ describe("DOCX and XLSX", () => {
   });
 
   test("a worksheet cut off inside a tag fails instead of passing as a shorter sheet", async () => {
-    const entries = zipEntries(await readFixture("sample.xlsx"));
+    const entries = unzipSync(await readFixture("sample.xlsx"));
     const sheet = new TextDecoder().decode(entries["xl/worksheets/sheet1.xml"]);
     const cut = sheet.slice(0, sheet.indexOf('<row r="3"') + '<row r="3"'.length);
     const damaged = storedZip({ ...entries, "xl/worksheets/sheet1.xml": cut });

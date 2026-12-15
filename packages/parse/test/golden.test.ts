@@ -1,20 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { ParseOutput } from "@aa/core";
-import { FIXTURES, goldenPath, readFixture } from "./support/fixtures.ts";
+import { GOLDEN, goldenPath, readFixture } from "./support/fixtures.ts";
+import { parseBytes } from "./support/parse.ts";
 
 describe("golden files", () => {
-  for (const { file, parser } of FIXTURES) {
-    test(`${file} parses to its golden output`, async () => {
-      const result = await parser.parse(await readFixture(file));
+  for (const { file, parser } of GOLDEN) {
+    test(`${file} parses to its golden output, through the registered parsers and its leaf`, async () => {
+      const bytes = await readFixture(file);
       const golden = await Bun.file(goldenPath(file)).json();
-      expect(result).toEqual({ ok: true, value: golden });
+      expect(await parseBytes(bytes, parser.mediaType)).toEqual({ ok: true, value: golden });
+      expect(await parser.parse(bytes)).toEqual({ ok: true, value: golden });
       expect(ParseOutput.safeParse(golden).success).toBe(true);
     });
   }
 
   test("the golden files hold page, line and cell positions", async () => {
     const segments = await Promise.all(
-      FIXTURES.map(async ({ file }) => (await Bun.file(goldenPath(file)).json()).segments),
+      GOLDEN.map(async ({ file }) => (await Bun.file(goldenPath(file)).json()).segments),
     );
     const all = segments.flat();
     expect(all.some((s) => s.page > 1 && s.lineStart >= 1)).toBe(true);

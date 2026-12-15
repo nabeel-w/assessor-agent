@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { MiB } from "@aa/core";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
 import { DEFAULT_SANDBOX_LIMITS } from "#src/limits.ts";
 import { platformRssProbe, type RssProbe } from "#src/rss.ts";
 import { isParseWorkerEnv, parseInSandbox } from "#src/runner.ts";
 import { hostileCommand, runHostile, SAMPLE } from "./run-hostile.ts";
-
-const MiB = 1024 * 1024;
 
 async function expectFailure(promise: ReturnType<typeof runHostile>, reason: SandboxFailure) {
   const result = await promise;

@@ -3,14 +3,13 @@
  * "honest" runs the real worker loop with a test parser; every other mode misbehaves in one way
  * a compromised or broken parser child could. All data is synthetic.
  */
-import { ok, type ParserPort } from "@aa/core";
+import { MiB, ok, type ParserPort } from "@aa/core";
 import { encodeFrame, framePrefix } from "#src/framing.ts";
 import { encodeResponse, successResponse } from "#src/protocol.ts";
 import { createParserRegistry } from "#src/registry.ts";
 import { watchStrayRejections } from "#src/stray-rejections.ts";
 import { runParseWorker } from "#src/worker.ts";
 
-const MiB = 1024 * 1024;
 const encoder = new TextEncoder();
 const write = (bytes: Uint8Array) => Bun.write(Bun.stdout, bytes);
 const writeJsonFrame = (value: unknown) =>

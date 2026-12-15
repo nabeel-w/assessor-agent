@@ -1,7 +1,7 @@
-import { blockSegments, splitLines } from "#src/text/blocks.ts";
+import { splitLines } from "#src/lines.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { blockSegments } from "#src/text/blocks.ts";
 import { textParser } from "#src/text/text-parser.ts";
 
-export const TEXT_PLAIN = "text/plain";
-
 /** Plain text: one segment per paragraph (lines between blank lines), with its line range. */
-export const textPlainParser = textParser(TEXT_PLAIN, (text) => blockSegments(splitLines(text)));
+export const textPlainParser = textParser(MEDIA.text, (text) => blockSegments(splitLines(text)));

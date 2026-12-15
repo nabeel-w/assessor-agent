@@ -1,17 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { runAa as run } from "./run-aa.ts";
 
-const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
-
-async function runAa(args: string[]): Promise<{ code: number; stdout: string }> {
-  const child = Bun.spawn([process.execPath, MAIN, ...args], {
-    env: { ...process.env, AA_DATA_DIR: "/tmp/aa-doctor-test", NO_COLOR: "" },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-  return { code, stdout };
-}
+const runAa = (args: string[]) => run(args, { AA_DATA_DIR: "/tmp/aa-doctor-test", NO_COLOR: "" });
 
 describe("aa doctor (end to end)", () => {
   test("--offline --json prints the report and exits 0", async () => {

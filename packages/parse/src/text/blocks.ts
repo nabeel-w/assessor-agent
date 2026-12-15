@@ -1,13 +1,5 @@
 import type { ParsedSegment } from "@aa/core";
 
-/** A text's lines, split at `\r\n`, `\r` or `\n`; a final line break does not start another line. */
-export function splitLines(text: string): string[] {
-  if (text === "") return [];
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines.at(-1) === "") lines.pop();
-  return lines;
-}
-
 const isBlank = (line: string) => line.trim() === "";
 
 /** How a format marks block boundaries beyond blank lines (Markdown headings and code fences). */

@@ -1,4 +1,4 @@
-import { MediaType, ParseOutput } from "@aa/core";
+import { KiB, MediaType, ParseOutput } from "@aa/core";
 import { z } from "zod";
 import { decodeFrames, FRAME_PREFIX_BYTES, framePrefix } from "#src/framing.ts";
 import { MAX_INPUT_BYTES } from "#src/limits.ts";
@@ -13,7 +13,7 @@ import { MAX_INPUT_BYTES } from "#src/limits.ts";
 const PROTOCOL_VERSION = 1;
 
 /** Cap on the request header frame alone; a real header is under 100 bytes. */
-const MAX_HEADER_BYTES = 4 * 1024;
+const MAX_HEADER_BYTES = 4 * KiB;
 /** The header, the file and both length prefixes. */
 export const MAX_REQUEST_BYTES = MAX_INPUT_BYTES + MAX_HEADER_BYTES + 2 * FRAME_PREFIX_BYTES;
 

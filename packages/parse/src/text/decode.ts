@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@aa/core";
-import { NOT_TEXT } from "#src/failures.ts";
+import { PARSE_ERRORS } from "#src/errors.ts";
 
 /** Byte-order marks we honour; without one, text must be UTF-8. */
 const BYTE_ORDER_MARKS = [
@@ -18,6 +18,6 @@ export function decodeText(bytes: Uint8Array): Result<string> {
   try {
     return ok(new TextDecoder(bom?.encoding ?? "utf-8", { fatal: true }).decode(bytes));
   } catch {
-    return err(NOT_TEXT);
+    return err(PARSE_ERRORS.unreadable);
   }
 }

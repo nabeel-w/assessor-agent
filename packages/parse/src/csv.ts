@@ -1,9 +1,8 @@
 import type { ParsedSegment } from "@aa/core";
+import { MEDIA } from "#src/media-types.ts";
 import { csvRecords } from "#src/sheet/csv-records.ts";
 import { rowSegment } from "#src/sheet/row-segment.ts";
 import { textParser } from "#src/text/text-parser.ts";
-
-export const TEXT_CSV = "text/csv";
 
 function csvSegments(text: string): ParsedSegment[] {
   const segments: ParsedSegment[] = [];
@@ -22,4 +21,4 @@ function csvSegments(text: string): ParsedSegment[] {
  * CSV: one segment per record with text in it, holding its fields joined with tabs, the cell
  * range the record would have in a spreadsheet (record n is row n) and the lines it spans.
  */
-export const csvParser = textParser(TEXT_CSV, csvSegments);
+export const csvParser = textParser(MEDIA.csv, csvSegments);

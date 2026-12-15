@@ -1,5 +1,6 @@
 import fc from "fast-check";
-import { storedZip, zipEntries } from "./zip.ts";
+import { unzipSync } from "fflate";
+import { storedZip } from "./zip-builder.ts";
 
 /** One edit to a file: overwrite, insert or delete bytes at a position (taken modulo its size). */
 type Edit =
@@ -59,7 +60,7 @@ function garbageBytes(prefix: Uint8Array): fc.Arbitrary<Uint8Array> {
  * fuzzes the XML inside a DOCX or XLSX rather than the zip layer.
  */
 function mutatedZipEntry(original: Uint8Array): fc.Arbitrary<Uint8Array> {
-  const entries = Object.entries(zipEntries(original));
+  const entries = Object.entries(unzipSync(original));
   return fc
     .nat(Math.max(entries.length - 1, 0))
     .chain((index) => {

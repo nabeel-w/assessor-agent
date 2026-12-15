@@ -13,8 +13,11 @@
   },
   "dependencies": {
     "@aa/core": "workspace:*",
+    "@kenjiuno/msgreader": "1.29.0",
+    "fflate": "0.8.4",
     "hucre": "1.4.0",
     "mammoth": "1.13.1",
+    "postal-mime": "4.2.1",
     "unpdf": "3.1.0"
   }
 }

@@ -1,0 +1,18 @@
+From: Synthetic Sender <sender@example.test>
+To: Assessor <assessor@example.test>, team@example.test
+Subject: =?UTF-8?B?U3ludGhldGljIGV2aWRlbmNl?=
+Date: Tue, 15 Dec 2026 09:00:00 +1000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/plain; charset=utf-8
+
+Synthetic body line.
+--b1
+Content-Type: text/plain
+Content-Disposition: attachment; filename="note.txt"
+Content-Transfer-Encoding: base64
+
+U3ludGhldGljIHBvbGljeSB2MgpQYXNzd29yZHMgcm90YXRlIGV2ZXJ5IDkwIGRheXMuCg==
+--b1--

@@ -1,7 +1,6 @@
 import { fromPromise, ok, type ParsedSegment, type ParserPort } from "@aa/core";
-import { toParseFailed } from "#src/failures.ts";
-
-export const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+import { toUnreadable } from "#src/errors.ts";
+import { MEDIA } from "#src/media-types.ts";
 
 /** mammoth's raw text ends every paragraph, table cells' included, with a blank line. */
 const PARAGRAPH_END = "\n\n";
@@ -22,11 +21,13 @@ function paragraphSegments(rawText: string): ParsedSegment[] {
  * options). mammoth is loaded on first use, so only the parse worker pays for it.
  */
 export const docxParser: ParserPort = {
-  mediaType: DOCX,
+  mediaType: MEDIA.docx,
   async parse(bytes) {
     const { default: mammoth } = await import("mammoth");
     const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const raw = await fromPromise(mammoth.extractRawText({ buffer }), toParseFailed);
-    return raw.ok ? ok({ mediaType: DOCX, segments: paragraphSegments(raw.value.value) }) : raw;
+    const raw = await fromPromise(mammoth.extractRawText({ buffer }), toUnreadable);
+    return raw.ok
+      ? ok({ mediaType: MEDIA.docx, segments: paragraphSegments(raw.value.value) })
+      : raw;
   },
 };

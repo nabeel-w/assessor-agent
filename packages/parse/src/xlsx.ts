@@ -1,9 +1,8 @@
 import { fromPromise, ok, type ParsedSegment, type ParserPort } from "@aa/core";
-import { toParseFailed } from "#src/failures.ts";
+import { toUnreadable } from "#src/errors.ts";
+import { MEDIA } from "#src/media-types.ts";
 import { cellText } from "#src/sheet/cell-text.ts";
 import { rowSegment } from "#src/sheet/row-segment.ts";
-
-export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /**
  * A strict read of every sheet that keeps at most one cell (`range`). It checks each part's
@@ -40,9 +39,9 @@ async function workbookSegments(bytes: Uint8Array): Promise<ParsedSegment[]> {
  * loaded on first use, so only the parse worker pays for it.
  */
 export const xlsxParser: ParserPort = {
-  mediaType: XLSX,
+  mediaType: MEDIA.xlsx,
   async parse(bytes) {
-    const read = await fromPromise(workbookSegments(bytes), toParseFailed);
-    return read.ok ? ok({ mediaType: XLSX, segments: read.value }) : read;
+    const read = await fromPromise(workbookSegments(bytes), toUnreadable);
+    return read.ok ? ok({ mediaType: MEDIA.xlsx, segments: read.value }) : read;
   },
 };

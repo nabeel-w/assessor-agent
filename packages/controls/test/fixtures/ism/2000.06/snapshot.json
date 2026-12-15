@@ -1,0 +1,14 @@
+{
+  "version": "2000.06",
+  "title": "Synthetic ISM fixture (not ASD data)",
+  "source": "Hand-written synthetic fixture for tests; not an ASD release",
+  "licence": "Synthetic test data",
+  "catalog": "ISM_catalog.json",
+  "baselines": {
+    "NC": "ISM_NON_CLASSIFIED-baseline_profile.json",
+    "OS": "ISM_OFFICIAL_SENSITIVE-baseline_profile.json",
+    "P": "ISM_PROTECTED-baseline_profile.json",
+    "S": "ISM_SECRET-baseline_profile.json",
+    "TS": "ISM_TOP_SECRET-baseline_profile.json"
+  }
+}

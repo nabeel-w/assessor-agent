@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
-import { EXIT_CODE } from "@aa/core";
+import { EXIT_CODE, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { detectLibc } from "#src/doctor/libc.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
 import { computeDoctorReport, hasFailedCheck } from "#src/doctor/report.ts";
 import { checkSandbox } from "#src/doctor/sandbox-check.ts";
+import { writeResult } from "#src/output.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 import { VERSION } from "#src/version.ts";
 import { selfParseWorkerCommand } from "#src/wiring.ts";
@@ -31,11 +32,9 @@ export function registerDoctor(program: Command): void {
         homedir: homedir(),
         sandbox: await checkSandbox({ command: selfParseWorkerCommand() }),
       });
-      const out =
-        options.json === true
-          ? `${JSON.stringify(report, null, 2)}\n`
-          : renderDoctorText(report, shouldUseColor(process.env, process.stdout.isTTY === true));
-      process.stdout.write(out);
+      writeResult(ok(report), options, (value) =>
+        renderDoctorText(value, shouldUseColor(process.env, process.stdout.isTTY === true)),
+      );
       if (hasFailedCheck(report)) process.exitCode = EXIT_CODE.internal;
     });
 }

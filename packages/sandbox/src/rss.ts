@@ -1,3 +1,4 @@
+import { KiB } from "@aa/core";
 import { readCapped } from "#src/read-capped.ts";
 
 /**
@@ -7,12 +8,11 @@ import { readCapped } from "#src/read-capped.ts";
  */
 export type RssProbe = (pid: number) => Promise<number | undefined>;
 
-const KIB = 1024;
-const MAX_COMMAND_OUTPUT_BYTES = 64 * KIB;
+const MAX_COMMAND_OUTPUT_BYTES = 64 * KiB;
 
 const kibToBytes = (digits: string | undefined): number | undefined => {
   const kib = digits === undefined || digits === "" ? Number.NaN : Number(digits);
-  return Number.isSafeInteger(kib) ? kib * KIB : undefined;
+  return Number.isSafeInteger(kib) ? kib * KiB : undefined;
 };
 
 /** `VmRSS:     1234 kB` from /proc/<pid>/status. */

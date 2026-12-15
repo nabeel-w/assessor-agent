@@ -3,18 +3,16 @@ import {
   fromPromise,
   fromThrowable,
   ok,
+  PARSE_LIMITS,
   type ParsedSegment,
   type ParserPort,
   type Result,
 } from "@aa/core";
 import type { PDFDocumentProxy } from "unpdf/pdfjs";
-import { PAGE_LIMIT, toParseFailed } from "#src/failures.ts";
-import { blockSegments, splitLines } from "#src/text/blocks.ts";
-
-export const PDF = "application/pdf";
-
-/** Hard limit before parsing (BUILD-SPEC, Parser isolation: 5,000 PDF pages). */
-export const MAX_PDF_PAGES = 5_000;
+import { PARSE_ERRORS, toUnreadable } from "#src/errors.ts";
+import { splitLines } from "#src/lines.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { blockSegments } from "#src/text/blocks.ts";
 
 /**
  * PDF.js options. `isEvalSupported: false` is a spec rule; the PDF.js build inside unpdf 3.1.0
@@ -48,7 +46,8 @@ async function pageText(pdf: PDFDocumentProxy, pageNumber: number): Promise<stri
 }
 
 async function pageTexts(pdf: PDFDocumentProxy): Promise<Result<string[]>> {
-  if (pdf.numPages > MAX_PDF_PAGES) return err(PAGE_LIMIT);
+  // Hard limit before any page is read (BUILD-SPEC, Parser isolation: 5,000 PDF pages).
+  if (pdf.numPages > PARSE_LIMITS.maxPdfPages) return err(PARSE_ERRORS.limit);
   const texts: string[] = [];
   for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
     texts.push(await pageText(pdf, pageNumber));
@@ -62,14 +61,14 @@ async function pageTexts(pdf: PDFDocumentProxy): Promise<Result<string[]>> {
  */
 async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
   const { getDocument } = await import("unpdf/pdfjs");
-  const open = fromThrowable(getDocument, toParseFailed);
+  const open = fromThrowable(getDocument, toUnreadable);
   const opening = open({ ...PDFJS_OPTIONS, data: new Uint8Array(bytes) });
   if (!opening.ok) return opening;
   const task = opening.value;
   try {
-    const opened = await fromPromise(task.promise, toParseFailed);
+    const opened = await fromPromise(task.promise, toUnreadable);
     if (!opened.ok) return opened;
-    const read = await fromPromise(pageTexts(opened.value), toParseFailed);
+    const read = await fromPromise(pageTexts(opened.value), toUnreadable);
     return read.ok ? read.value : read;
   } finally {
     await task.destroy().catch(() => undefined);
@@ -83,13 +82,13 @@ async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
  * segment per block of lines, with the page number and the block's line range within the page.
  */
 export const pdfParser: ParserPort = {
-  mediaType: PDF,
+  mediaType: MEDIA.pdf,
   async parse(bytes) {
     const pages = await readPages(bytes);
     if (!pages.ok) return pages;
     const segments: ParsedSegment[] = pages.value.flatMap((text, i) =>
       blockSegments(splitLines(text)).map((segment) => ({ ...segment, page: i + 1 })),
     );
-    return ok({ mediaType: PDF, segments });
+    return ok({ mediaType: MEDIA.pdf, segments });
   },
 };

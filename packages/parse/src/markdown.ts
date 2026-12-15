@@ -1,7 +1,7 @@
-import { type BlockRules, blockSegments, splitLines } from "#src/text/blocks.ts";
+import { splitLines } from "#src/lines.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { type BlockRules, blockSegments } from "#src/text/blocks.ts";
 import { textParser } from "#src/text/text-parser.ts";
-
-export const TEXT_MARKDOWN = "text/markdown";
 
 const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
@@ -23,6 +23,6 @@ const MARKDOWN_BLOCKS: BlockRules = {
  * Markdown, kept as its source text: one segment per heading, per fenced code block (blank lines
  * inside it included) and per paragraph, each with its line range.
  */
-export const markdownParser = textParser(TEXT_MARKDOWN, (text) =>
+export const markdownParser = textParser(MEDIA.markdown, (text) =>
   blockSegments(splitLines(text), MARKDOWN_BLOCKS),
 );

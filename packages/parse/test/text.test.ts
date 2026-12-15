@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { csvParser } from "#src/csv.ts";
+import { splitLines, wholeTextSegments } from "#src/lines.ts";
 import { markdownParser } from "#src/markdown.ts";
-import { blockSegments, splitLines } from "#src/text/blocks.ts";
+import { blockSegments } from "#src/text/blocks.ts";
 import { decodeText } from "#src/text/decode.ts";
 import { textPlainParser } from "#src/text-plain.ts";
 
@@ -29,6 +30,12 @@ describe("lines and blocks", () => {
     expect(splitLines("a\r\nb\rc\nd\n")).toEqual(["a", "b", "c", "d"]);
     expect(splitLines("")).toEqual([]);
     expect(splitLines("\n")).toEqual([""]);
+  });
+
+  test("whole text is one segment over all its lines, and empty text none", () => {
+    expect(wholeTextSegments("a\r\nb\n")).toEqual([{ text: "a\r\nb\n", lineStart: 1, lineEnd: 2 }]);
+    expect(wholeTextSegments("a\rb\rc")).toEqual([{ text: "a\rb\rc", lineStart: 1, lineEnd: 3 }]);
+    expect(wholeTextSegments("")).toEqual([]);
   });
 
   test("blocks are runs of non-blank lines with their line ranges", () => {
