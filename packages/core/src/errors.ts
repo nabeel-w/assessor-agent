@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INSPECT_CUSTOM } from "#src/inspect.ts";
 
 /** Process exit codes from the CLI contract (BUILD-SPEC Appendix B). */
 export const EXIT_CODE = { success: 0, user: 1, security: 2, internal: 3 } as const;
@@ -44,9 +45,6 @@ export interface AaError {
 /** The serialised form of an AaError, as printed by `--json`. */
 export const AaErrorJson = z.strictObject({ code: AaErrorCode, message: z.string() });
 export type AaErrorJson = z.infer<typeof AaErrorJson>;
-
-/** The symbol `Bun.inspect`, `console` and `node:util` call to render an object. */
-const INSPECT_CUSTOM = Symbol.for("nodejs.util.inspect.custom");
 
 export function aaError(code: AaErrorCode, message: string, cause?: unknown): AaError {
   const error = { code, message };

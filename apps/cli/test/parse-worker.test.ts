@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { parseInSandbox } from "@aa/sandbox";
 import { isCompiledEntryPath, parseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
+import { entrySummary, parseFixture, SAMPLE_ZIP_ENTRIES } from "./parse-fixtures.ts";
 
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
 const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
@@ -85,6 +86,11 @@ beforeAll(async () => {
 describe("aa __parse in the compiled binary (self-exec)", () => {
   test("the binary starts itself as the worker and parses", async () => {
     expectParsedSample(await parseWith([BINARY, "__parse"]));
+  });
+
+  test("the binary opens zips and reads .eml and .msg (bundled msgreader interop)", async () => {
+    const result = await parseFixture("sample.zip", "application/zip", [BINARY, "__parse"]);
+    expect(result.ok && entrySummary(result.value)).toEqual(SAMPLE_ZIP_ENTRIES);
   });
 
   test("aa doctor in the binary finds a working sandbox", async () => {
