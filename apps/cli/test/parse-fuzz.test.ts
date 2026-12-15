@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { err, MB, ParseOutput } from "@aa/core";
 import {
   buildZip,
@@ -59,6 +60,24 @@ describe("every parser runs in the sandbox child", () => {
         });
       }
     });
+  }
+});
+
+/** `aa __parse` as wired, with a text leaf that leaves a stray rejection in its last tick. */
+const STRAY_LEAF: [string, ...string[]] = [
+  process.execPath,
+  join(import.meta.dir, "stray-leaf-worker.ts"),
+];
+
+test("a stray rejection from the entry next to a PDF fails the whole job, in either order", async () => {
+  const files = [
+    { name: "note.txt", data: "synthetic note\n" },
+    { name: "sample.pdf", data: await readFixture("sample.pdf") },
+  ];
+  for (const order of [files, [...files].reverse()]) {
+    const job = { mediaType: "application/zip", bytes: buildZip(order) };
+    const result = await parseInSandbox(job, { command: STRAY_LEAF });
+    expect(result).toEqual(err(SANDBOX_ERRORS.parse_failed));
   }
 });
 

@@ -1,21 +1,22 @@
-import type { AaError } from "#src/errors.ts";
-import { err, type Result } from "#src/result.ts";
+import { type AaError, err, type Result, type StrayRejectionGuard } from "@aa/core";
 
 /**
- * Promise rejections nobody handles, for the parse child, charged to the work running when each
- * is reported. Bun, like Node, reports one only once the microtask queue drains, so a rejection
- * left behind by work that settles in this macrotask, even in the same tick, has been reported
- * before the next macrotask starts (`nextMacrotask`).
+ * Promise rejections nobody handles, for the parse child only, charged to the work running when
+ * each is reported. Bun, like Node, reports one only once the microtask queue drains, so a
+ * rejection left behind by work that settles in this macrotask, even in the same tick, has been
+ * reported before the next macrotask starts (`nextMacrotask`).
  *
- * - While a `failOnStrayRejection` scope is open (from its start until one macrotask after its
- *   work settled), a reported rejection fails that scope's work alone. Scopes that overlap are
- *   each charged, so no attribution is ever guessed.
+ * - A `failOnStrayRejection` scope opens one macrotask after it is called, so a rejection left by
+ *   earlier work is reported while no scope is open, and stays open until one macrotask after its
+ *   work settled. A rejection reported in that window fails that scope's work alone. Scopes that
+ *   overlap are each charged, so no attribution is ever guessed.
  * - One reported while no scope is open is seen by `watchStrayRejections`, which the parse worker
  *   reads one macrotask after the whole parse settled and then fails the whole job.
  * - A rejection created on a later timer is charged to whatever runs when it is reported, or to
  *   nothing once the worker has answered.
  *
- * Uncaught exceptions keep Bun's default and still end the process.
+ * Uncaught exceptions keep Bun's default and still end the process. Only `aa __parse` wires this
+ * in (apps/cli); every other process keeps Bun's default for rejections too.
  */
 interface Scope {
   stray: boolean;
@@ -54,23 +55,27 @@ export function watchStrayRejections(): () => boolean {
 }
 
 /**
- * Runs `work` and fails it with `error` if it throws, or if a rejection nobody handles is reported
- * before one macrotask after it settled. For a third-party reader that can leave a rejection behind (PDF.js
- * does on some damaged files), so the file it was reading fails, not the whole parse.
+ * The parse child's `StrayRejectionGuard`: runs `work` and fails it with `error` if it throws
+ * (even synchronously) or rejects, or if a rejection nobody handles is reported between the
+ * scope opening and one macrotask after `work` settled.
  */
-export async function failOnStrayRejection<T>(
+export const failOnStrayRejection: StrayRejectionGuard = async <T>(
   work: () => Promise<Result<T>>,
   error: AaError,
-): Promise<Result<T>> {
+): Promise<Result<T>> => {
+  // Anything earlier work left behind is reported now, with no scope open, and fails the job.
+  await nextMacrotask();
   const scope: Scope = { stray: false };
   open.add(scope);
   syncListener();
   try {
-    const result = await work().catch(() => err(error));
+    const result = await Promise.resolve()
+      .then(work)
+      .catch(() => err(error));
     await nextMacrotask();
     return scope.stray ? err(error) : result;
   } finally {
     open.delete(scope);
     syncListener();
   }
-}
+};

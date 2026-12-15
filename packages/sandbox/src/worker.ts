@@ -1,4 +1,4 @@
-import { err, nextMacrotask, ParseOutput, type ParserPort, type Result } from "@aa/core";
+import { err, ParseOutput, type ParserPort, type Result } from "@aa/core";
 import { SANDBOX_ERRORS } from "#src/errors.ts";
 import {
   decodeRequest,
@@ -10,6 +10,7 @@ import {
 } from "#src/protocol.ts";
 import { readCapped } from "#src/read-capped.ts";
 import type { ParserRegistry } from "#src/registry.ts";
+import { nextMacrotask } from "#src/stray-rejections.ts";
 
 /** The worker's only contact with the outside: bytes in on stdin, bytes out on stdout. */
 export interface WorkerIo {
@@ -17,10 +18,10 @@ export interface WorkerIo {
   readonly writeStdout: (bytes: Uint8Array) => Promise<unknown>;
   /**
    * Whether a promise rejection has gone unhandled in this process so far, outside any parser's
-   * own `failOnStrayRejection` scope (`watchStrayRejections` from `@aa/core` in the child). Read
-   * once, one macrotask after the parser settled, because a rejection is reported only once the
-   * microtask queue drains: one seen by then was left behind while the parse ran, even in its
-   * last tick, so its result may be partial and the parse fails. "After the parse" means a later
+   * own `failOnStrayRejection` scope (`watchStrayRejections` in the child). Read once, one
+   * macrotask after the parser settled, because a rejection is reported only once the microtask
+   * queue drains: one seen by then was left behind while the parse ran, even in its last tick,
+   * so its result may be partial and the parse fails. "After the parse" means a later
    * macrotask, such as a timer; such a rejection cannot change a result already decided and is
    * ignored.
    */

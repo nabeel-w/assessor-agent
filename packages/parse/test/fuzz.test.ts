@@ -22,9 +22,9 @@ async function expectContract(parser: ParserPort, bytes: Uint8Array): Promise<vo
 
 /**
  * PDF.js prefetches page objects without awaiting them, so a damaged PDF can leave a rejected
- * promise behind. The PDF leaf fails such a parse (`failOnStrayRejection`), but it sees the
- * rejection through `process.on("unhandledRejection")`, which `bun test` bypasses: it reports the
- * rejection as a failure of its own. The PDF parser is fuzzed through the sandbox child instead
+ * promise behind. In the parse child the PDF leaf runs under the sandbox's guard, which fails such
+ * a parse; in process it runs under the pass-through guard, and `bun test` reports the rejection
+ * as a failure of its own. The PDF parser is fuzzed through the sandbox child instead
  * (apps/cli/test/parse-fuzz.test.ts), as the worker runs it.
  */
 const IN_PROCESS = GOLDEN.filter(({ mediaType }) => mediaType !== MEDIA.pdf);

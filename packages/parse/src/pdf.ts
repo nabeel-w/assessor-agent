@@ -1,16 +1,15 @@
 import {
   err,
-  failOnStrayRejection,
   fromPromise,
   fromThrowable,
   ok,
   PARSE_LIMITS,
   type ParsedSegment,
-  type ParserPort,
   type Result,
 } from "@aa/core";
 import type { PDFDocumentProxy } from "unpdf/pdfjs";
 import { PARSE_ERRORS, toUnreadable } from "#src/errors.ts";
+import { type LeafParser, PASS_THROUGH_GUARD } from "#src/leaf.ts";
 import { splitLines } from "#src/lines.ts";
 import { MEDIA } from "#src/media-types.ts";
 import { blockSegments } from "#src/text/blocks.ts";
@@ -85,13 +84,15 @@ async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
  * On opening a document PDF.js prefetches the page dictionaries under the page tree's root and
  * never awaits them (`Catalog.getPageDict`), so a damaged one rejects with nobody to see it, and
  * the text read may be missing pages. That rejection is reported in the tick after the parse
- * settles; `failOnStrayRejection` waits for it and fails this PDF as unreadable. Inside an
- * archive or a message that is this entry's `failed` status alone; its siblings are untouched.
+ * settles; the walk's guard (the sandbox's `failOnStrayRejection` in the parse child) waits for
+ * it and fails this PDF as unreadable. Inside an archive or a message that is this entry's
+ * `failed` status alone; its siblings are untouched.
  */
-export const pdfParser: ParserPort = {
+export const pdfParser: LeafParser = {
   mediaType: MEDIA.pdf,
-  async parse(bytes) {
-    const pages = await failOnStrayRejection(() => readPages(bytes), PARSE_ERRORS.unreadable);
+  async parse(bytes, ctx) {
+    const guard = ctx?.guard ?? PASS_THROUGH_GUARD;
+    const pages = await guard(() => readPages(bytes), PARSE_ERRORS.unreadable);
     if (!pages.ok) return pages;
     const segments: ParsedSegment[] = pages.value.flatMap((text, i) =>
       blockSegments(splitLines(text)).map((segment) => ({ ...segment, page: i + 1 })),
