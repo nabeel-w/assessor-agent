@@ -1,6 +1,7 @@
 import { aaError, err, fromPromise, map, type Result } from "@aa/core";
 import type { AssociatedData } from "#src/ad.ts";
 import type { Branded } from "#src/brand.ts";
+import type { FileKey } from "#src/file-key.ts";
 import { importSecretKey, subtle } from "#src/key-material.ts";
 import { randomBytes } from "#src/random.ts";
 
@@ -13,8 +14,8 @@ export const NONCE_BYTES = 12;
 export const TAG_BYTES = 16;
 const HEADER_BYTES = 1 + NONCE_BYTES;
 
-const DECRYPT_FAILED = aaError("SECURITY_DECRYPT_FAILED", "Decryption failed");
-const ENCRYPT_FAILED = aaError("INTERNAL_UNEXPECTED", "Encryption failed");
+export const DECRYPT_FAILED = aaError("SECURITY_DECRYPT_FAILED", "Decryption failed");
+export const ENCRYPT_FAILED = aaError("INTERNAL_UNEXPECTED", "Encryption failed");
 
 /** Imports 32 bytes as an AEAD key. The caller should zeroise `bytes` afterwards. */
 export async function importAeadKey(bytes: Uint8Array<ArrayBuffer>): Promise<Result<AeadKey>> {
@@ -29,9 +30,12 @@ const gcm = (nonce: Uint8Array<ArrayBuffer>, ad: Uint8Array<ArrayBuffer>) => ({
   tagLength: TAG_BYTES * 8,
 });
 
-/** AES-256-GCM with a caller-chosen nonce; returns ciphertext followed by the tag. */
+/**
+ * AES-256-GCM with a caller-chosen nonce; returns ciphertext followed by the tag. Only `seal`
+ * (random nonces, `AeadKey`) and STREAM (structured nonces, `FileKey`) call it.
+ */
 export async function gcmEncrypt(
-  key: AeadKey,
+  key: AeadKey | FileKey,
   nonce: Uint8Array<ArrayBuffer>,
   plaintext: Uint8Array<ArrayBuffer>,
   ad: Uint8Array<ArrayBuffer>,
@@ -41,7 +45,7 @@ export async function gcmEncrypt(
 
 /** Inverse of `gcmEncrypt`; rejects when the tag does not verify. */
 export async function gcmDecrypt(
-  key: AeadKey,
+  key: AeadKey | FileKey,
   nonce: Uint8Array<ArrayBuffer>,
   ciphertextAndTag: Uint8Array<ArrayBuffer>,
   ad: Uint8Array<ArrayBuffer>,

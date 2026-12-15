@@ -18,6 +18,8 @@ test("index re-exports the public API", () => {
     "CliCommand",
     "Argon2idParams",
     "ARGON2ID_PARAMS",
+    "normaliseToken",
+    "VECTOR_SHARD_CAPACITY",
   ]) {
     expect(core).toHaveProperty(name);
   }
