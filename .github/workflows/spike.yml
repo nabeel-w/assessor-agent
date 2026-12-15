@@ -1,0 +1,160 @@
+# Platform spike (task P0-T5): checks the "verify" items from BUILD-SPEC Package decisions on the
+# six native runners of the platform matrix, from source (`bun`) and as a compiled binary, and keeps
+# the JSON results as artefacts. Results feed docs/decisions/0001-platform-spike.md.
+#
+# A `fail` item is a finding, not a broken build: the spike exits 0 and the results say what failed.
+name: Platform spike
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/spike/**
+      - .github/workflows/spike.yml
+
+concurrency:
+  group: spike-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Cross-compiles on one Linux host, as the product build does (Platform matrix, build rules).
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          [
+            bun-linux-x64,
+            bun-linux-arm64,
+            bun-darwin-x64,
+            bun-darwin-arm64,
+            bun-windows-x64,
+            bun-windows-arm64,
+          ]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+          restore-keys: bun-build-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun tools/spike/src/build.ts ${{ matrix.target }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spike-${{ matrix.target }}
+          path: dist/spike/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 30
+
+  run:
+    name: run (${{ matrix.runner }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64, binary: spike }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64, binary: spike }
+          - { runner: macos-15-intel, target: bun-darwin-x64, binary: spike }
+          - { runner: macos-15, target: bun-darwin-arm64, binary: spike }
+          - { runner: windows-latest, target: bun-windows-x64, binary: spike.exe }
+          - { runner: windows-11-arm, target: bun-windows-arm64, binary: spike.exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The runner context is not available in job-level env, so the paths are set here.
+      - name: paths
+        run: |
+          echo "BIN=$RUNNER_TEMP/spike-bin/${{ matrix.binary }}" >> "$GITHUB_ENV"
+          echo "RESULTS=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
+      # The compiled binary runs first, before any checkout or install, so nothing it needs can come
+      # from a node_modules folder on disk.
+      - uses: actions/download-artifact@v8
+        with:
+          name: spike-${{ matrix.target }}
+          path: ${{ runner.temp }}/spike-bin
+      - name: spike (compiled)
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p "$RESULTS"
+          chmod +x "$BIN"
+          "$BIN" --mode compiled --out "$RESULTS/compiled.json"
+
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-${{ runner.arch }}-
+      - run: bun install --frozen-lockfile
+      - name: spike (bun)
+        run: bun tools/spike/src/main.ts --mode bun --out "$RESULTS/bun.json"
+
+      # Linux desktops: Bun.secrets through libsecret with an unlocked GNOME Keyring on a session bus.
+      # The keyring password is a throwaway test value, not a secret.
+      - name: spike (Linux with GNOME Keyring)
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnome-keyring libsecret-1-0 dbus-x11 >/dev/null
+          dbus-run-session -- bash -euc '
+            echo -n spike-test-only | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            bun tools/spike/src/main.ts --mode bun+gnome-keyring --only bun-secrets --out "$RESULTS/keyring-bun.json"
+            (cd "$RUNNER_TEMP" && "$BIN" --mode compiled+gnome-keyring --only bun-secrets --out "$RESULTS/keyring-compiled.json")
+          '
+
+      # macOS: Bun uses the system SQLite; this pass loads Homebrew's through Database.setCustomSQLite.
+      - name: spike (macOS with Homebrew SQLite)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          lib="$(brew --prefix sqlite)/lib/libsqlite3.dylib"
+          [ -f "$lib" ] || brew install --quiet sqlite
+          export AA_SPIKE_CUSTOM_SQLITE="$lib"
+          bun tools/spike/src/main.ts --mode bun+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-bun.json"
+          (cd "$RUNNER_TEMP" && "$BIN" --mode compiled+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-compiled.json")
+
+      # Diagnosis: Bun.secrets from the cross-compiled darwin-x64 binary failed with errSecAuthFailed
+      # while the same runner passed from source. This prints the binary's code signature, then runs
+      # the item again from an ad-hoc signed copy (the release build signs and notarizes).
+      - name: spike (macOS keychain, ad-hoc signed copy)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          codesign -dv "$BIN" 2>&1 || true
+          cp "$BIN" spike-signed
+          codesign --force --sign - spike-signed
+          codesign -dv spike-signed 2>&1
+          ./spike-signed --mode compiled+adhoc-signed --only bun-secrets --out "$RESULTS/keychain-signed.json"
+
+      - name: summary
+        if: always()
+        working-directory: ${{ runner.temp }}/results
+        run: bun "$GITHUB_WORKSPACE/tools/spike/src/report.ts" *.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-results-${{ matrix.target }}
+          path: ${{ runner.temp }}/results/
+          if-no-files-found: error
+          retention-days: 90

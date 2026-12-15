@@ -4,6 +4,9 @@
   "private": true,
   "type": "module",
   "description": "Cross-compiles the aa binary for every target in the platform matrix",
+  "exports": {
+    "./targets": "./src/targets.ts"
+  },
   "imports": {
     "#src/*": "./src/*"
   },
