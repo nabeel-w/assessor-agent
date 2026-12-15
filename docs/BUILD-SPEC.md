@@ -499,7 +499,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | Command | Purpose | Model needed |
 |---|---|---|
 | `aa init` | Create an engagement (wizard) | no |
-| `aa model set \| list \| test` | Choose, list or test the chat and embeddings provider; hosted providers need `--allow-hosted` (Amendment A1) | yes |
+| `aa model set \| list \| test` | Choose, list or test the chat and embeddings provider; hosted providers need `--allow-hosted` (Amendment A1) | only `test` |
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
 | `aa ingest <path>` | Add evidence | embeddings only |
 | `aa controls list` | Controls in scope | no |
@@ -606,6 +606,7 @@ Assessors may try the product with a hosted model they already pay for. This nar
 
 - Supported by API key: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, and any other OpenAI-compatible service (for example Groq, Mistral, Together, Azure OpenAI) given a base URL. Local servers (llama.cpp, Ollama, vLLM) remain the default.
 - All providers go through the existing `openai` client using each provider's OpenAI-compatible endpoint, behind `LlmPort` in `packages/llm`. No new dependency. `packages/llm` stays the only package with network access, and the endpoint allow-list still applies: the provider's host is the one allowed host.
+- What counts as hosted is decided by the endpoint, not the provider id: any endpoint whose host is not loopback, a private address or a link-local address is hosted, whatever provider id it uses (including `local` and `openai-compatible`). Tests in P5-T1 cover this.
 - Off by default. Choosing a hosted provider needs an explicit `--allow-hosted` at `aa init` (or `aa model set`), prints a warning, and is audited.
 - Allowed only for engagements classified NC (non-classified). The synthetic evaluation pack runs as an NC engagement, so it qualifies by the same rule. `aa` refuses hosted providers for OS, P, S and TS engagements with exit code 2 (security refusal), checked at setup and again before every model call, in line with Australian Government guidance that security-classified and OFFICIAL: Sensitive information must not be entered into public generative AI services.
 - API keys are stored only in the OS keychain through `packages/crypto` (`KeyStorePort`), or read from an environment variable named by the user at run time. They are never written to config, logs, the audit log or terminal output.
