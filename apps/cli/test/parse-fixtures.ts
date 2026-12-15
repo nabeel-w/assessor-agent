@@ -1,23 +1,14 @@
 import { resolve } from "node:path";
 import type { ParseOutput, Result } from "@aa/core";
+import { readFixture } from "@aa/parse/testing";
 import { parseInSandbox } from "@aa/sandbox";
 
 /** Synthetic files for parsing through the sandbox; built and checked by @aa/parse's tests. */
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
-const FIXTURES = resolve(
-  import.meta.dir,
-  "..",
-  "..",
-  "..",
-  "packages",
-  "parse",
-  "test",
-  "fixtures",
-);
+/** `aa __parse` run from source, as the parent starts it outside the compiled binary. */
 export const SOURCE: [string, ...string[]] = [process.execPath, MAIN, "__parse"];
 
-export const readFixture = async (name: string) =>
-  new Uint8Array(await Bun.file(resolve(FIXTURES, name)).arrayBuffer());
+export { readFixture };
 
 export const parseFixture = async (
   name: string,

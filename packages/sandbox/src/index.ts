@@ -5,4 +5,5 @@ export type { ParseJob } from "#src/protocol.ts";
 export { createParserRegistry, type ParserRegistry } from "#src/registry.ts";
 export { platformRssProbe, type RssProbe } from "#src/rss.ts";
 export { isParseWorkerEnv, parseInSandbox, type SandboxOptions } from "#src/runner.ts";
+export { failOnStrayRejection, watchStrayRejections } from "#src/stray-rejections.ts";
 export { runParseWorker, type WorkerIo } from "#src/worker.ts";
