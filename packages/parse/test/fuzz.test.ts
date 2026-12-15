@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ParseOutput, type ParserPort } from "@aa/core";
 import fc from "fast-check";
+import { MEDIA } from "#src/media-types.ts";
 import { createParsers } from "#src/registry.ts";
 import { FIXTURES, GOLDEN, readFixture } from "./support/fixtures.ts";
 import { fuzzInputs } from "./support/mutate.ts";
+import { leafFor } from "./support/parse.ts";
 
 const PARSE_ERRORS = ["INTERNAL_PARSE_FAILED", "SECURITY_LIMIT_EXCEEDED"];
 const PARSERS = createParsers();
@@ -20,20 +22,21 @@ async function expectContract(parser: ParserPort, bytes: Uint8Array): Promise<vo
 
 /**
  * PDF.js prefetches page objects without awaiting them, so a damaged PDF can leave a rejected
- * promise behind after the parse has settled, which `bun test` reports as a failure. The PDF
- * parser is fuzzed through the sandbox child instead (apps/cli/test/parse-fuzz.test.ts), where
- * the worker tolerates such strays once the parse has settled.
+ * promise behind. The PDF leaf fails such a parse (`failOnStrayRejection`), but it sees the
+ * rejection through `process.on("unhandledRejection")`, which `bun test` bypasses: it reports the
+ * rejection as a failure of its own. The PDF parser is fuzzed through the sandbox child instead
+ * (apps/cli/test/parse-fuzz.test.ts), as the worker runs it.
  */
-const IN_PROCESS = GOLDEN.filter(({ parser }) => parser.mediaType !== "application/pdf");
+const IN_PROCESS = GOLDEN.filter(({ mediaType }) => mediaType !== MEDIA.pdf);
 
 describe("leaf parsers in process (fast-check)", () => {
-  for (const { file, parser } of IN_PROCESS) {
-    test(`${parser.mediaType}: garbage and mutated ${file}, as the leaf and as registered`, async () => {
+  for (const { file, mediaType } of IN_PROCESS) {
+    test(`${mediaType}: garbage and mutated ${file}, as the leaf and as registered`, async () => {
       const inputs = fuzzInputs(await readFixture(file));
       await fc.assert(
         fc.asyncProperty(inputs, async (bytes) => {
-          await expectContract(parser, bytes);
-          await expectContract(registered(parser.mediaType), bytes);
+          await expectContract(leafFor(mediaType), bytes);
+          await expectContract(registered(mediaType), bytes);
         }),
         { numRuns: 200 },
       );
@@ -44,8 +47,8 @@ describe("leaf parsers in process (fast-check)", () => {
     const text = fc.string({ unit: "grapheme", maxLength: 300 });
     await fc.assert(
       fc.asyncProperty(text, async (source) => {
-        const result = await GOLDEN[0]?.parser.parse(new TextEncoder().encode(source));
-        if (!result?.ok) throw new Error("text did not parse");
+        const result = await leafFor(MEDIA.text).parse(new TextEncoder().encode(source));
+        if (!result.ok) throw new Error("text did not parse");
         const kept = result.value.segments.flatMap((s) => s.text.split("\n"));
         const expected = source.split(/\r\n|\r|\n/).filter((line) => line.trim() !== "");
         expect(kept.filter((line) => line.trim() !== "")).toEqual(expected);

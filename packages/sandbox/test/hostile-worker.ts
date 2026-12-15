@@ -3,11 +3,10 @@
  * "honest" runs the real worker loop with a test parser; every other mode misbehaves in one way
  * a compromised or broken parser child could. All data is synthetic.
  */
-import { MiB, ok, type ParserPort } from "@aa/core";
+import { MiB, ok, type ParserPort, watchStrayRejections } from "@aa/core";
 import { encodeFrame, framePrefix } from "#src/framing.ts";
 import { encodeResponse, successResponse } from "#src/protocol.ts";
 import { createParserRegistry } from "#src/registry.ts";
-import { watchStrayRejections } from "#src/stray-rejections.ts";
 import { runParseWorker } from "#src/worker.ts";
 
 const encoder = new TextEncoder();
@@ -43,20 +42,30 @@ const echoParser: ParserPort = {
 
 /**
  * The echo parser, but leaving a rejected promise nobody handles behind: while it still runs
- * (it rejects, then waits before resolving), or once it has resolved (on a later timer).
+ * (it rejects, then waits before resolving), in the very tick it resolves (it rejects, then
+ * returns with no await in between, so the rejection is reported only after it settled), or
+ * once it has resolved (on a later timer).
  */
+const stray = () => Promise.reject(new Error("synthetic stray rejection"));
 const strayDuring: ParserPort = {
   ...echoParser,
   parse: async (bytes) => {
-    Promise.reject(new Error("synthetic stray rejection"));
+    stray();
     await Bun.sleep(20);
+    return echoParser.parse(bytes);
+  },
+};
+const straySameTick: ParserPort = {
+  ...echoParser,
+  parse: (bytes) => {
+    stray();
     return echoParser.parse(bytes);
   },
 };
 const strayAfter: ParserPort = {
   ...echoParser,
   parse: async (bytes) => {
-    setTimeout(() => Promise.reject(new Error("synthetic stray rejection")), 0);
+    setTimeout(stray, 50);
     return echoParser.parse(bytes);
   },
 };
@@ -72,6 +81,7 @@ const worker = (parser: ParserPort) => () =>
 const modes: Record<string, () => unknown> = {
   honest: worker(echoParser),
   "stray-during": worker(strayDuring),
+  "stray-same-tick": worker(straySameTick),
   "stray-after": worker(strayAfter),
   env: () => write(textResponse(JSON.stringify(Object.keys(process.env).sort()))),
   hang,

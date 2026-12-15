@@ -1,4 +1,4 @@
-import { err, ParseOutput, type ParserPort, type Result } from "@aa/core";
+import { err, nextMacrotask, ParseOutput, type ParserPort, type Result } from "@aa/core";
 import { SANDBOX_ERRORS } from "#src/errors.ts";
 import {
   decodeRequest,
@@ -16,10 +16,13 @@ export interface WorkerIo {
   readonly stdin: ReadableStream<Uint8Array>;
   readonly writeStdout: (bytes: Uint8Array) => Promise<unknown>;
   /**
-   * Whether a promise rejection has gone unhandled in this process so far (`watchStrayRejections`
-   * in the child). Read once, the moment the parser settles: a rejection seen by then happened
-   * while the parse ran, so its result may be partial and the parse fails. One reported later
-   * cannot change a result already decided and is ignored.
+   * Whether a promise rejection has gone unhandled in this process so far, outside any parser's
+   * own `failOnStrayRejection` scope (`watchStrayRejections` from `@aa/core` in the child). Read
+   * once, one macrotask after the parser settled, because a rejection is reported only once the
+   * microtask queue drains: one seen by then was left behind while the parse ran, even in its
+   * last tick, so its result may be partial and the parse fails. "After the parse" means a later
+   * macrotask, such as a timer; such a rejection cannot change a result already decided and is
+   * ignored.
    */
   readonly strayRejectionSeen: () => boolean;
 }
@@ -69,7 +72,8 @@ async function runParser(
   try {
     result = await parser.parse(bytes);
   } catch {
-    return err(SANDBOX_ERRORS.parse_failed);
+    result = err(SANDBOX_ERRORS.parse_failed);
   }
+  await nextMacrotask();
   return strayRejectionSeen() ? err(SANDBOX_ERRORS.parse_failed) : result;
 }

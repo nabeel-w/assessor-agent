@@ -13,3 +13,4 @@ export {
   readFixture,
 } from "./fixtures.ts";
 export { fuzzInputs } from "./mutate.ts";
+export { buildZip } from "./zip-builder.ts";

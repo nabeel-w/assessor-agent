@@ -15,8 +15,8 @@ async function main(writeGolden: boolean): Promise<void> {
     await Bun.write(join(FIXTURES_DIR, file), await build());
   }
   if (!writeGolden) return;
-  for (const { file, parser } of GOLDEN) {
-    const result = await parseBytes(await readFixture(file), parser.mediaType);
+  for (const { file, mediaType } of GOLDEN) {
+    const result = await parseBytes(await readFixture(file), mediaType);
     if (!result.ok) throw new Error(`${file} did not parse: ${result.error.code}`);
     await Bun.write(goldenPath(file), `${JSON.stringify(result.value, null, 2)}\n`);
   }

@@ -1,12 +1,7 @@
 import { join, resolve } from "node:path";
-import type { ParserPort } from "@aa/core";
+import type { MediaType } from "@aa/core";
 import { writeXlsx } from "hucre";
-import { csvParser } from "#src/csv.ts";
-import { docxParser } from "#src/docx.ts";
-import { markdownParser } from "#src/markdown.ts";
-import { pdfParser } from "#src/pdf.ts";
-import { textPlainParser } from "#src/text-plain.ts";
-import { xlsxParser } from "#src/xlsx.ts";
+import { MEDIA } from "#src/media-types.ts";
 import {
   CSV_SOURCE,
   DOCX_ENTRIES,
@@ -72,10 +67,13 @@ export const FIXTURES: Readonly<Record<string, () => Uint8Array | Promise<Uint8A
     ]),
 };
 
-/** A golden fixture and the leaf parser for its type. */
+/**
+ * A golden fixture and the media type it is claimed as. Only the type: no leaf parser leaves this
+ * package except behind the registered parsers' checks; tests in it find the leaf with `leafFor`.
+ */
 export interface Golden {
   readonly file: string;
-  readonly parser: ParserPort;
+  readonly mediaType: MediaType;
 }
 
 /**
@@ -84,18 +82,18 @@ export interface Golden {
  * `<file>.golden.json`.
  */
 export const GOLDEN: readonly Golden[] = [
-  { file: "sample.txt", parser: textPlainParser },
-  { file: "sample.md", parser: markdownParser },
-  { file: "sample.csv", parser: csvParser },
-  { file: "sample.pdf", parser: pdfParser },
-  { file: "sample.docx", parser: docxParser },
-  { file: "sample.xlsx", parser: xlsxParser },
+  { file: "sample.txt", mediaType: MEDIA.text },
+  { file: "sample.md", mediaType: MEDIA.markdown },
+  { file: "sample.csv", mediaType: MEDIA.csv },
+  { file: "sample.pdf", mediaType: MEDIA.pdf },
+  { file: "sample.docx", mediaType: MEDIA.docx },
+  { file: "sample.xlsx", mediaType: MEDIA.xlsx },
 ];
 
 /**
  * Inputs fuzzing found, kept as found (they cannot be regenerated): each is a mutated copy of a
  * synthetic fixture. `pdf-unawaited-prefetch.pdf` makes PDF.js reject a page prefetch it never
- * awaits.
+ * awaits, so it must fail as unreadable.
  */
 export const PDF_UNAWAITED_PREFETCH = "regressions/pdf-unawaited-prefetch.pdf";
 

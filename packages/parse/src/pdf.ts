@@ -1,5 +1,6 @@
 import {
   err,
+  failOnStrayRejection,
   fromPromise,
   fromThrowable,
   ok,
@@ -80,11 +81,17 @@ async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
  * resolves `pdfjs-dist` with `import.meta.resolve`, which the compiled binary's bytecode build
  * rejects). PDF.js is loaded on first use, so only the parse worker pays for it. Per page, one
  * segment per block of lines, with the page number and the block's line range within the page.
+ *
+ * On opening a document PDF.js prefetches the page dictionaries under the page tree's root and
+ * never awaits them (`Catalog.getPageDict`), so a damaged one rejects with nobody to see it, and
+ * the text read may be missing pages. That rejection is reported in the tick after the parse
+ * settles; `failOnStrayRejection` waits for it and fails this PDF as unreadable. Inside an
+ * archive or a message that is this entry's `failed` status alone; its siblings are untouched.
  */
 export const pdfParser: ParserPort = {
   mediaType: MEDIA.pdf,
   async parse(bytes) {
-    const pages = await readPages(bytes);
+    const pages = await failOnStrayRejection(() => readPages(bytes), PARSE_ERRORS.unreadable);
     if (!pages.ok) return pages;
     const segments: ParsedSegment[] = pages.value.flatMap((text, i) =>
       blockSegments(splitLines(text)).map((segment) => ({ ...segment, page: i + 1 })),

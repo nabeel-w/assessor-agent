@@ -44,6 +44,10 @@ describe("parseInSandbox: a rejection nobody handles in the worker", () => {
     await expectFailure(runHostile("stray-during"), "parse_failed");
   });
 
+  test("one left behind in the tick the parse settles fails the parse", async () => {
+    await expectFailure(runHostile("stray-same-tick"), "parse_failed");
+  });
+
   test("one left behind after the parse settled neither ends the worker nor changes the result", async () => {
     const result = await runHostile("stray-after");
     expect(result.ok && result.value.segments[0]?.text).toBe(new TextDecoder().decode(SAMPLE));

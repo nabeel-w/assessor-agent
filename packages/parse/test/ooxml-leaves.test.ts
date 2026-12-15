@@ -175,10 +175,10 @@ describe("honest documents reach the real leaves as their canonical copy", () =>
   });
 
   test("every leaf whose golden file is a zip is in ZIP_FAMILY, so it is checked first", async () => {
-    for (const { file, parser } of GOLDEN) {
+    for (const { file, mediaType } of GOLDEN) {
       const bytes = await readFixture(file);
       const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b;
-      expect(ZIP_FAMILY.has(parser.mediaType)).toBe(isZip);
+      expect(ZIP_FAMILY.has(mediaType)).toBe(isZip);
     }
   });
 });

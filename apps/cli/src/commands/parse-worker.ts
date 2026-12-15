@@ -1,10 +1,6 @@
+import { watchStrayRejections } from "@aa/core";
 import { BUILT_IN_PARSERS } from "@aa/parse";
-import {
-  createParserRegistry,
-  isParseWorkerEnv,
-  runParseWorker,
-  watchStrayRejections,
-} from "@aa/sandbox";
+import { createParserRegistry, isParseWorkerEnv, runParseWorker } from "@aa/sandbox";
 import type { Command } from "@commander-js/extra-typings";
 import { PARSE_WORKER_COMMAND } from "#src/wiring.ts";
 

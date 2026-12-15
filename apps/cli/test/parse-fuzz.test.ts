@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
-import { MB, ParseOutput } from "@aa/core";
+import { err, MB, ParseOutput } from "@aa/core";
 import {
+  buildZip,
   fuzzInputs,
   GOLDEN,
   goldenPath,
@@ -25,22 +26,40 @@ beforeAll(buildBinary, 120_000);
 describe("every parser runs in the sandbox child", () => {
   for (const [kind, command] of Object.entries(COMMANDS)) {
     test(`${kind}: each golden fixture parses to its golden output`, async () => {
-      for (const { file, parser } of GOLDEN) {
+      for (const { file, mediaType } of GOLDEN) {
         const bytes = await readFixture(file);
-        const result = await parseInSandbox({ mediaType: parser.mediaType, bytes }, { command });
+        const result = await parseInSandbox({ mediaType, bytes }, { command });
         expect(result).toEqual({ ok: true, value: await Bun.file(goldenPath(file)).json() });
       }
     }, 30_000);
   }
 
-  test("a PDF.js rejection it never awaits does not end the worker", async () => {
-    const bytes = await readFixture(PDF_UNAWAITED_PREFETCH);
-    const result = await parseInSandbox(
-      { mediaType: "application/pdf", bytes },
-      { command: COMMANDS.compiled },
-    );
-    expect(result.ok).toBe(true);
-  });
+  for (const [kind, command] of Object.entries(COMMANDS)) {
+    test(`${kind}: a PDF that leaves a PDF.js rejection behind fails closed`, async () => {
+      const bytes = await readFixture(PDF_UNAWAITED_PREFETCH);
+      const result = await parseInSandbox({ mediaType: "application/pdf", bytes }, { command });
+      expect(result).toEqual(err(SANDBOX_ERRORS.parse_failed));
+    });
+
+    test(`${kind}: in an archive that PDF alone fails, wherever it stands`, async () => {
+      const files = [
+        { name: "a.pdf", data: await readFixture("sample.pdf") },
+        { name: "damaged.pdf", data: await readFixture(PDF_UNAWAITED_PREFETCH) },
+        { name: "note.txt", data: "synthetic note\n" },
+      ];
+      for (const order of [files, [...files].reverse()]) {
+        const job = { mediaType: "application/zip", bytes: buildZip(order) };
+        const result = await parseInSandbox(job, { command });
+        const entries = result.ok ? (result.value.entries ?? []) : [];
+        const status = Object.fromEntries(entries.map((e) => [e.path.join("/"), e.status]));
+        expect(status).toEqual({
+          "a.pdf": "parsed",
+          "damaged.pdf": "failed",
+          "note.txt": "parsed",
+        });
+      }
+    });
+  }
 });
 
 describe("memory through the compiled binary", () => {
@@ -58,12 +77,12 @@ describe("memory through the compiled binary", () => {
 });
 
 describe("fuzzing through the compiled binary (fast-check)", () => {
-  for (const { file, parser } of GOLDEN) {
-    test(`${parser.mediaType}: garbage and mutated ${file} always come back as a Result`, async () => {
+  for (const { file, mediaType } of GOLDEN) {
+    test(`${mediaType}: garbage and mutated ${file} always come back as a Result`, async () => {
       const original = await readFixture(file);
       await fc.assert(
         fc.asyncProperty(fuzzInputs(original), async (bytes) => {
-          const job = { mediaType: parser.mediaType, bytes };
+          const job = { mediaType, bytes };
           const result = await parseInSandbox(job, { command: COMMANDS.compiled });
           if (result.ok) expect(ParseOutput.safeParse(result.value).success).toBe(true);
           else expect(PARSER_FAILURES).toContain(result.error);

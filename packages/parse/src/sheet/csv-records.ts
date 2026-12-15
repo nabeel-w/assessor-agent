@@ -36,8 +36,8 @@ interface Field {
 
 /**
  * The quoted field whose opening quote is at `start`. Its text is built from slices of the input
- * (runs between escaped quotes and line breaks), never a character at a time, so memory stays
- * near the field's own size however long it is.
+ * (runs between escaped quotes and `\r` line breaks), never a character at a time, so memory
+ * stays near the field's own size however long it is.
  */
 function quotedField(text: string, start: number): Field {
   const parts: string[] = [];
@@ -59,9 +59,11 @@ function quotedField(text: string, start: number): Field {
     }
     const breakLength = lineBreakAt(text, i);
     if (breakLength > 0) {
-      parts.push(text.slice(run, i), "\n");
       breaks++;
       i += breakLength;
+      // A plain `\n` stays inside the run; a `\r` or `\r\n` ends it, as one part.
+      if (breakLength === 1 && text.charCodeAt(i - 1) === LF) continue;
+      parts.push(`${text.slice(run, i - breakLength)}\n`);
       run = i;
       continue;
     }
