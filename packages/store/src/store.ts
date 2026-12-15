@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import {
   aaError,
   type BlobId,
+  type EngagementId,
   type EvidenceFile,
   err,
   ok,
@@ -11,7 +12,7 @@ import {
   type Result,
 } from "@aa/core";
 import type { EngagementSession } from "@aa/crypto";
-import { decodeRow, encodeRow, rowIdOf, type TableCodec } from "#src/codec.ts";
+import { decodeRow, encodeRow, rowIdOf, type SealedRow, type TableCodec } from "#src/codec.ts";
 import { checkpoint, openDatabase } from "#src/database.ts";
 import { type PlaintextSink, writeEncryptedFile } from "#src/encrypted-file.ts";
 import { readVerifiedEvidence } from "#src/evidence.ts";
@@ -20,18 +21,34 @@ import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
+import { insertSql, run, selectSealedRows } from "#src/rows.ts";
+import { readSealFile, writeSealFile } from "#src/seal-file.ts";
 import { ENGAGEMENT_TABLE } from "#src/tables.ts";
 import { clearTempFolder, newTempFile, type TempFile } from "#src/temp-file.ts";
 
 /** One unlocked engagement's folder and database; every sensitive byte goes through `@aa/crypto`. */
 export interface EngagementStore {
+  readonly engagementId: EngagementId;
   readonly paths: EngagementPaths;
-  insert<S extends RecordSchema>(table: TableCodec<S>, record: RecordOf<S>): Promise<Result<void>>;
+  /** Validates, seals and inserts a record; returns the row as stored. */
+  insert<S extends RecordSchema>(
+    table: TableCodec<S>,
+    record: RecordOf<S>,
+  ): Promise<Result<SealedRow>>;
   /** The record with this id, or null when there is none. */
   get<S extends RecordSchema>(
     table: TableCodec<S>,
     id: string,
   ): Promise<Result<RecordOf<S> | null>>;
+  /**
+   * Every row of `table` as stored, sealed and unauthenticated, ordered by the clear column
+   * `orderBy` (rows.ts): only for hashing into the signed audit chain.
+   */
+  sealedRows<S extends RecordSchema>(table: TableCodec<S>, orderBy: string): Result<SealedRow[]>;
+  /** The text of `audit/seal.json`, or null when there is none. */
+  readSeal(): Promise<Result<string | null>>;
+  /** Replaces `audit/seal.json` atomically. */
+  writeSeal(text: string): Promise<Result<void>>;
   /** True when a row was deleted. */
   remove<S extends RecordSchema>(table: TableCodec<S>, id: string): Result<boolean>;
   /** Encrypts `source` to `evidence/<blob-id>.enc` under HKDF(DK, `file/<blob-id>`). */
@@ -65,26 +82,7 @@ const FOREIGN_ROW = aaError(
   "SECURITY_TAMPER_DETECTED",
   "The engagement row belongs to another engagement",
 );
-const CONFLICT = aaError("USER_CONFLICT", "The row conflicts with an existing row");
-const sqlFailed = ioError("An engagement database statement failed");
 const removeFailed = ioError("Removing an evidence file failed");
-
-/** Runs a statement; a constraint violation is USER_CONFLICT, anything else INTERNAL_IO. */
-function run<T>(statement: () => T): Result<T> {
-  try {
-    return ok(statement());
-  } catch (cause) {
-    const code = (cause as { code?: unknown } | null)?.code;
-    const conflict = typeof code === "string" && code.startsWith("SQLITE_CONSTRAINT");
-    return err(conflict ? CONFLICT : sqlFailed(cause));
-  }
-}
-
-const insertSql = (table: TableCodec<RecordSchema>): string => {
-  const names = table.columns.map((column) => column.name);
-  const values = names.map((name) => `$${name}`);
-  return `INSERT INTO ${table.table} (${names.join(", ")}) VALUES (${values.join(", ")})`;
-};
 
 /**
  * Every method checks the store first: after close it is INTERNAL_UNEXPECTED and while the
@@ -94,7 +92,7 @@ function engagementStore(
   db: Database,
   paths: EngagementPaths,
   keys: StoreKeys,
-  engagementId: string,
+  engagementId: EngagementId,
 ): EngagementStore {
   let closing: Promise<Result<void>> | undefined;
   let dbClosed = false;
@@ -111,6 +109,7 @@ function engagementStore(
     return run(() => db.query(sql).run({ id: rowId }).changes > 0);
   };
   return {
+    engagementId,
     paths,
     async insert(table, record) {
       const key = await keys.rowKey(table.table);
@@ -120,7 +119,10 @@ function engagementStore(
       }
       const row = await encodeRow(table, key.value, record);
       if (!row.ok) return row;
-      return run(() => void db.query(insertSql(table)).run(row.value));
+      return run(() => {
+        db.query(insertSql(table)).run(row.value);
+        return row.value;
+      });
     },
     async get(table, id) {
       const rowId = rowIdOf(table, id);
@@ -133,6 +135,18 @@ function engagementStore(
       const decoded = await decodeRow(table, key.value, row.value);
       if (decoded.ok && isEngagement(table) && rowId !== engagementId) return err(FOREIGN_ROW);
       return decoded;
+    },
+    sealedRows(table, orderBy) {
+      const usable = keys.usable();
+      return usable.ok ? selectSealedRows(db, table, orderBy) : usable;
+    },
+    async readSeal() {
+      const usable = keys.usable();
+      return usable.ok ? readSealFile(paths.seal) : usable;
+    },
+    async writeSeal(text) {
+      const usable = keys.usable();
+      return usable.ok ? writeSealFile(paths.seal, text) : usable;
     },
     remove(table, id) {
       const rowId = rowIdOf(table, id);

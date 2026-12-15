@@ -19,6 +19,8 @@ export type HkdfLabel = Branded<string, "HkdfLabel">;
 export const aeadKeyLabel = {
   row: (table: string): HkdfLabel => `row/${requireMatch(table, IDENTIFIER, "table")}` as HkdfLabel,
   vectors: "index/vectors" as HkdfLabel,
+  /** Seals the audit signing key's seed (audit-key.ts). */
+  auditSigning: "audit/signing" as HkdfLabel,
 } as const;
 
 /** The algorithms a subkey of DK can take. */

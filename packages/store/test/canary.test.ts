@@ -4,9 +4,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { ChunkId, EvidenceFileId } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
-import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, TABLES } from "#src/index.ts";
+import {
+  AUDIT_TABLE,
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  TABLES,
+} from "#src/index.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
-import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
+import { auditRecord, chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { bytesSource, collectingSink, newStore, tempDataRoot, unwrap } from "./support/session.ts";
 
 /** Large enough for several 64 KiB chunks, so chunk boundaries are covered too. */
@@ -31,6 +37,8 @@ const CANARY = {
   lineEnd: 7_531_902_469,
   cellRange: "QZX987654:QZY987655",
   tokens: 6_420_135_798,
+  /** The engagement name inside an audit entry's payload. */
+  payload: "CANARY-audit-payload-name-3e9d",
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
 } as const;
@@ -50,10 +58,12 @@ async function plantedStore() {
   unwrap(await store.insert(ENGAGEMENT_TABLE, engagement));
   unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
   unwrap(await store.insert(CHUNKS_TABLE, chunk));
+  const audit = auditRecord(CANARY.payload);
+  unwrap(await store.insert(AUDIT_TABLE, audit));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
-  return { store, temp, rows: { engagement, evidence, chunk } };
+  return { store, temp, rows: { engagement, evidence, chunk, audit } };
 }
 
 describe("canary scan of the engagement folder", () => {
@@ -72,6 +82,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(ENGAGEMENT_TABLE, rows.engagement.id))).toEqual(rows.engagement);
     expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
     expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
+    expect(unwrap(await store.get(AUDIT_TABLE, rows.audit.id))).toEqual(rows.audit);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

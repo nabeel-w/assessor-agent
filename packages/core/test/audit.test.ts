@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import {
+  AuditAction,
+  AuditEntry,
+  AuditEvent,
+  AuditSeal,
+  AuditSigningKeyRecord,
+  AuditVerifyReport,
+  EngagementId,
+  GENESIS_AUDIT_ACTION,
+} from "#src/index.ts";
+
+const header = {
+  id: Bun.randomUUIDv7(),
+  seq: 0,
+  prevHash: "0".repeat(64),
+  at: "2026-12-15T01:02:03.456Z",
+  actor: "assessor",
+} as const;
+
+const created = {
+  action: "engagement.created",
+  payload: { name: "Synthetic Pty Ltd", classification: "P", ismVersion: "2026.12" },
+} as const;
+
+describe("audit events", () => {
+  test("action names come from the events, and the log starts with the engagement's creation", () => {
+    expect(AuditAction.options).toEqual(
+      AuditEvent.options.map((option) => option.shape.action.value),
+    );
+    expect(AuditAction.options).toContain(GENESIS_AUDIT_ACTION);
+  });
+
+  test("each payload is a closed schema of its own action", () => {
+    expect(AuditEvent.safeParse(created).success).toBe(true);
+    const extra = { ...created, payload: { ...created.payload, apiKey: "x" } };
+    expect(AuditEvent.safeParse(extra).success).toBe(false);
+    const swapped = { action: "engagement.locked", payload: created.payload };
+    expect(AuditEvent.safeParse(swapped).success).toBe(false);
+    expect(AuditEvent.safeParse({ action: "made.up", payload: {} }).success).toBe(false);
+  });
+});
+
+describe("a stored audit entry", () => {
+  test("takes a payload that matches its action", () => {
+    expect(AuditEntry.safeParse({ ...header, ...created }).success).toBe(true);
+  });
+
+  test("refuses a payload of another action, a missing payload and a bad header", () => {
+    const locked = { action: "engagement.locked", payload: created.payload };
+    expect(AuditEntry.safeParse({ ...header, ...locked }).success).toBe(false);
+    expect(AuditEntry.safeParse({ ...header, action: created.action }).success).toBe(false);
+    for (const bad of [{ seq: -1 }, { prevHash: "A".repeat(64) }, { actor: "model" }]) {
+      expect(AuditEntry.safeParse({ ...header, ...created, ...bad }).success).toBe(false);
+    }
+  });
+});
+
+describe("the seal, the signing key record and the verify report", () => {
+  const key = new Uint8Array(32).toBase64();
+  const seal = {
+    formatVersion: 1,
+    engagementId: EngagementId.generate(),
+    entries: 3,
+    head: "a".repeat(64),
+    at: header.at,
+    publicKey: key,
+    signature: new Uint8Array(64).toBase64(),
+  };
+
+  test("a seal needs every field, at its exact length", () => {
+    expect(AuditSeal.safeParse(seal).success).toBe(true);
+    for (const bad of [{ entries: 0 }, { publicKey: "AAAA" }, { signature: key }, { more: 1 }]) {
+      expect(AuditSeal.safeParse({ ...seal, ...bad }).success).toBe(false);
+    }
+  });
+
+  test("a signing key record holds a public key and one wrapped key", () => {
+    const sealed = new Uint8Array(61).toBase64();
+    expect(
+      AuditSigningKeyRecord.safeParse({ formatVersion: 1, publicKey: key, sealed }).success,
+    ).toBe(true);
+    expect(
+      AuditSigningKeyRecord.safeParse({ formatVersion: 1, publicKey: key, sealed: key }).success,
+    ).toBe(false);
+  });
+
+  test("a report names one problem or none", () => {
+    const report = {
+      engagementId: seal.engagementId,
+      status: "tampered",
+      entries: 2,
+      signedEntries: 3,
+      head: seal.head,
+      signedAt: seal.at,
+      publicKeyFingerprint: "b".repeat(64),
+      pinned: false,
+      problem: { kind: "truncated", seq: 2 },
+    };
+    expect(AuditVerifyReport.safeParse(report).success).toBe(true);
+    const unknown = { ...report, problem: { kind: "other", seq: null } };
+    expect(AuditVerifyReport.safeParse(unknown).success).toBe(false);
+  });
+});

@@ -1,9 +1,8 @@
-import { type FileHandle, open, rename, rm } from "node:fs/promises";
-import { dirname } from "node:path";
+import type { FileHandle } from "node:fs/promises";
 import { err, ok, type Result } from "@aa/core";
 import { decryptFile, encryptFile, type FileKey, zeroise } from "@aa/crypto";
+import { writeAll, writeAtomically } from "#src/atomic-file.ts";
 import { ioError } from "#src/io-error.ts";
-import { FILE_MODE } from "#src/layout.ts";
 
 /**
  * Receives a file's plaintext one verified chunk at a time. The chunk is zeroised when the sink
@@ -14,12 +13,6 @@ export type PlaintextSink = (chunk: Uint8Array<ArrayBuffer>) => void | Promise<v
 
 const writeFailed = ioError("Writing an encrypted file failed");
 const readFailed = ioError("Reading an encrypted file failed");
-
-async function writeAll(handle: FileHandle, bytes: Uint8Array): Promise<void> {
-  for (let offset = 0; offset < bytes.byteLength; ) {
-    offset += (await handle.write(bytes, offset)).bytesWritten;
-  }
-}
 
 /** Writes every piece of the encrypted stream to `handle`; the first error ends it. */
 async function writeStream(
@@ -34,61 +27,16 @@ async function writeStream(
   return ok(undefined);
 }
 
-/** Errors that only say a folder cannot be opened or synced on this platform or file system. */
-const NO_FOLDER_SYNC = new Set(["EISDIR", "EINVAL", "ENOTSUP", "EPERM", "EACCES", "EBADF"]);
-
 /**
- * Syncs the folder that holds a renamed file, so the rename itself survives a crash. Windows
- * cannot open a folder for this and some file systems refuse; there it is skipped.
+ * Encrypts `source` into `path` (mode 0600) through `writeAtomically`: `path` never holds a
+ * truncated file. Plaintext never reaches the disk.
  */
-async function syncFolder(path: string): Promise<void> {
-  if (process.platform === "win32") return;
-  let folder: FileHandle | undefined;
-  try {
-    folder = await open(dirname(path), "r");
-    await folder.sync();
-  } catch (cause) {
-    const code = (cause as { code?: unknown } | null)?.code;
-    if (typeof code !== "string" || !NO_FOLDER_SYNC.has(code)) throw cause;
-  } finally {
-    await folder?.close();
-  }
-}
-
-/**
- * Encrypts `source` into `path` (mode 0600). It is written to `<path>.partial`, synced, renamed
- * into place only once every chunk is on disk and the folder synced, so `path` never holds a
- * truncated file and the rename is durable. On failure the partial file is removed, but only if
- * this call made it: a `.partial` that already existed is another writer's and is left alone.
- * Plaintext never reaches the disk.
- */
-export async function writeEncryptedFile(
+export function writeEncryptedFile(
   path: string,
   key: FileKey,
   source: AsyncIterable<Uint8Array>,
 ): Promise<Result<void>> {
-  const partial = `${path}.partial`;
-  let written: Result<void> | undefined;
-  let created = false;
-  try {
-    const handle = await open(partial, "wx", FILE_MODE);
-    created = true;
-    try {
-      written = await writeStream(handle, key, source);
-      if (written.ok) await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    if (written.ok) {
-      await rename(partial, path);
-      created = false;
-      await syncFolder(path);
-    }
-  } catch (cause) {
-    written = err(writeFailed(cause));
-  }
-  if (!written.ok && created) await rm(partial, { force: true }).catch(() => undefined);
-  return written;
+  return writeAtomically(path, (handle) => writeStream(handle, key, source), writeFailed);
 }
 
 /**

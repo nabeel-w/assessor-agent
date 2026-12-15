@@ -1,0 +1,41 @@
+import type { AuditProblemKind, AuditVerifyReport } from "@aa/core";
+
+/** One plain sentence per problem, for the text output; `--json` gives the kind itself. */
+const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
+  seal_missing: "the signed seal (audit/seal.json) is missing",
+  seal_malformed: "the signed seal is not a valid seal file",
+  seal_other_engagement: "the signed seal belongs to another engagement",
+  public_key_mismatch: "the seal was signed with a key other than the one given",
+  signature_invalid: "the seal's signature does not verify",
+  entry_malformed: "an entry is not a valid audit entry",
+  sequence_gap: "an entry is missing, repeated or out of order",
+  genesis_missing: "the first entry is not the engagement's creation",
+  chain_broken: "an entry does not link to the one before it (edited, moved or replayed)",
+  head_mismatch: "the last signed entry does not match the signed head (edited)",
+  truncated: "entries the seal signed are missing from the end",
+  unsigned_entries: "entries follow the signed head (an interrupted write or an older seal)",
+};
+
+const row = (label: string, value: string): string => `  ${label.padEnd(12)}${value}\n`;
+
+/** Plain-text `aa audit verify`: the verdict, the first problem if any, then what was checked. */
+export function renderAuditVerifyText(report: AuditVerifyReport): string {
+  const lines = [
+    `Audit log of engagement ${report.engagementId}: ${report.status === "intact" ? "intact" : "TAMPERED"}\n`,
+  ];
+  if (report.problem !== null) {
+    const at = report.problem.seq === null ? "" : ` (entry ${report.problem.seq})`;
+    lines.push(row("problem", `${PROBLEM_TEXT[report.problem.kind]}${at}`));
+  }
+  const signed = report.signedEntries === null ? "" : `, ${report.signedEntries} signed`;
+  lines.push(row("entries", `${report.entries}${signed}`));
+  if (report.head !== null) lines.push(row("head", report.head));
+  if (report.signedAt !== null) lines.push(row("signed at", report.signedAt));
+  if (report.publicKeyFingerprint !== null) {
+    const source = report.pinned
+      ? "the key given"
+      : "the seal's own key: compare with your recorded copy, or pass --public-key";
+    lines.push(row("key", `${report.publicKeyFingerprint} (${source})`));
+  }
+  return lines.join("");
+}

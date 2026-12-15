@@ -34,6 +34,8 @@ test("index exports the public API", () => {
     "sealVectorShard",
     "openVectorShard",
     "openSignCodes",
+    "createAuditSigningKey",
+    "openAuditSigningKey",
   ]) {
     expect(crypto).toHaveProperty(name);
   }

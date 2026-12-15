@@ -1,0 +1,159 @@
+import { z } from "zod";
+import { plaintextAtRest } from "#src/at-rest.ts";
+import { Base64Bytes } from "#src/base64.ts";
+import { AuditEntryId, EngagementId } from "#src/ids.ts";
+import { WrappedKey } from "#src/key-wraps.ts";
+import { Classification, IsmVersion } from "#src/schemas/ism.ts";
+import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+
+/**
+ * The audit log (BUILD-SPEC Appendix A `AuditEntry`, principle P8, FR-36, SR-6). Every action is
+ * one typed event: a closed action name and a payload schema of its own, so nothing but the
+ * fields listed here can be recorded, and no field exists for a key, a passphrase or a code.
+ * A task that audits a new action adds its event here, in the same change that first records it.
+ */
+
+const count = z.int().nonnegative();
+
+/** Who acted (Appendix A). */
+export const AuditActor = z.enum(["assessor", "agent", "system"]);
+export type AuditActor = z.infer<typeof AuditActor>;
+
+const event = <const A extends string, P extends z.ZodType>(action: A, payload: P) =>
+  z.strictObject({ action: z.literal(action), payload });
+
+/** Every event the audit log takes, discriminated by its action. */
+export const AuditEvent = z.discriminatedUnion("action", [
+  /** `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed. */
+  event(
+    "engagement.created",
+    z.strictObject({
+      name: Engagement.shape.name,
+      classification: Classification,
+      ismVersion: IsmVersion,
+    }),
+  ),
+  event(
+    "engagement.unlocked",
+    z.strictObject({ via: z.enum(["keychain", "passphrase", "recovery"]) }),
+  ),
+  event("engagement.locked", z.strictObject({ reason: z.enum(["manual", "idle"]) })),
+  /**
+   * Entries were found after the signed head (an append that crashed before its seal was
+   * written), each was authenticated with the data key, and the head was signed again.
+   */
+  event("audit.resealed", z.strictObject({ entries: count.positive() })),
+]);
+export type AuditEvent = z.infer<typeof AuditEvent>;
+export type AuditAction = AuditEvent["action"];
+
+/** The action names, from the events above (one definition). */
+export const AuditAction = z.enum(
+  AuditEvent.options.map((option) => option.shape.action.value) as [AuditAction, ...AuditAction[]],
+);
+
+/** The first action of every engagement's log. */
+export const GENESIS_AUDIT_ACTION = "engagement.created" satisfies AuditAction;
+
+/**
+ * The fields of an entry the store keeps in clear: ids, the sequence number and the chain link
+ * we compute, our own timestamp and two closed sets. None can hold client text. The entry's hash
+ * is not stored: it is computed over the stored row, and the next entry's `prevHash` and the
+ * signed head in `audit/seal.json` hold it.
+ */
+export const AuditEntryHeader = z.strictObject({
+  id: plaintextAtRest(AuditEntryId),
+  seq: plaintextAtRest(count),
+  prevHash: plaintextAtRest(Sha256Hex),
+  at: plaintextAtRest(IsoInstant),
+  actor: plaintextAtRest(AuditActor),
+  action: plaintextAtRest(AuditAction),
+});
+export type AuditEntryHeader = z.infer<typeof AuditEntryHeader>;
+
+/** One stored audit entry: its header in clear and its payload sealed by the store. */
+export const AuditEntry = AuditEntryHeader.extend({ payload: z.unknown() }).refine(
+  (entry) => AuditEvent.safeParse({ action: entry.action, payload: entry.payload }).success,
+  "The payload does not match its action",
+);
+export type AuditEntry = z.infer<typeof AuditEntry>;
+
+/** Ed25519 public keys and signatures, as the plaintext files and `--public-key` give them. */
+export const AuditPublicKey = Base64Bytes(32);
+const Signature = Base64Bytes(64);
+
+export const AUDIT_SEAL_FORMAT_VERSION = 1;
+
+/**
+ * `audit/seal.json`: the latest signed chain head (BUILD-SPEC, Engagement folder layout). Plain
+ * text: the head hash is on the spec's plaintext list; the count, the signing time, the public
+ * key and the signature say nothing about the client.
+ */
+export const AuditSeal = z.strictObject({
+  formatVersion: z.literal(AUDIT_SEAL_FORMAT_VERSION),
+  engagementId: EngagementId,
+  entries: count.positive(),
+  head: Sha256Hex,
+  at: IsoInstant,
+  publicKey: AuditPublicKey,
+  signature: Signature,
+});
+export type AuditSeal = z.infer<typeof AuditSeal>;
+
+export const AUDIT_SIGNING_KEY_FORMAT_VERSION = 1;
+
+/**
+ * The audit signing key for `engagement.toml` (BUILD-SPEC, Key hierarchy): the Ed25519 seed
+ * sealed under a subkey of DK, and its public key, which verifies the log offline.
+ */
+export const AuditSigningKeyRecord = z.strictObject({
+  formatVersion: z.literal(AUDIT_SIGNING_KEY_FORMAT_VERSION),
+  publicKey: AuditPublicKey,
+  sealed: WrappedKey,
+});
+export type AuditSigningKeyRecord = z.infer<typeof AuditSigningKeyRecord>;
+
+/** What `aa audit verify` found wrong, first problem only. */
+export const AuditProblemKind = z.enum([
+  /** No `audit/seal.json`, though the engagement exists. */
+  "seal_missing",
+  "seal_malformed",
+  "seal_other_engagement",
+  /** The seal's public key is not the one given to check against. */
+  "public_key_mismatch",
+  "signature_invalid",
+  /** A stored row's clear fields are not a valid entry header. */
+  "entry_malformed",
+  /** A sequence number is missing, repeated or out of place: an entry deleted or moved. */
+  "sequence_gap",
+  /** The first entry is not the engagement's creation. */
+  "genesis_missing",
+  /** An entry does not link to the one before it: an entry edited, moved or replayed. */
+  "chain_broken",
+  /** The last signed entry does not hash to the signed head: an entry edited. */
+  "head_mismatch",
+  /** Fewer entries than the seal signed: entries deleted from the end. */
+  "truncated",
+  /** Entries after the signed head: a crashed append or an older seal put back. */
+  "unsigned_entries",
+]);
+export type AuditProblemKind = z.infer<typeof AuditProblemKind>;
+
+/** `aa audit verify --json` (BUILD-SPEC Appendix B: one schema per command in core). */
+export const AuditVerifyReport = z.strictObject({
+  engagementId: EngagementId,
+  status: z.enum(["intact", "tampered"]),
+  /** Entries found in the database. */
+  entries: count,
+  /** Entries the seal signed, once its signature verified. */
+  signedEntries: count.nullable(),
+  /** The signed head hash, once its signature verified. */
+  head: Sha256Hex.nullable(),
+  signedAt: IsoInstant.nullable(),
+  /** SHA-256 of the public key that verified the seal, to compare with a recorded copy. */
+  publicKeyFingerprint: Sha256Hex.nullable(),
+  /** True when the caller gave the public key; false when the seal's own key was used. */
+  pinned: z.boolean(),
+  problem: z.strictObject({ kind: AuditProblemKind, seq: count.nullable() }).nullable(),
+});
+export type AuditVerifyReport = z.infer<typeof AuditVerifyReport>;

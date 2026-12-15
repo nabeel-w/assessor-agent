@@ -5,7 +5,8 @@
   "type": "module",
   "description": "hash-chained, signed audit log; verify",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support.ts"
   },
   "imports": {
     "#src/*": "./src/*"

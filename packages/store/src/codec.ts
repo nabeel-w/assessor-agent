@@ -13,7 +13,8 @@ import { frameCell, isSizeClass, MIN_PADDED_BYTES, unframeCell } from "#src/cell
 
 /** A value SQLite stores in one column. */
 export type SqlValue = string | number | Uint8Array | null;
-export type SqlRow = Readonly<Record<string, SqlValue>>;
+/** A row exactly as SQLite stores it: clear columns as they are, encrypted columns sealed. */
+export type SealedRow = Readonly<Record<string, SqlValue>>;
 
 /**
  * One field of a record and its column: snake case of the field name. `padFloor` is the smallest
@@ -144,7 +145,7 @@ export async function encodeRow<S extends RecordSchema>(
   codec: TableCodec<S>,
   key: AeadKey,
   record: RecordOf<S>,
-): Promise<Result<SqlRow>> {
+): Promise<Result<SealedRow>> {
   const parsed = codec.schema.safeParse(record);
   if (!parsed.success) return err(INVALID_ROW);
   const fields = parsed.data as Record<string, unknown>;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { Engagement, EvidenceFile, type RecordOf, type RecordSchema } from "@aa/core";
 import { aeadKeyLabel, deriveAeadKey, importRootKey, KEY_BYTES, randomBytes } from "@aa/crypto";
 import fc from "fast-check";
-import { decodeRow, defineTable, encodeRow, type SqlRow, type TableCodec } from "#src/codec.ts";
+import { decodeRow, defineTable, encodeRow, type SealedRow, type TableCodec } from "#src/codec.ts";
 import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/tables.ts";
 import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { errorCode, unwrap } from "./support/session.ts";
@@ -114,7 +114,7 @@ describe("decoding refuses a changed row", () => {
     const other = unwrap(await encodeRow(EVIDENCE_FILES_TABLE, one.key, evidenceRecord()));
     return { ...one, other };
   };
-  const decode = async (key: Awaited<ReturnType<typeof rowKey>>, row: SqlRow) =>
+  const decode = async (key: Awaited<ReturnType<typeof rowKey>>, row: SealedRow) =>
     errorCode(await decodeRow(EVIDENCE_FILES_TABLE, key, row));
 
   test("a value moved to another column of the same row", async () => {

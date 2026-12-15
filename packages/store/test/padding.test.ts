@@ -12,7 +12,7 @@ import {
 } from "@aa/crypto";
 import fc from "fast-check";
 import { frameCell, isSizeClass, paddedLength, unframeCell } from "#src/cell.ts";
-import { decodeRow, encodeRow, type SqlRow } from "#src/codec.ts";
+import { decodeRow, encodeRow, type SealedRow } from "#src/codec.ts";
 import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/tables.ts";
 import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { errorCode, unwrap } from "./support/session.ts";
@@ -25,7 +25,7 @@ const keys = {
   chunks: await keyOf("chunks"),
 };
 
-const sizeOf = (row: SqlRow, column: string) => (row[column] as Uint8Array).byteLength;
+const sizeOf = (row: SealedRow, column: string) => (row[column] as Uint8Array).byteLength;
 const chunkRow = async (chunk: Chunk) => unwrap(await encodeRow(CHUNKS_TABLE, keys.chunks, chunk));
 const evidenceRow = async (file: EvidenceFile) =>
   unwrap(await encodeRow(EVIDENCE_FILES_TABLE, keys.evidence_files, file));

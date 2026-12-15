@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { chmodSync, closeSync, openSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, openSync } from "node:fs";
 import { aaError, err, ok, type Result } from "@aa/core";
 import { ioError } from "#src/io-error.ts";
 import { FILE_MODE } from "#src/layout.ts";
@@ -25,6 +25,7 @@ const PRAGMAS: readonly (readonly [name: string, value: string, readBack: string
 
 const openFailed = ioError("Opening the engagement database failed");
 const PRAGMA_FAILED = aaError("INTERNAL_IO", "The engagement database refused a required setting");
+const NO_DATABASE = aaError("USER_NOT_FOUND", "There is no engagement with this id");
 const checkpointFailed = ioError("Checkpointing the engagement database failed");
 const CHECKPOINT_BUSY = aaError("INTERNAL_IO", "The engagement database checkpoint was blocked");
 
@@ -64,6 +65,26 @@ export function openDatabase(path: string): Result<Database> {
     }
     restrictDatabaseModes(path);
     return ok(db);
+  } catch (cause) {
+    db?.close();
+    return err(openFailed(cause));
+  }
+}
+
+/**
+ * Opens an existing database read-only, with no key and no write (`aa audit verify`), and with
+ * `trusted_schema=OFF`, so a changed file's views and triggers cannot call functions. A missing
+ * database is USER_NOT_FOUND; it is never created.
+ */
+export function openDatabaseReadOnly(path: string): Result<Database> {
+  if (!existsSync(path)) return err(NO_DATABASE);
+  let db: Database | undefined;
+  try {
+    db = new Database(path, { readonly: true, create: false, strict: true });
+    db.exec("PRAGMA trusted_schema = OFF");
+    if (pragma(db, "trusted_schema") === 0) return ok(db);
+    db.close();
+    return err(PRAGMA_FAILED);
   } catch (cause) {
     db?.close();
     return err(openFailed(cause));
