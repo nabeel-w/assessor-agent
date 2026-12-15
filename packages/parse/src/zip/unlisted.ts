@@ -5,6 +5,7 @@ import {
   LOCAL_BYTES,
   LOCAL_SIGNATURE,
   readLocal,
+  storedSizesDiffer,
   UTF8_FLAG,
 } from "#src/zip/local-header.ts";
 import { decodeEntryName, isDirectory } from "#src/zip/names.ts";
@@ -35,18 +36,26 @@ function pastDescriptor(view: DataView, end: number, next: number): number | und
  * Walks a zip from its first byte to its central directory the way a streaming reader (Java's
  * `ZipInputStream`) does, record after record, and returns the names of the local records it
  * meets that the directory does not list. A listed entry is stepped over by its span, which
- * `openZip` has made the one such a reader steps over: its local sizes are the central ones, and
- * a deflate stream must end exactly where that span does (`inflate.ts`), with or without flag
- * bit 3; after a bit-3 entry comes its data descriptor (`pastDescriptor`). An unlisted record is
- * stepped over by its local sizes. The walk must land on every listed entry, in file order, and
- * on the directory: anything else (bytes that are no local header, an unlisted record that runs
- * into a listed entry or the directory, one whose sizes follow its data, so that only inflating
- * it would say where it ends) is unreadable, since a reader could find records there that the
+ * `openZip` has made the one such a reader steps over: its local sizes are the central ones, a
+ * stored entry's two sizes are equal (`storedSizesDiffer`), so stepping by either lands on the
+ * same byte, and a deflate stream must end exactly where that span does (`inflate.ts`), with or
+ * without flag bit 3; after a bit-3 entry comes its data descriptor (`pastDescriptor`). An
+ * unlisted record is stepped over by its local sizes, which must be equal if it is stored. The
+ * walk must land on every listed entry, in file order, and on the directory: anything else (bytes
+ * that are no local header, an unlisted record that runs into a listed entry or the directory,
+ * one whose sizes follow its data, so that only inflating it would say where it ends, a stored
+ * one whose sizes differ) is unreadable, since a reader could find records there that the
  * inventory would not list. No honest writer leaves unlisted records at all.
  *
- * None of the records found is read; the inventory lists each, so a zip cannot hide a file from
- * it that such a reader shows. Folders are left out; a name that cannot be decoded comes back
- * undefined. At most `max` + 1 names, which is past what the inventory may hold.
+ * None of the records found is read; the inventory lists each as refused. What is guaranteed is
+ * agreement with `ZipInputStream`'s walk for the hiding shapes the tests build
+ * (`test/support/hidden-locals.ts`, checked against Java 21): every record it lists in those, the
+ * inventory lists too. Readers that walk another way are not covered. One known case: a stored
+ * bit-3 entry whose data holds a data descriptor (`PK\7\8`) that matches the bytes before it, then
+ * a local record. Java refuses stored bit-3 entries; a reader that scans for the descriptor
+ * signature (some Node streaming unzippers) could stop at the fake one and find that record.
+ * Folders are left out; a name that cannot be decoded comes back undefined. At most `max` + 1
+ * names, which is past what the inventory may hold.
  */
 export function unlistedLocals(
   bytes: Uint8Array,
@@ -73,7 +82,8 @@ export function unlistedLocals(
       continue;
     }
     const record = at < target ? readLocal(view, at, target) : undefined;
-    if (record === undefined || streams(record.flags)) return err(PARSE_ERRORS.unreadable);
+    const unknownEnd = record === undefined || streams(record.flags) || storedSizesDiffer(record);
+    if (unknownEnd) return err(PARSE_ERRORS.unreadable);
     const name = {
       nameBytes: bytes.subarray(at + LOCAL_BYTES, record.nameEnd),
       utf8: (record.flags & UTF8_FLAG) !== 0,

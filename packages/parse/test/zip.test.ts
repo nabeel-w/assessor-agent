@@ -6,7 +6,9 @@ import {
   insideSpan,
   junkAfterEntry,
   localZip64,
+  STORED_SIZE_SHAPES,
   skipOver,
+  storedStreamed,
   streamedTail,
 } from "./support/hidden-locals.ts";
 import { hiddenAfterDescriptor } from "./support/hostile-zip.ts";
@@ -103,7 +105,9 @@ describe("zip: entries", () => {
 
   test("refuses a zip in which a streaming reader would find a record the directory does not list", async () => {
     // Each lists only visible.txt; Java's ZipInputStream also lists the hidden record (#96 review).
+    const stored = Object.values(STORED_SIZE_SHAPES).map((build) => build());
     const hiding = [insideSpan(), deflateTail(), skipOver(), streamedTail(), streamedTail("d/")];
+    hiding.push(...stored);
     for (const zip of hiding) {
       expect(errorCode(await parseBytes(zip, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
     }
@@ -125,7 +129,7 @@ describe("zip: entries", () => {
 
   test("records an entry whose data is corrupt as failed and goes on", async () => {
     const zip = buildZip([
-      { name: "short.txt", data: "abc", method: 0, declaredSize: 4 },
+      { name: "short.txt", data: "abc", declaredSize: 4 },
       { name: "ok.txt", data: "ok" },
     ]);
     const entries = expectOk(await parseBytes(zip)).entries ?? [];
@@ -133,6 +137,29 @@ describe("zip: entries", () => {
       ["short.txt", "failed"],
       ["ok.txt", "parsed"],
     ]);
+  });
+
+  test("refuses a stored entry whose two sizes differ, whatever it is", async () => {
+    // A streaming reader steps over stored data by its uncompressed size, so the zip is refused.
+    for (const declaredSize of [2, 4]) {
+      const zip = buildZip([
+        { name: "short.txt", data: "abc", method: 0, declaredSize },
+        { name: "ok.txt", data: "ok" },
+      ]);
+      expect(errorCode(await parseBytes(zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+    for (const kind of [{ name: "d/" }, { name: "lnk", unixMode: 0o120777 }]) {
+      const zip = buildZip([{ data: "abc", method: 0, declaredSize: 2, ...kind }]);
+      expect(errorCode(await parseBytes(zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+    // With flag bit 3 and a data descriptor, as Go streams stored entries: honest ones pass.
+    expect(expectOk(await parseBytes(storedStreamed(), MEDIA.zip)).entries?.[0]?.status).toBe(
+      "parsed",
+    );
+    const differ = storedStreamed(new TextEncoder().encode("hell"));
+    expect(errorCode(await parseBytes(differ, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+    const secret = buildZip([{ name: "s.txt", data: "abc", method: 0, declaredSize: 2, flags: 1 }]);
+    expect(expectOk(await parseBytes(secret)).entries?.[0]?.status).toBe("unsupported");
   });
 
   test("refuses a zip whose directory is cut or out of bounds", async () => {

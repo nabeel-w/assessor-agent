@@ -7,7 +7,13 @@ import { ExpansionBudget } from "#src/tree/budget.ts";
 import { verifyZipContainer } from "#src/zip/verify.ts";
 import { canonicalLeaf, isCanonical } from "./support/canonical-leaf.ts";
 import { FIXTURES } from "./support/fixtures.ts";
-import { deflateTail, insideSpan, skipOver, streamedTail } from "./support/hidden-locals.ts";
+import {
+  deflateTail,
+  insideSpan,
+  STORED_SIZE_SHAPES,
+  skipOver,
+  streamedTail,
+} from "./support/hidden-locals.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { buildZip, concat, dropFirstRecord, nestZip, type ZipSpec } from "./support/zip-builder.ts";
 
@@ -188,6 +194,7 @@ describe("zip layouts no honest writer produces are refused", () => {
     ["a deflated entry whose central span runs past its stream", deflateTail],
     ["an unlisted record whose data runs over a listed entry", skipOver],
     ["a streamed entry whose stream ends inside its span", streamedTail],
+    ...Object.entries(STORED_SIZE_SHAPES),
   ])("%s, which hides a record a streaming reader finds", (_, build) => {
     expect(errorCode(verify(build()))).toBe(UNREADABLE);
   });

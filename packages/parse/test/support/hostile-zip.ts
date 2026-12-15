@@ -40,6 +40,8 @@ interface Forged {
   readonly extra?: Uint8Array;
   readonly local?: LocalFields;
   readonly localExtra?: Uint8Array;
+  /** Unix mode bits for the central record, which is then made on Unix. */
+  readonly unixMode?: number;
 }
 
 export const deflated = (parts: readonly (readonly [string, string])[]): Part[] =>
@@ -75,7 +77,7 @@ export function centralRecord(part: Part, offset: number, forged: Forged = {}): 
   const extra = forged.extra ?? new Uint8Array(0);
   const fixed = header(46, (v) => {
     v.setUint32(0, 0x02014b50, true);
-    v.setUint16(4, 20, true);
+    v.setUint16(4, forged.unixMode === undefined ? 20 : 0x0314, true);
     v.setUint16(6, 20, true);
     v.setUint16(8, forged.flags ?? 0, true);
     v.setUint16(10, forged.method ?? 8, true);
@@ -84,6 +86,7 @@ export function centralRecord(part: Part, offset: number, forged: Forged = {}): 
     v.setUint32(24, forged.size ?? part.size, true);
     v.setUint16(28, name.byteLength, true);
     v.setUint16(30, extra.byteLength, true);
+    v.setUint32(38, (forged.unixMode ?? 0) * 0x10000, true);
     v.setUint32(42, forged.offset ?? offset, true);
   });
   return concat([fixed, name, extra]);

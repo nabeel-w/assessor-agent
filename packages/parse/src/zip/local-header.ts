@@ -1,4 +1,5 @@
-import { u64, zip64Fields } from "#src/zip/zip64.ts";
+import { STORED } from "#src/zip/inflate.ts";
+import { U32_MAX, u64, zip64Fields } from "#src/zip/zip64.ts";
 
 /** A zip local file header (APPNOTE 4.3.7): its signature and its size before the name. */
 export const LOCAL_SIGNATURE = 0x04034b50;
@@ -10,8 +11,6 @@ export const ENCRYPTED_FLAG = 0x0001;
 export const DATA_DESCRIPTOR_FLAG = 0x0008;
 /** Bit 11: the name is UTF-8. */
 export const UTF8_FLAG = 0x0800;
-
-const U32_MAX = 0xffffffff;
 
 /** A local file header as a streaming reader reads it, with where its name and data start. */
 export interface LocalRecord {
@@ -51,3 +50,21 @@ export function readLocal(view: DataView, at: number, limit: number): LocalRecor
   const record = { flags, method: view.getUint16(at + 8, true), compressedSize, size };
   return { ...record, crc32: view.getUint32(at + 14, true), nameEnd, dataStart };
 }
+
+/**
+ * True for an unencrypted stored record whose compressed size differs from its uncompressed one,
+ * which no honest writer writes (Go's streamed stored entries included). Java's `ZipInputStream`
+ * steps over stored data by the uncompressed size, the walk (`unlistedLocals`) and other readers
+ * by the compressed one, so the two would go on from different bytes, and one could find a record
+ * there that the other never sees. An encrypted stored record is left alone: its data carries the
+ * encryption header, so its sizes differ honestly, and Java refuses encrypted records outright.
+ */
+export const storedSizesDiffer = (record: {
+  readonly flags: number;
+  readonly method: number;
+  readonly compressedSize: number;
+  readonly size: number;
+}) =>
+  record.method === STORED &&
+  (record.flags & ENCRYPTED_FLAG) === 0 &&
+  record.compressedSize !== record.size;

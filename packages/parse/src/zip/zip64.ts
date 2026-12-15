@@ -1,3 +1,6 @@
+/** The largest 32-bit field, which sends a Zip64-aware reader to the Zip64 extra field. */
+export const U32_MAX = 0xffffffff;
+
 /** The Zip64 extra field's id (APPNOTE 4.5.3), on central and local records alike. */
 const ZIP64_EXTRA_ID = 0x0001;
 

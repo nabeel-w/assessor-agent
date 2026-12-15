@@ -68,6 +68,23 @@ describe("inflateExactly", () => {
     expect(measureInflated(over, DEFLATED, 32 * 1024)).toBe("corrupt");
   });
 
+  test("stops pushing once the stream has ended, however many bytes follow it", () => {
+    // fflate keeps appending pushes after the end: 20 MB of tail once took about 7 s.
+    const small = deflateSync(new TextEncoder().encode("hello world"));
+    const padded = new Uint8Array(small.byteLength + 20_000_000);
+    padded.set(small);
+    const push = spyOn(Inflate.prototype, "push");
+    try {
+      const started = performance.now();
+      expect(measureInflated(padded, DEFLATED, 11)).toBe("corrupt");
+      expect(inflateExactly(padded, DEFLATED, 11)).toBe("corrupt");
+      expect(performance.now() - started).toBeLessThan(1_000);
+      expect(push.mock.calls.length).toBe(2);
+    } finally {
+      push.mockRestore();
+    }
+  });
+
   test("measures an entry without keeping it, with the same verdicts", () => {
     expect(measureInflated(compressed, DEFLATED, data.byteLength)).toBeUndefined();
     expect(measureInflated(compressed, DEFLATED, data.byteLength - 1)).toBe("over");

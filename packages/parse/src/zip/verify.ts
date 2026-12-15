@@ -10,6 +10,7 @@ import {
   LOCAL_BYTES,
   type LocalRecord,
   readLocal,
+  storedSizesDiffer,
   UTF8_FLAG,
 } from "#src/zip/local-header.ts";
 import { unlistedLocals } from "#src/zip/unlisted.ts";
@@ -44,10 +45,12 @@ const agreedFlags = (entry: ZipEntry) =>
  * entry's data that the directory does not list. An entry whose sizes follow its data (bit 3)
  * and whose central record says it holds no compressed bytes must be stored and say the same in
  * its local header: a reader that takes the local header's sizes (hucre) would otherwise inflate
- * data the central record hides.
+ * data the central record hides. A stored entry's two sizes must be equal (`storedSizesDiffer`),
+ * folders and links included, with or without bit 3.
  */
 function localAgrees(bytes: Uint8Array, local: LocalRecord, start: number, entry: ZipEntry) {
   if (((local.flags ^ entry.flags) & agreedFlags(entry)) !== 0) return false;
+  if (storedSizesDiffer({ ...entry, size: entry.declaredSize })) return false;
   const name = bytes.subarray(start + LOCAL_BYTES, local.nameEnd);
   if (local.method !== entry.method || !sameBytes(name, entry.nameBytes)) return false;
   if ((entry.flags & DATA_DESCRIPTOR_FLAG) === 0) {

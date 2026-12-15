@@ -32,8 +32,18 @@ interface InflaterState {
  */
 function endsExactly(inflater: Inflate): boolean {
   const { s, p } = inflater as unknown as InflaterState;
-  if (s?.f !== 1 || s.l || s.p === undefined || p === undefined) return false;
+  if (!hasEnded(inflater) || s?.p === undefined || p === undefined) return false;
   return p.byteLength === Math.ceil(s.p / 8);
+}
+
+/**
+ * True once the inflater's stream has ended. Bytes pushed after that are never inflated, but
+ * fflate still appends each push to the unused input and copies it again, which costs time
+ * quadratic in their length; so inflating stops there (`inflateTo`).
+ */
+function hasEnded(inflater: Inflate): boolean {
+  const { s } = inflater as unknown as InflaterState;
+  return s?.f === 1 && !s.l;
 }
 
 /** Thrown from the output handler to stop inflating as soon as the output passes its size. */
@@ -68,6 +78,8 @@ function inflateTo(
     for (let at = 0; at < compressed.byteLength; at += INPUT_STEP) {
       const end = Math.min(at + INPUT_STEP, compressed.byteLength);
       inflater.push(compressed.subarray(at, end), end === compressed.byteLength);
+      // The stream has ended with input still to push: bytes after it, so corrupt.
+      if (end < compressed.byteLength && hasEnded(inflater)) return "corrupt";
     }
   } catch (cause) {
     return cause instanceof OverSize ? "over" : "corrupt";

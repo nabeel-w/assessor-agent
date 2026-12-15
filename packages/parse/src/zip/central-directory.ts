@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
 import { UTF8_FLAG } from "#src/zip/local-header.ts";
-import { u64, zip64Fields } from "#src/zip/zip64.ts";
+import { U32_MAX, u64, zip64Fields } from "#src/zip/zip64.ts";
 
 /** One file record of a zip's central directory. Sizes are declared, so never trusted alone. */
 export interface ZipEntry {
@@ -27,7 +27,6 @@ const ZIP64_EOCD_SIGNATURE = 0x06064b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const CENTRAL_BYTES = 46;
 const U16_MAX = 0xffff;
-const U32_MAX = 0xffffffff;
 const UNIX_HOST = 3;
 
 interface Directory {

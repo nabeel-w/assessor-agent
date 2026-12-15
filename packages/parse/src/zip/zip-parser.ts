@@ -24,7 +24,9 @@ const isReadable = (entry: ZipEntry) =>
  * zip-based documents shares: `openZip` before any entry is read, then `reserveEntry` for each
  * entry before it is inflated, and inflating stops at the declared size. Folders are skipped;
  * encrypted entries, links and unknown methods are recorded without being read; an entry whose
- * data does not inflate to its declared size is recorded as failed. An entry whose deflate stream
+ * data does not inflate to its declared size is recorded as failed (a stored entry whose two
+ * sizes differ never gets here: `openZip` refuses the zip, as a streaming reader would step over
+ * it by the other size). An entry whose deflate stream
  * says where a streaming reader goes next (`streamsDeflate`) is measured even when it is not read,
  * and if it does not inflate exactly, the whole zip is refused: where that reader would go next
  * is then unknown. An entry whose name is unsafe
