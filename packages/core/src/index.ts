@@ -1,6 +1,6 @@
 /** @aa/core: zod schemas, branded ids, error types, result type, constants, ports (interfaces). */
 export * from "#src/api-key.ts";
-export * from "#src/api-key-lookup.ts";
+export * from "#src/base32.ts";
 export * from "#src/constants.ts";
 export * from "#src/errors.ts";
 export * from "#src/ids.ts";

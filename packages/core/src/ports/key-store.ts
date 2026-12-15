@@ -4,12 +4,14 @@ import { err, ok, type Result } from "#src/result.ts";
 
 /**
  * The name of one secret under the app's keychain service: lowercase words joined by `/`, `.`,
- * `_` or `-`, such as `engagement/<id>/kek` or `provider/openai` (Amendment A1). Never free text.
+ * `_` or `-`, such as `engagement/<id>/kek` or `provider/<id>/<base32 of the endpoint origin>`
+ * (Amendment A1). Never free text. Up to 512 characters, so an API key's entry can carry the
+ * encoded origin of any DNS name (253 characters) with a port.
  */
 export const KeyStoreEntryName = z
   .string()
   .regex(/^[a-z0-9]+(?:[._/-][a-z0-9]+)*$/)
-  .max(128)
+  .max(512)
   .brand<"KeyStoreEntryName">();
 export type KeyStoreEntryName = z.infer<typeof KeyStoreEntryName>;
 

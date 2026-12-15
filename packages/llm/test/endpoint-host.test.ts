@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { classifyEndpoint, type EndpointLocality, isHostedEndpoint } from "#src/endpoint-host.ts";
+import {
+  classifyEndpoint,
+  describeEndpoint,
+  type EndpointLocality,
+  isHostedEndpoint,
+  LOCALHOST_ADDRESS,
+} from "#src/endpoint-host.ts";
 import { parseIpv4, parseIpv6 } from "#src/ip-address.ts";
 
 const CASES: ReadonlyArray<readonly [string, EndpointLocality]> = [
@@ -55,12 +61,13 @@ const CASES: ReadonlyArray<readonly [string, EndpointLocality]> = [
   ["http://[64:ff9b::7f00:1]/", "hosted"],
   ["http://[2002:7f00:1::]/", "hosted"],
   ["http://[::ffff:0:7f00:1]/", "hosted"],
-  // Names: only `localhost` itself, any case, one trailing dot.
+  // Names: only `localhost` itself, any case. `localhost.` misses the hosts file and goes to DNS.
   ["http://localhost:11434/v1", "loopback"],
   ["http://LOCALHOST/", "loopback"],
-  ["http://localhost./", "loopback"],
-  ["http://LocalHost.:8080/", "loopback"],
   ["http://ｌｏｃａｌｈｏｓｔ/", "loopback"],
+  ["http://localhost./", "hosted"],
+  ["http://LocalHost.:8080/", "hosted"],
+  ["http://localhost%2e/", "hosted"],
   ["http://localhost../", "hosted"],
   ["http://api.localhost/", "hosted"],
   ["http://localhost.example.com/", "hosted"],
@@ -137,6 +144,43 @@ describe("classifyEndpoint", () => {
       }),
     );
   });
+});
+
+describe("describeEndpoint", () => {
+  test.each([
+    ["http://localhost:11434/v1", "127.0.0.1", "http://127.0.0.1:11434/v1"],
+    ["http://LOCALHOST/", "127.0.0.1", "http://127.0.0.1/"],
+    ["http://0x7f.1:8080/v1", "127.0.0.1", "http://127.0.0.1:8080/v1"],
+    ["http://[::1]:8080/v1", "::1", "http://[::1]:8080/v1"],
+    ["http://[0:0:0:0:0:0:0:1]/", "::1", "http://[::1]/"],
+    ["http://192.168.1.20:8000/v1", "192.168.1.20", "http://192.168.1.20:8000/v1"],
+    ["http://[fe80::1]/v1", "fe80::1", "http://[fe80::1]/v1"],
+  ])("%p connects to the literal %p", (url, address, connectUrl) => {
+    expect(describeEndpoint(url)).toMatchObject({ address, connectUrl });
+  });
+
+  test("localhost stands for the IPv4 loopback literal", () => {
+    expect(LOCALHOST_ADDRESS).toBe("127.0.0.1");
+  });
+
+  test("a hosted endpoint carries no address", () => {
+    for (const url of ["https://api.openai.com/v1", "http://localhost./", "not a url"]) {
+      expect(describeEndpoint(url)).toEqual({ locality: "hosted" });
+    }
+  });
+
+  test.each(CASES.filter(([, locality]) => locality !== "hosted"))(
+    "%p: the connect URL's host is an IP literal of the same class, so nothing is resolved",
+    (url, locality) => {
+      const target = describeEndpoint(url);
+      if (target.locality === "hosted") throw new Error("expected a local endpoint");
+      const host = new URL(target.connectUrl).hostname;
+      const literal = host.startsWith("[") ? parseIpv6(host.slice(1, -1)) : parseIpv4(host);
+      expect(literal).not.toBeNull();
+      expect(describeEndpoint(target.connectUrl)).toEqual({ ...target, locality });
+      expect(new URL(target.connectUrl).pathname).toBe(new URL(url).pathname);
+    },
+  );
 });
 
 describe("IP literal parsers", () => {

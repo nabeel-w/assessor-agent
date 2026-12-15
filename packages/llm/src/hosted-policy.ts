@@ -4,7 +4,7 @@ import {
   err,
   ModelRole,
   ok,
-  type ProviderConfig,
+  ProviderConfig,
   parsePlainHttpUrl,
   type Result,
 } from "@aa/core";
@@ -31,17 +31,25 @@ const BAD_ENDPOINT = aaError(
   "SECURITY_ENDPOINT_NOT_ALLOWED",
   "The model endpoint must be an http(s) URL with no user name, password, query or fragment",
 );
+const BAD_CONFIG = aaError(
+  "SECURITY_ENDPOINT_NOT_ALLOWED",
+  "The model provider config is invalid: it needs a chat and an embeddings endpoint",
+);
 const NOT_HTTPS = aaError(
   "SECURITY_ENDPOINT_NOT_ALLOWED",
   "A hosted model provider must be reached over https",
 );
 
 /**
- * The Amendment A1 gate for one endpoint, called at setup and again before every model call.
- * A local endpoint (loopback, private or link-local host) always passes. A hosted one passes only
- * for an NC engagement, with `--allow-hosted`, over https; otherwise the error exits with code 2.
- * Fails closed: a URL `ModelEndpointUrl` would refuse, any classification other than NC and any
- * `allowHosted` other than `true` are refused.
+ * The Amendment A1 hosted-provider gate for one endpoint, called at setup and again before every
+ * model call. A local endpoint (loopback, private or link-local host) always passes this gate. A
+ * hosted one passes only for an NC engagement, with `--allow-hosted`, over https; otherwise the
+ * error exits with code 2. Fails closed: a URL `ModelEndpointUrl` would refuse, any
+ * classification other than NC and any `allowHosted` other than `true` are refused.
+ *
+ * `ok` means only "not refused as hosted"; it is not the whole endpoint allow-list. Plain http to
+ * a private or link-local address still needs P5-T1's `--insecure-lan` gate, and the adapter
+ * (A1-T2) must connect to `describeEndpoint`'s literal address with no proxy.
  */
 export function checkHostedEndpoint(context: HostedPolicyContext, baseUrl: string): Result<void> {
   const url = parsePlainHttpUrl(baseUrl);
@@ -52,14 +60,19 @@ export function checkHostedEndpoint(context: HostedPolicyContext, baseUrl: strin
   return url.protocol === "https:" ? ok(undefined) : err(NOT_HTTPS);
 }
 
-/** The gate for a whole provider config: both the chat and the embeddings endpoint. */
+/**
+ * The gate for a whole provider config: both the chat and the embeddings endpoint. A config that
+ * does not parse (a role missing, through a cast) is refused as a `Result`, never thrown.
+ */
 export function checkHostedPolicy(
   classification: Classification,
   config: ProviderConfig,
 ): Result<void> {
-  const context = { classification, allowHosted: config.allowHosted };
+  const parsed = ProviderConfig.safeParse(config);
+  if (!parsed.success) return err(BAD_CONFIG);
+  const context = { classification, allowHosted: parsed.data.allowHosted };
   for (const role of ModelRole.options) {
-    const checked = checkHostedEndpoint(context, config[role].baseUrl);
+    const checked = checkHostedEndpoint(context, parsed.data[role].baseUrl);
     if (!checked.ok) return checked;
   }
   return ok(undefined);

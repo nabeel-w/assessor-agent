@@ -6,8 +6,8 @@ import {
   LogLevel,
   memoryKeyStore,
   ProviderConfig,
-  resolveApiKey,
 } from "@aa/core";
+import { resolveApiKey } from "@aa/llm";
 import { writeResult } from "#src/output.ts";
 import { captureLogger } from "./log-capture.ts";
 
@@ -17,12 +17,6 @@ const MARKER = "PLANTED";
 
 const env = { OPENAI_API_KEY: PLANTED };
 const source = ApiKeySource.parse({ from: "env", variable: "OPENAI_API_KEY" });
-
-async function plantedKey(): Promise<ApiKey> {
-  const result = await resolveApiKey(source, "openai", { keyStore: memoryKeyStore(), env });
-  if (!result.ok || result.value === null) throw new Error("planted key not resolved");
-  return result.value;
-}
 
 const config = ProviderConfig.parse({
   chat: {
@@ -39,6 +33,12 @@ const config = ProviderConfig.parse({
   },
   allowHosted: true,
 });
+
+async function plantedKey(): Promise<ApiKey> {
+  const result = await resolveApiKey(config.chat, { keyStore: memoryKeyStore(), env });
+  if (!result.ok || result.value === null) throw new Error("planted key not resolved");
+  return result.value;
+}
 
 /** Every shape a resolved key can take next to the config in a log call or a result. */
 const shapes = (key: ApiKey): unknown[] => [
@@ -88,7 +88,7 @@ describe("a planted API key", () => {
   });
 
   test("never reaches an error printed by the CLI", async () => {
-    const bad = await resolveApiKey(source, "openai", {
+    const bad = await resolveApiKey(config.chat, {
       keyStore: memoryKeyStore(),
       env: { OPENAI_API_KEY: `${PLANTED}\r\nX: y` },
     });

@@ -57,6 +57,8 @@ describe("checkHostedEndpoint", () => {
     for (const url of [
       "http://llm.example.com/v1",
       "http://localhost.evil.example/v1",
+      "http://localhost./v1",
+      "http://LocalHost.:11434/v1",
       "http://[::ffff:8.8.8.8]/v1",
     ]) {
       expect(checkHostedEndpoint(context, url)).toMatchObject(
@@ -142,5 +144,19 @@ describe("checkHostedPolicy", () => {
     expect(checkHostedPolicy("P", config(true, disguised, local))).toMatchObject(
       refusedWith("SECURITY_HOSTED_PROVIDER_REFUSED"),
     );
+  });
+
+  test.each([
+    ["a role missing", (c: Record<string, unknown>) => ({ chat: c.chat, allowHosted: false })],
+    ["a role that is not an endpoint", (c: Record<string, unknown>) => ({ ...c, chat: null })],
+    ["no config at all", () => undefined],
+    [
+      "an allowHosted that is not a boolean",
+      (c: Record<string, unknown>) => ({ ...c, allowHosted: "yes" }),
+    ],
+  ])("returns a refusal, never throws, for %s", (_, forge) => {
+    const forged = forge(config(true, local, local)) as unknown as ProviderConfig;
+    const result = checkHostedPolicy("NC", forged);
+    expect(result).toMatchObject(refusedWith("SECURITY_ENDPOINT_NOT_ALLOWED"));
   });
 });

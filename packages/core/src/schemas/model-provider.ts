@@ -7,19 +7,23 @@ export type ModelRole = z.infer<typeof ModelRole>;
 
 /**
  * The name of an environment variable that holds an API key, given at run time (Amendment A1):
- * the portable POSIX form, uppercase letters, digits and `_`, not starting with a digit. The name
- * is on the plaintext-on-disk list; the key it names never is.
+ * the portable POSIX form, uppercase letters, digits and `_`, not starting with a digit. Names
+ * starting `AA_` are the app's own settings and are refused, so a config edit cannot send one of
+ * them as a key. Any other variable can still be named (even an unrelated secret such as
+ * `GITHUB_TOKEN`), so the name is shown wherever the config is. The name is on the
+ * plaintext-on-disk list; the key it names never is.
  */
 export const ApiKeyEnvVar = z
   .string()
   .regex(/^[A-Z_][A-Z0-9_]{0,127}$/, "an environment variable name is A-Z, 0-9 and _")
+  .refine((name) => !name.startsWith("AA_"), "AA_ variables are the app's own, not API keys")
   .brand<"ApiKeyEnvVar">();
 export type ApiKeyEnvVar = z.infer<typeof ApiKeyEnvVar>;
 
 /**
  * Where a provider's API key is found; never the key itself. `keychain` reads the OS keychain
- * entry for the provider (`providerKeyEntryName`), `env` reads the named variable, and `none`
- * is for a server that needs no key.
+ * entry bound to the provider id and the endpoint's origin (`apiKeyEntryName` in `@aa/llm`), `env`
+ * reads the named variable, and `none` is for a server that needs no key.
  */
 export const ApiKeySource = z.discriminatedUnion("from", [
   z.strictObject({ from: z.literal("none") }),

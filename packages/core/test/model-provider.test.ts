@@ -66,6 +66,8 @@ describe("ApiKeySource", () => {
     { from: "keychain" },
     { from: "env", variable: "OPENAI_API_KEY" },
     { from: "env", variable: "_K1" },
+    { from: "env", variable: "AAA_KEY" },
+    { from: "env", variable: "A_A_KEY" },
   ])("accepts %p", (source) => {
     expect(ApiKeySource.safeParse(source).success).toBe(true);
   });
@@ -77,6 +79,9 @@ describe("ApiKeySource", () => {
     { from: "env", variable: "MY-KEY" },
     { from: "env", variable: "A B" },
     { from: "env", variable: "X".repeat(129) },
+    { from: "env", variable: "AA_" },
+    { from: "env", variable: "AA_PASSPHRASE" },
+    { from: "env", variable: "AA_LOG_LEVEL" },
     { from: "keychain", entry: "provider/openai" },
     { from: "keychain", key: "sk-PLANTED" },
     { from: "inline", value: "sk-PLANTED" },

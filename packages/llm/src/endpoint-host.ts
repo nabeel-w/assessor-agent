@@ -35,35 +35,72 @@ function classifyIpv6(groups: readonly number[]): EndpointLocality {
   return "hosted";
 }
 
-/**
- * The name `localhost` (RFC 6761), with at most one trailing dot, is loopback. Every other name is
- * hosted, `.local`, `.internal` and `*.localhost` included: DNS could send it anywhere.
- */
-function classifyName(hostname: string): EndpointLocality {
-  const name = hostname.endsWith(".") ? hostname.slice(0, -1) : hostname;
-  return name === "localhost" ? "loopback" : "hosted";
+/** The literal `localhost` stands for, so the adapter never asks a resolver (or DNS) for it. */
+export const LOCALHOST_ADDRESS = "127.0.0.1";
+
+/** A host's class and, when local, the IP literal it stands for. */
+interface HostClass {
+  readonly locality: EndpointLocality;
+  readonly address: string;
 }
 
-function classifyHost(hostname: string): EndpointLocality {
+const HOSTED: HostClass = { locality: "hosted", address: "" };
+
+/**
+ * Only the exact name `localhost` (the URL parser has already lowercased it) is loopback, and it
+ * stands for 127.0.0.1. `localhost.` is hosted: the fully qualified name misses the hosts file
+ * and is sent to the network's DNS server, which decides where it goes. Every other name is hosted
+ * too, `.local`, `.internal` and `*.localhost` included.
+ */
+const classifyName = (hostname: string): HostClass =>
+  hostname === "localhost" ? { locality: "loopback", address: LOCALHOST_ADDRESS } : HOSTED;
+
+function classifyHost(hostname: string): HostClass {
   if (hostname.startsWith("[") && hostname.endsWith("]")) {
-    const groups = parseIpv6(hostname.slice(1, -1));
-    return groups === null ? "hosted" : classifyIpv6(groups);
+    const address = hostname.slice(1, -1);
+    const groups = parseIpv6(address);
+    return groups === null ? HOSTED : { locality: classifyIpv6(groups), address };
   }
   const octets = parseIpv4(hostname);
-  return octets === null ? classifyName(hostname) : classifyIpv4(octets);
+  return octets === null
+    ? classifyName(hostname)
+    : { locality: classifyIpv4(octets), address: hostname };
 }
+
+/**
+ * A classified model endpoint. A local one (loopback, private or link-local) carries `address`,
+ * the IP literal the adapter must connect to (`127.0.0.1` for `localhost`, `::1` style text for
+ * IPv6), and `connectUrl`, the base URL with its host replaced by that literal. The adapter
+ * (A1-T2) sends requests to `connectUrl` and never resolves the configured name, so neither the
+ * hosts file nor DNS can move a local endpoint off the machine or the LAN.
+ */
+export type EndpointTarget =
+  | { readonly locality: "hosted" }
+  | {
+      readonly locality: Exclude<EndpointLocality, "hosted">;
+      readonly address: string;
+      readonly connectUrl: string;
+    };
 
 /**
  * Classifies a model endpoint's base URL by its host, read with the WHATWG URL parser (the parser
- * the HTTP client uses), so case, trailing dots, ports, IDN and the many IPv4 spellings
- * (`0x7f.1`, `2130706433`) resolve to the address that would be contacted. Anything ambiguous is
- * hosted: a URL that does not parse, is not http(s), or carries a user name, password, query or
- * fragment (which `ModelEndpointUrl` refuses anyway).
+ * the HTTP client uses), so case, ports, IDN and the many IPv4 spellings (`0x7f.1`, `2130706433`)
+ * resolve to the address that would be contacted. Only IP literals in the loopback, private and
+ * link-local ranges and the exact name `localhost` are local; anything else, or anything
+ * ambiguous, is hosted: a URL that does not parse, is not http(s), or carries a user name,
+ * password, query or fragment (which `ModelEndpointUrl` refuses anyway).
  */
-export function classifyEndpoint(baseUrl: string): EndpointLocality {
+export function describeEndpoint(baseUrl: string): EndpointTarget {
   const url = parsePlainHttpUrl(baseUrl);
-  return url === null ? "hosted" : classifyHost(url.hostname);
+  const host = url === null ? HOSTED : classifyHost(url.hostname);
+  if (url === null || host.locality === "hosted") return { locality: "hosted" };
+  url.hostname = host.address.includes(":") ? `[${host.address}]` : host.address;
+  return { locality: host.locality, address: host.address, connectUrl: url.href };
 }
+
+/** The endpoint's class alone; see `describeEndpoint`. */
+export const classifyEndpoint = (baseUrl: string): EndpointLocality =>
+  describeEndpoint(baseUrl).locality;
 
 /** True when the endpoint is a hosted provider: its host is not loopback, private or link-local. */
 export const isHostedEndpoint = (baseUrl: string): boolean =>
