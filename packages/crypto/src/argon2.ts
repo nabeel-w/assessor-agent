@@ -1,11 +1,18 @@
 import { argon2Sync } from "node:crypto";
-import { ARGON2ID_PARAMS, Argon2idParams, aaError, err, type Result } from "@aa/core";
+import {
+  ARGON2_SALT_BYTES,
+  ARGON2ID_PARAMS,
+  Argon2idParams,
+  aaError,
+  err,
+  type Result,
+} from "@aa/core";
 import { type AeadKey, importAeadKey } from "#src/aead.ts";
 import { KEY_BYTES } from "#src/key-material.ts";
 import { zeroise } from "#src/zeroise.ts";
 
-/** The passphrase salt is 16 random bytes (BUILD-SPEC, Key hierarchy). */
-export const ARGON2_SALT_BYTES = 16;
+/** Defined in `@aa/core`, which checks the stored salt's length when parsing `engagement.toml`. */
+export { ARGON2_SALT_BYTES };
 
 /** Cost in the shape `argon2id` takes, without the floor that `Argon2idParams` enforces. */
 export interface Argon2idCost {

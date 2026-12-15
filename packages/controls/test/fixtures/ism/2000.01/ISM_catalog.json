@@ -1,0 +1,418 @@
+{
+  "catalog": {
+    "uuid": "00000000-0000-4000-8000-000000000000",
+    "metadata": {
+      "title": "Synthetic ISM fixture (not ASD data)",
+      "last-modified": "2000-01-01T00:00:00Z",
+      "version": "2000.01",
+      "oscal-version": "1.1.2"
+    },
+    "groups": [
+      {
+        "id": "synthetic-governance",
+        "class": "guideline",
+        "title": "Guidelines for Synthetic Governance",
+        "groups": [
+          {
+            "id": "synthetic-roles",
+            "class": "section",
+            "title": "Synthetic roles",
+            "groups": [
+              {
+                "id": "synthetic-officer",
+                "class": "topic",
+                "title": "Appointing a synthetic officer",
+                "parts": [
+                  {
+                    "id": "synthetic-officer_gdn",
+                    "name": "guidance",
+                    "prose": "Synthetic guidance: name one accountable person."
+                  }
+                ],
+                "controls": [
+                  {
+                    "id": "ism-9001",
+                    "class": "ISM-control",
+                    "title": "Control: ISM-9001",
+                    "props": [
+                      {
+                        "name": "revision",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "1"
+                      },
+                      {
+                        "name": "updated",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "Jan-00"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "NC"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "OS"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "P"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "S"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "TS"
+                      }
+                    ],
+                    "parts": [
+                      {
+                        "id": "ism-9001_stm",
+                        "name": "statement",
+                        "prose": "Synthetic control: a synthetic security officer is appointed."
+                      }
+                    ]
+                  },
+                  {
+                    "id": "ism-9002",
+                    "class": "ISM-control",
+                    "title": "Control: ISM-9002",
+                    "props": [
+                      {
+                        "name": "revision",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "2"
+                      },
+                      {
+                        "name": "updated",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "Jan-00"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "NC"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "OS"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "P"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "S"
+                      },
+                      {
+                        "name": "applicability",
+                        "ns": "https://synthetic.invalid/ism",
+                        "value": "TS"
+                      }
+                    ],
+                    "parts": [
+                      {
+                        "id": "ism-9002_stm",
+                        "name": "statement",
+                        "prose": "Synthetic control: the synthetic security officer reports each quarter."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "synthetic-incidents",
+            "class": "section",
+            "title": "Synthetic incident handling",
+            "controls": [
+              {
+                "id": "ism-9003",
+                "class": "ISM-control",
+                "title": "Control: ISM-9003",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "4"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Mar-99"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "OS"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "P"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "S"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "TS"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9003_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic incidents are recorded in a register."
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "synthetic-hardening",
+        "class": "guideline",
+        "title": "Guidelines for Synthetic Hardening",
+        "groups": [
+          {
+            "id": "synthetic-config",
+            "class": "topic",
+            "title": "Synthetic configuration",
+            "parts": [
+              {
+                "id": "synthetic-config_gdn",
+                "name": "guidance",
+                "prose": "Synthetic guidance: start from a hardened image."
+              }
+            ],
+            "controls": [
+              {
+                "id": "ism-9004",
+                "class": "ISM-control",
+                "title": "Control: ISM-9004",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "1"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Jan-00"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "P"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "S"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "TS"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9004_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic servers use a hardened image."
+                  },
+                  {
+                    "id": "ism-9004_gdn",
+                    "name": "guidance",
+                    "prose": "Synthetic guidance: rebuild images monthly."
+                  }
+                ]
+              },
+              {
+                "id": "ism-9005",
+                "class": "ISM-control",
+                "title": "Control: ISM-9005",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "2"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Jan-00"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "S"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "TS"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9005_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic removable media is blocked."
+                  }
+                ]
+              },
+              {
+                "id": "ism-9006",
+                "class": "ISM-control",
+                "title": "Control: ISM-9006",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "1"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Jan-00"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "TS"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9006_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic consoles are in a locked room."
+                  }
+                ]
+              },
+              {
+                "id": "ism-9007",
+                "class": "ISM-control",
+                "title": "Control: ISM-9007",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "5"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Jan-00"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "NC"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "OS"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "P"
+                  },
+                  {
+                    "name": "essential-eight-applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "ML1"
+                  },
+                  {
+                    "name": "essential-eight-applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "ML2"
+                  },
+                  {
+                    "name": "essential-eight-applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "ML3"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9007_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic macros are disabled."
+                  }
+                ]
+              },
+              {
+                "id": "ism-9008",
+                "class": "ISM-control",
+                "title": "Control: ISM-9008",
+                "props": [
+                  {
+                    "name": "revision",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "1"
+                  },
+                  {
+                    "name": "updated",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "Jan-00"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "S"
+                  },
+                  {
+                    "name": "applicability",
+                    "ns": "https://synthetic.invalid/ism",
+                    "value": "TS"
+                  }
+                ],
+                "parts": [
+                  {
+                    "id": "ism-9008_stm",
+                    "name": "statement",
+                    "prose": "Synthetic control: synthetic logs are kept for:",
+                    "parts": [
+                      {
+                        "id": "ism-9008_stm_1",
+                        "name": "item",
+                        "prose": "seven synthetic years;"
+                      },
+                      {
+                        "id": "ism-9008_stm_2",
+                        "name": "item",
+                        "prose": "two synthetic copies."
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

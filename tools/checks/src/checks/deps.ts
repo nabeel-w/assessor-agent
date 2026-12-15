@@ -12,6 +12,9 @@ const ABSOLUTE = /^(?:\/|file:|[A-Za-z]:\/)/;
 /** A specifier with Windows separators (Bun resolves them on every OS) written with `/`. */
 const withSlashes = (specifier: string) => specifier.replace(/\\+/g, "/");
 
+/** A package's test-support entry, for example `@aa/controls/testing`; test code only. */
+const TEST_SUPPORT = /^@aa\/[^/]+\/testing(?:\/|$)/;
+
 function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
   for (const ref of extractImports(file.text)) {
@@ -23,6 +26,14 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
         line: ref.line,
         rule: "deps/graph",
         message: `${file.workspace} may not import ${pkg}`,
+      });
+    }
+    if (file.area === "src" && TEST_SUPPORT.test(withSlashes(ref.specifier))) {
+      violations.push({
+        file: file.path,
+        line: ref.line,
+        rule: "deps/test-support",
+        message: `"${ref.specifier}" is test support; only test code may import it`,
       });
     }
     const specifier = withSlashes(ref.specifier);
