@@ -588,3 +588,25 @@ If you hit a guardrail, stop and report instead of working around it.
 - Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document.
 - Decide whether to fund a self-hosted GPU runner for nightly evaluation.
 - One package fact came from research rather than our own test: the reported critical advisory against exceljs. It does not change the choice (hucre), but confirm it before citing it to anyone.
+
+## Amendment A1 (15 December 2026): code style and hosted model providers
+
+Requested by the product owner on 15 December 2026. Where this amendment and an earlier section disagree, this amendment wins. Design detail and reasoning are in [docs/decisions/0002-hosted-model-providers.md](decisions/0002-hosted-model-providers.md).
+
+**Code style (all packages)**
+
+- DRY is enforced strictly: one definition per concept, reused, never copied.
+- No source file over 500 lines, tests and fixtures included. `bun run check` fails on a longer file.
+- Imports: across packages as `@aa/<name>`; inside a package as `#src/<path>` (package.json `imports`). No `../` that leaves a package.
+
+**Hosted model providers (opt-in trial mode)**
+
+Assessors may try the product with a hosted model they already pay for. This narrows principle P1 for one case and changes nothing else.
+
+- Supported by API key: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter, and any other OpenAI-compatible service (for example Groq, Mistral, Together, Azure OpenAI) given a base URL. Local servers (llama.cpp, Ollama, vLLM) remain the default.
+- All providers go through the existing `openai` client using each provider's OpenAI-compatible endpoint, behind `LlmPort` in `packages/llm`. No new dependency. `packages/llm` stays the only package with network access, and the endpoint allow-list still applies: the provider's host is the one allowed host.
+- Off by default. Choosing a hosted provider needs an explicit `--allow-hosted` at `aa init` (or `aa model set`), prints a warning, and is audited.
+- Allowed only for engagements classified NC (non-classified) and for the synthetic evaluation pack. `aa` refuses hosted providers for OS, P, S and TS engagements with exit code 2 (security refusal), following DTA guidance that OFFICIAL: Sensitive and above must not go into public AI services.
+- API keys are stored only in the OS keychain through `packages/crypto` (`KeyStorePort`), or read from an environment variable named by the user at run time. They are never written to config, logs, the audit log or terminal output.
+- Consumer subscription logins (ChatGPT Plus or Pro, Google Antigravity and similar) are out of scope: these plans offer no API for other applications, and reusing their sign-in tokens would likely breach the providers' terms. Users of those plans can use an API key from the same provider.
+- The minimisation rules still apply: only selected chunks are sent, every request is audited by size and chunk ids, TLS is required.

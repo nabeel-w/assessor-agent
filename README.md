@@ -1,8 +1,8 @@
 # Assessor Agent
 
-**A local-first command-line assistant for IRAP assessors.** Assessor Agent (`aa`) reads the evidence an assessed organisation hands over, maps it to ISM controls, finds the gaps, and drafts the controls matrix, all against a model the assessor runs on their own hardware. Every byte of client evidence is encrypted at rest, nothing leaves the machine, and the assessor decides every outcome.
+**A local-first command-line assistant for IRAP assessors.** Assessor Agent (`aa`) will read the evidence an assessed organisation hands over, map it to ISM controls, find the gaps and draft the controls matrix, all against a model the assessor runs on hardware they trust. Every byte of client evidence will be encrypted at rest, nothing will go anywhere except the model endpoint the assessor configures, and the assessor decides every outcome.
 
-> **Status: pre-release, under active development.** The build follows [`docs/BUILD-SPEC.md`](docs/BUILD-SPEC.md) phase by phase. Progress is tracked in the [v0.1.0 roadmap](../../issues/61).
+> **Status: pre-release, under active development.** The build follows [`docs/BUILD-SPEC.md`](docs/BUILD-SPEC.md) phase by phase. Progress is tracked in the [v0.1.0 roadmap](https://github.com/nabeel-w/assessor-agent/issues/61).
 
 ## Why
 
@@ -56,7 +56,7 @@ Requires [Bun](https://bun.sh) 1.4.4 or later (pinned in `.bun-version`).
 
 ```sh
 bun install --frozen-lockfile
-bun run verify        # typecheck, lint, tests and repo checks
+bun run verify        # typecheck, lint and tests (repo checks join in P0-T3)
 bun run aa --version  # run the CLI from source
 bun run build:host    # compile a single binary for this machine into dist/host/aa
 ```
@@ -83,7 +83,7 @@ packages/agent/      read-only tools and the propose-verify-record loop
 packages/export/     controls matrix, report drafts, sealed package
 packages/ui/         Ink review screen
 packages/eval/       synthetic evidence pack and evaluation suite
-tools/               repo checks and release tooling
+tools/               repo checks and release tooling (from P0-T3)
 docs/                build spec, PRD, implementation plan, decision records
 ```
 

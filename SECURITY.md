@@ -4,7 +4,7 @@ Assessor Agent is built to hold an assessed organisation's most sensitive materi
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue**. Use GitHub's private vulnerability reporting on this repository (Security tab, "Report a vulnerability"). Include a description, the affected version or commit, and steps to reproduce using synthetic data only.
+Please **do not put vulnerability details in a public issue**. Use GitHub's private vulnerability reporting on this repository (Security tab, "Report a vulnerability") where it is enabled. If it is not, open an issue titled "Security contact request" with no details, and a maintainer will arrange a private channel. Include a description, the affected version or commit, and steps to reproduce using synthetic data only.
 
 Never include real client evidence, engagement files, keys, passphrases, prompts or model replies in a report.
 

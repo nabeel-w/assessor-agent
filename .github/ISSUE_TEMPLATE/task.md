@@ -22,7 +22,7 @@ Parent: #<phase epic>
 - [ ] <copied from the task card>
 
 ## Definition of done
-- [ ] `bun run verify` green; CI green on all required platforms
+- [ ] `bun run verify` green; CI green on all six platforms
 - [ ] Tests added (unit, golden files, fast-check where it applies); none weakened or skipped
 - [ ] PR titled `<type>(<package>): <summary> [<task id>]`, PR template filled in, targets `staging`
 
