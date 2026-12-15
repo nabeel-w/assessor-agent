@@ -148,6 +148,43 @@ describe("check:deps", () => {
   });
 
   test.each([
+    ['import { writeAuditSeal } from "../node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "./node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../../node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "..\\\\node_modules\\\\@aa\\\\store\\\\src\\\\audit.ts";'],
+    ['import { writeAuditSeal } from ".\\\\node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../NODE_MODULES/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../Node_Modules./@aa/store/src/audit.ts";'],
+    ['import { memoryAssets } from "../node_modules/@aa/store/test/support/testing.ts";'],
+    ['const s = await import("../node_modules/@aa/store/src/index.ts");'],
+    ['import "#src/../node_modules/@aa/store/src/audit.ts";'],
+    ['import "node_modules/@aa/store/src/audit.ts";'],
+  ])("fails on an import through node_modules, in any slash style or case: %s", (code) => {
+    const report = checkDeps(
+      repoWith({
+        "packages/ingest/src/zz-probe.ts": code,
+        "packages/ingest/test/zz-probe.test.ts": code,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/ingest/src/zz-probe.ts deps/node-modules",
+      "packages/ingest/test/zz-probe.test.ts deps/node-modules",
+    ]);
+  });
+
+  test("fails on a #src import that leaves the package, but not on one inside it", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/rules/src/ok.ts": 'import "#src/index.ts";\n',
+        "packages/rules/src/escape.ts": 'import "#src/../../store/src/index.ts";\n',
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/rules/src/escape.ts deps/relative-escape",
+    ]);
+  });
+
+  test.each([
     ['import "/home/user/aa/packages/store/src/index.ts";'],
     ['const s = await import("file:///repo/packages/store/src/index.ts");'],
     ['import "C:\\\\repo\\\\packages\\\\store\\\\src\\\\index.ts";'],

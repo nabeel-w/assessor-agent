@@ -2,9 +2,10 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { EngagementId } from "@aa/core";
+import { AuditEntry, EngagementId, type RecordSchema } from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
-import { ENGAGEMENT_TABLE, openSealedReader, openStore } from "#src/index.ts";
+import { defineTable } from "#src/codec.ts";
+import { ENGAGEMENT_TABLE, openSealedReader, openStore, type TableCodec } from "#src/index.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
 import { auditRecord } from "./support/records.ts";
@@ -26,6 +27,26 @@ describe("the audit table", () => {
     const { store } = await newStore();
     const entry = { ...auditRecord(), payload: { reason: "idle" } };
     expect(errorCode(await store.insert(AUDIT_TABLE, entry))).toBe("USER_INVALID_ARGUMENT");
+    unwrap(await store.close());
+  });
+});
+
+describe("the store's own tables", () => {
+  test("are the only ones it takes: a hand-made or redefined audit codec is refused", async () => {
+    const { store } = await newStore();
+    const entry = auditRecord();
+    const codecs: TableCodec<RecordSchema>[] = [
+      defineTable("audit_log", 1, AuditEntry),
+      { ...AUDIT_TABLE },
+      { table: "audit_log", version: 1, schema: AuditEntry, columns: AUDIT_TABLE.columns },
+    ];
+    for (const codec of codecs) {
+      expect(errorCode(await store.insert(codec, entry))).toBe("INTERNAL_UNEXPECTED");
+      expect(errorCode(await store.get(codec, entry.id))).toBe("INTERNAL_UNEXPECTED");
+      expect(errorCode(store.sealedRows(codec, "seq"))).toBe("INTERNAL_UNEXPECTED");
+      expect(errorCode(store.remove(codec, entry.id))).toBe("INTERNAL_UNEXPECTED");
+    }
+    expect(unwrap(store.sealedRows(AUDIT_TABLE, "seq"))).toEqual([]);
     unwrap(await store.close());
   });
 });

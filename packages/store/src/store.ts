@@ -23,7 +23,7 @@ import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
 import { insertSql, run, selectSealedRows } from "#src/rows.ts";
 import { readSealFile, writeSealFile } from "#src/seal-file.ts";
-import { ENGAGEMENT_TABLE } from "#src/tables.ts";
+import { ENGAGEMENT_TABLE, isOwnTable, NOT_OUR_TABLE } from "#src/tables.ts";
 import { clearTempFolder, newTempFile, type TempFile } from "#src/temp-file.ts";
 
 /** One unlocked engagement's folder and database; every sensitive byte goes through `@aa/crypto`. */
@@ -122,6 +122,7 @@ function engagementStore(
     engagementId,
     paths,
     async insert(table, record) {
+      if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
       const key = await keys.rowKey(table.table);
       if (!key.ok) return key;
       if (isEngagement(table) && (record as { id?: unknown }).id !== engagementId) {
@@ -135,6 +136,7 @@ function engagementStore(
       });
     },
     async get(table, id) {
+      if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
       const rowId = rowIdOf(table, id);
       if (rowId === null) return err(BAD_ID);
       const key = await keys.rowKey(table.table);
@@ -155,6 +157,7 @@ function engagementStore(
       return usable.ok ? readSealFile(paths.seal) : usable;
     },
     remove(table, id) {
+      if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
       const rowId = rowIdOf(table, id);
       if (rowId === null) return err(BAD_ID);
       const usable = keys.usable();

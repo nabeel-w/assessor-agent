@@ -38,6 +38,7 @@ export {
 export { KEY_BYTES } from "#src/key-material.ts";
 export { bunKeyStore, KEYCHAIN_SERVICE, kekEntryName, type SecretsApi } from "#src/keychain.ts";
 export { randomBytes } from "#src/random.ts";
+export { isRecoveryCode } from "#src/recovery-code.ts";
 export {
   generateSigningKeyPair,
   importSigningKey,

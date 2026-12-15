@@ -22,15 +22,56 @@ const SECRET_PATTERNS: readonly RegExp[] = [
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   // An HTTP bearer token.
   /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/gi,
-  // aa's own recovery code: 68 hex digits in any case, with any spaces or hyphens between them,
-  // as crypto's `parseRecoveryCode` accepts. Separators and digits never overlap, so matching
-  // stays linear.
-  /\b[0-9A-F](?:[\s-]*[0-9A-F]){67}\b/gi,
 ];
 
+/**
+ * True if a candidate is a real recovery code (crypto's `isRecoveryCode` checks its checksum).
+ * Without one, every candidate counts, which over-redacts runs of hex such as a digest and a year.
+ */
+export type RecoveryCodeCheck = (candidate: string) => boolean;
+
+const RECOVERY_CODE_DIGITS = 68;
+/** A run of hex digits with spaces or hyphens between them; digits and separators never overlap. */
+const HEX_RUN = /[0-9A-F](?:[\s-]*[0-9A-F])*/gi;
+const WORD_CHAR = /\w/;
+
+/**
+ * aa's own recovery code: 68 hex digits in any case, with any spaces or hyphens between them, as
+ * crypto's `parseRecoveryCode` accepts, not inside a longer word. Every such window of a hex run
+ * is a candidate, overlapping ones included, so a code next to other hex is still found.
+ */
+function redactRecoveryCodes(text: string, isRecoveryCode: RecoveryCodeCheck): string {
+  const spans: [number, number][] = [];
+  for (const run of text.matchAll(HEX_RUN)) {
+    const digits = [...run[0].matchAll(/[0-9A-F]/gi)].map((digit) => run.index + digit.index);
+    for (let first = 0; first + RECOVERY_CODE_DIGITS <= digits.length; first++) {
+      const start = digits[first] as number;
+      const end = (digits[first + RECOVERY_CODE_DIGITS - 1] as number) + 1;
+      const bounded = !WORD_CHAR.test(text[start - 1] ?? " ") && !WORD_CHAR.test(text[end] ?? " ");
+      if (bounded && isRecoveryCode(text.slice(start, end))) spans.push([start, end]);
+    }
+  }
+  const merged: [number, number][] = [];
+  for (const [start, end] of spans) {
+    const last = merged.at(-1);
+    if (last !== undefined && start <= last[1]) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
+  }
+  let redacted = "";
+  let at = 0;
+  for (const [start, end] of merged) {
+    redacted += `${text.slice(at, start)}${REDACTED}`;
+    at = end;
+  }
+  return redacted + text.slice(at);
+}
+
 /** `text` with every secret-shaped run replaced by `[redacted]`. */
-export const redactSecrets = (text: string): string =>
-  SECRET_PATTERNS.reduce((redacted, pattern) => redacted.replace(pattern, REDACTED), text);
+export const redactSecrets = (text: string, isRecoveryCode: RecoveryCodeCheck = () => true) =>
+  redactRecoveryCodes(
+    SECRET_PATTERNS.reduce((redacted, pattern) => redacted.replace(pattern, REDACTED), text),
+    isRecoveryCode,
+  );
 
 /** A plain object: an object literal, or one made with `Object.create(null)`. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -44,12 +85,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * included; plain objects, null-prototype ones included, come back as plain objects. Values of
  * any other type are kept as they are.
  */
-export function redactSecretsDeep(value: unknown): unknown {
-  if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map(redactSecretsDeep);
+export function redactSecretsDeep(value: unknown, isRecoveryCode?: RecoveryCodeCheck): unknown {
+  const deep = (inner: unknown) => redactSecretsDeep(inner, isRecoveryCode);
+  if (typeof value === "string") return redactSecrets(value, isRecoveryCode);
+  if (Array.isArray(value)) return value.map(deep);
   if (isPlainObject(value)) {
     return Object.fromEntries(
-      Object.entries(value).map(([key, inner]) => [redactSecrets(key), redactSecretsDeep(inner)]),
+      Object.entries(value).map(([key, inner]) => [
+        redactSecrets(key, isRecoveryCode),
+        deep(inner),
+      ]),
     );
   }
   return value;

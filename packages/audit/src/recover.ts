@@ -1,4 +1,4 @@
-import { type AuditEvent, aaError, err, ok, type Result } from "@aa/core";
+import { AuditEvent, aaError, err, ok, type Result } from "@aa/core";
 import type { AuditSigner } from "@aa/crypto";
 import type { EngagementStore, SealedRow } from "@aa/store";
 import { AUDIT_TABLE } from "@aa/store/audit";
@@ -37,16 +37,36 @@ export interface LoadedChain {
   readonly recovery: Extract<AuditEvent, { action: typeof RESEALED_ACTION }> | null;
 }
 
+type Hashes = readonly Uint8Array<ArrayBuffer>[];
+
+/** True if a reseal's payload says what it signed over: its unsigned entries, then the head. */
+function resealAddsUp(entry: { seq: number; action: string; payload: unknown }, hashes: Hashes) {
+  const event = AuditEvent.safeParse({ action: entry.action, payload: entry.payload });
+  if (!event.success || event.data.action !== RESEALED_ACTION) return false;
+  const { entries, signedEntries, signedHead } = event.data.payload;
+  return signedEntries + entries === entry.seq && hashes[signedEntries - 1]?.toHex() === signedHead;
+}
+
 /**
- * Authenticates entries after the signed head with the data key: the store opens each one's
- * sealed payload, which is bound to its row id and to every clear column (sequence number and
- * chain link included), so only rows this engagement wrote pass.
+ * Opens with the data key every entry after the signed head, and every `audit.resealed` entry:
+ * the store opens each one's sealed payload, which is bound to its row id and to every clear
+ * column (sequence number and chain link included), so only rows this engagement wrote pass. Each
+ * reseal must add up: `signedEntries + entries` is its own sequence number and `signedHead` the
+ * hash of the last entry it counts as signed, which catches a writer that recorded them wrong.
  */
-async function authenticate(store: EngagementStore, rows: readonly SealedRow[]) {
-  for (const row of rows) {
+async function checkEntries(
+  store: EngagementStore,
+  rows: readonly SealedRow[],
+  signedEntries: number,
+  hashes: Hashes,
+): Promise<Result<void>> {
+  for (const [seq, row] of rows.entries()) {
+    const resealed = row.action === RESEALED_ACTION;
+    if (seq < signedEntries && !resealed) continue;
     const entry = await store.get(AUDIT_TABLE, String(row.id));
     if (!entry.ok) return entry;
     if (entry.value === null) return err(MALFORMED_ROW);
+    if (resealed && !resealAddsUp(entry.value, hashes)) return err(TAMPERED);
   }
   return ok(undefined);
 }
@@ -77,8 +97,8 @@ export async function loadChain(
   if (head === undefined || signedEntries === null || signedHead === null) return err(TAMPERED);
   const tail = rows.value.slice(signedEntries);
   if (!isCrashTail(tail)) return err(TAMPERED);
-  const authenticated = await authenticate(store, tail);
-  if (!authenticated.ok) return authenticated;
+  const checked = await checkEntries(store, rows.value, signedEntries, chain.hashes);
+  if (!checked.ok) return checked;
   const recovery =
     tail.length === 0
       ? null

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { aaError, err, ok, type RecordSchema, type Result } from "@aa/core";
 import type { SealedRow, TableCodec } from "#src/codec.ts";
 import { ioError } from "#src/io-error.ts";
+import { isOwnTable, NOT_OUR_TABLE } from "#src/tables.ts";
 
 const CONFLICT = aaError("USER_CONFLICT", "The row conflicts with an existing row");
 const sqlFailed = ioError("An engagement database statement failed");
@@ -31,14 +32,16 @@ const tableExists = (db: Database, name: string): boolean =>
  * Every row of `table` as stored, ordered by its clear column `orderBy`; none when the table does
  * not exist yet (a database at an older schema version). The rows are neither decrypted nor
  * authenticated: they are only for hashing into a signed chain (the audit log), whose signature
- * authenticates them. Read records through `get`, which checks every cell. `orderBy` must be a
- * clear column of the table; anything else is a programmer error (TypeError).
+ * authenticates them. Read records through `get`, which checks every cell. Only the store's own
+ * tables are read (tables.ts). `orderBy` must be a clear column of the table; anything else is a
+ * programmer error (TypeError).
  */
 export function selectSealedRows(
   db: Database,
   table: TableCodec<RecordSchema>,
   orderBy: string,
 ): Result<SealedRow[]> {
+  if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
   if (!table.columns.some((column) => column.name === orderBy && !column.encrypted)) {
     throw new TypeError(`${table.table} has no clear column ${orderBy}`);
   }

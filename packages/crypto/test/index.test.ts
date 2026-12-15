@@ -36,6 +36,7 @@ test("index exports the public API", () => {
     "openSignCodes",
     "createAuditSigningKey",
     "openAuditSigningKey",
+    "isRecoveryCode",
   ]) {
     expect(crypto).toHaveProperty(name);
   }

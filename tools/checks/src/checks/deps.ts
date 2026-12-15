@@ -1,16 +1,13 @@
-import { posix } from "node:path";
 import { aaPackageOf, allowedImports, WORKSPACE_GRAPH } from "#src/graph.ts";
 import { extractImports } from "#src/imports.ts";
 import { dependencyEntries, readManifest } from "#src/manifests.ts";
 import type { Repo } from "#src/repo.ts";
 import { listSourceFiles, listWorkspaces, type SourceFile } from "#src/sources.ts";
+import { hasNodeModules, leaves, localTarget, realTargets, withSlashes } from "#src/targets.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
 /** `/x`, `file:` URLs and Windows drive paths (`C:/x`, after backslashes become `/`). */
 const ABSOLUTE = /^(?:\/|file:|[A-Za-z]:\/)/;
-
-/** A specifier with Windows separators (Bun resolves them on every OS) written with `/`. */
-const withSlashes = (specifier: string) => specifier.replace(/\\+/g, "/");
 
 /** A package's test-support entry, for example `@aa/controls/testing`; test code only. */
 const TEST_SUPPORT = /^@aa\/[^/]+\/testing(?:\/|$)/;
@@ -26,7 +23,40 @@ const RESTRICTED_ENTRIES: readonly { readonly entry: string; readonly only: stri
 const restrictedEntryOf = (specifier: string) =>
   RESTRICTED_ENTRIES.find(({ entry }) => specifier === entry || specifier.startsWith(`${entry}/`));
 
-function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
+const nodeModulesViolation = (file: SourceFile, line: number, specifier: string): Violation => ({
+  file: file.path,
+  line,
+  rule: "deps/node-modules",
+  message: `"${specifier}" reaches into node_modules; import other packages as @aa/<name>`,
+});
+
+/**
+ * A relative or `#src/` import whose target leaves the workspace, as written or once symlinks
+ * are followed on disk (a workspace's own node_modules links to every other workspace).
+ */
+function escapeViolation(
+  repo: Repo,
+  file: SourceFile,
+  line: number,
+  specifier: string,
+): Violation | undefined {
+  const target = localTarget(file.path, file.workspace, withSlashes(specifier));
+  if (target === undefined) return undefined;
+  const reals = realTargets(repo, target);
+  if (reals.some(hasNodeModules)) return nodeModulesViolation(file, line, specifier);
+  const realWorkspace = repo.realPath(file.workspace) ?? file.workspace;
+  if (!leaves(target, file.workspace) && !reals.some((real) => leaves(real, realWorkspace))) {
+    return undefined;
+  }
+  return {
+    file: file.path,
+    line,
+    rule: "deps/relative-escape",
+    message: `"${specifier}" leaves ${file.workspace}; import other packages as @aa/<name>`,
+  };
+}
+
+function importViolations(repo: Repo, file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
   for (const ref of extractImports(file.text)) {
     if (ref.specifier === null) continue;
@@ -64,16 +94,11 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
         rule: "deps/absolute",
         message: `"${ref.specifier}" is an absolute path; import other packages as @aa/<name>`,
       });
-    } else if (specifier.startsWith(".")) {
-      const target = posix.join(posix.dirname(file.path), specifier);
-      if (target !== file.workspace && !target.startsWith(`${file.workspace}/`)) {
-        violations.push({
-          file: file.path,
-          line: ref.line,
-          rule: "deps/relative-escape",
-          message: `"${ref.specifier}" leaves ${file.workspace}; import other packages as @aa/<name>`,
-        });
-      }
+    } else if (hasNodeModules(specifier)) {
+      violations.push(nodeModulesViolation(file, ref.line, ref.specifier));
+    } else {
+      const escaped = escapeViolation(repo, file, ref.line, ref.specifier);
+      if (escaped !== undefined) violations.push(escaped);
     }
   }
   return violations;
@@ -125,7 +150,7 @@ export function checkDeps(repo: Repo): CheckReport {
   }
   for (const file of listSourceFiles(repo)) {
     const allowed = allowedImports(file.workspace);
-    if (allowed !== undefined) violations.push(...importViolations(file, allowed));
+    if (allowed !== undefined) violations.push(...importViolations(repo, file, allowed));
   }
   return {
     violations,

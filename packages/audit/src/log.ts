@@ -13,8 +13,13 @@ import {
   redactSecretsDeep,
   systemClock,
 } from "@aa/core";
-import { type AuditSigner, type EngagementSession, openAuditSigningKey } from "@aa/crypto";
-import type { EngagementStore } from "@aa/store";
+import {
+  type AuditSigner,
+  type EngagementSession,
+  isRecoveryCode,
+  openAuditSigningKey,
+} from "@aa/crypto";
+import { ENGAGEMENT_TABLE, type EngagementStore } from "@aa/store";
 import { AUDIT_TABLE, writeAuditSeal } from "@aa/store/audit";
 import { entryHash, genesisHash } from "#src/chain.ts";
 import { type ChainState, loadChain, MALFORMED_ROW } from "#src/recover.ts";
@@ -98,7 +103,7 @@ function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: Chain
 
   const appendNow = async (actor: AuditActor, event: AuditEvent): Promise<Result<AuditHead>> => {
     if (signer === undefined) return err(LOCKED);
-    const parsed = AuditEvent.safeParse(redactSecretsDeep(event));
+    const parsed = AuditEvent.safeParse(redactSecretsDeep(event, isRecoveryCode));
     if (!parsed.success) return err(BAD_EVENT);
     if (state.entries === 0 && parsed.data.action !== GENESIS_AUDIT_ACTION) return err(NOT_GENESIS);
     if (unsigned) {
@@ -135,11 +140,12 @@ function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: Chain
 }
 
 /**
- * Starts the audit log of a new engagement (`aa init`, P1-T6): appends its creation and writes
- * the first seal. Refused with USER_CONFLICT when the store holds any audit entry or a seal. If
- * the seal cannot be written the log stays unsealed, which every later open refuses as tampered:
- * `aa init` must write the first seal before the engagement counts as created, and clean up
- * otherwise.
+ * Starts the audit log of a new engagement (`aa init`, P1-T6), before anything else is stored:
+ * appends its creation and writes the first seal. Refused with USER_CONFLICT when the store holds
+ * any audit entry, a seal or the engagement row, so an engagement whose log was deleted cannot
+ * start a fresh one; unlock and repair paths never call it. If the seal cannot be written the log
+ * stays unsealed, which every later open refuses as tampered: `aa init` must write the first seal
+ * before the engagement counts as created, and clean up otherwise.
  */
 export async function createAuditLog(input: CreateAuditLogInput): Promise<Result<AuditLog>> {
   const opened = await openSigner(input);
@@ -150,6 +156,9 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<Result
   const seal = await store.readSeal();
   if (!seal.ok && seal.error.code !== "SECURITY_TAMPER_DETECTED") return seal;
   if (rows.value.length > 0 || !seal.ok || seal.value !== null) return err(EXISTS);
+  const engagement = await store.get(ENGAGEMENT_TABLE, store.engagementId);
+  if (!engagement.ok) return engagement;
+  if (engagement.value !== null) return err(EXISTS);
   const state: ChainState = { entries: 0, head: genesisHash(store.engagementId) };
   const log = auditWriter(input, opened.value, state);
   const created = await log.append(input.actor, input.genesis);

@@ -89,6 +89,29 @@ describe("opening the audit log again", () => {
     unwrap(await audited.store.close());
   });
 
+  test("checks every recovery record on later opens: one that does not add up is refused", async () => {
+    const audited = await auditedEngagement(2);
+    await appendUnsigned(audited, 1);
+    unwrap(await audited.reopen());
+    const again = unwrap(await audited.reopen());
+    expect(unwrap(await again.append("system", laterEvent(4))).entries).toBe(5);
+    unwrap(await audited.store.close());
+    // A writer bug: records whose counts or head do not match the entry they sit at (seq 4).
+    const wrong = (head: string) => [
+      { entries: 2, signedEntries: 4, signedHead: head },
+      { entries: 1, signedEntries: 3, signedHead: head },
+    ];
+    for (const n of [0, 1]) {
+      const bad = await auditedEngagement(4);
+      const payload = wrong(String((await verified(bad)).head))[n];
+      if (payload === undefined) throw new Error("no such case");
+      unwrap(await bad.log.append("system", { action: "audit.resealed", payload }));
+      expect(await verified(bad)).toMatchObject({ status: "intact", entries: 5 });
+      expect(errorCode(await bad.reopen())).toBe("SECURITY_TAMPER_DETECTED");
+      unwrap(await bad.store.close());
+    }
+  });
+
   test("refuses two unsigned entries: the writer never leaves more than one", async () => {
     const audited = await auditedEngagement(2);
     await appendUnsigned(audited, 2);

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import fc from "fast-check";
 import { KEY_BYTES } from "#src/key-material.ts";
-import { formatRecoveryCode, parseRecoveryCode } from "#src/recovery-code.ts";
+import { formatRecoveryCode, isRecoveryCode, parseRecoveryCode } from "#src/recovery-code.ts";
 import { expectErr, toHex, unwrap } from "./support/bytes.ts";
 
 const key = fc
@@ -71,5 +71,27 @@ describe("recovery code", () => {
     ["punctuation", `${"0".repeat(66)}.0`],
   ])("refuses %s", (_, code) => {
     expectErr(parseRecoveryCode(code), "USER_INVALID_ARGUMENT");
+  });
+});
+
+describe("isRecoveryCode", () => {
+  test("property: true for a formatted code in any form parseRecoveryCode takes", () => {
+    fc.assert(
+      fc.property(key, (bytes) => {
+        const code = formatRecoveryCode(bytes);
+        expect(isRecoveryCode(code)).toBe(true);
+        expect(isRecoveryCode(code.toLowerCase().replaceAll("-", " "))).toBe(true);
+        expect(isRecoveryCode(code.replaceAll("-", ""))).toBe(true);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  test("false for 68 hex digits whose checksum does not hold, such as a digest and a year", () => {
+    const code = formatRecoveryCode(new Uint8Array(KEY_BYTES).fill(0x22));
+    const wrongChecksum = `${code.slice(0, -4)}${code.endsWith("0000") ? "0001" : "0000"}`;
+    for (const text of [wrongChecksum, `${"ab".repeat(32)} 2026`, "ABCD".repeat(17), "x"]) {
+      expect(isRecoveryCode(text)).toBe(false);
+    }
   });
 });

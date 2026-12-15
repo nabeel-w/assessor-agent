@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { sha256Of } from "@aa/crypto";
+import { ENGAGEMENT_TABLE } from "@aa/store";
 import { AUDIT_TABLE } from "@aa/store/audit";
 import { createAuditLog, type GenesisAuditEvent } from "#src/index.ts";
 import {
@@ -61,6 +63,32 @@ describe("appending to the audit log", () => {
     }
   });
 
+  test("redacts a real recovery code but keeps other hex, such as a digest and a year", async () => {
+    const key = new Uint8Array(32).fill(0x5a);
+    const hex = `${key.toHex()}${sha256Of(key).slice(0, 2).toHex()}`.toUpperCase();
+    const code = hex.match(/.{4}/g)?.join("-") ?? "";
+    const kept = `sha256 ${"ab".repeat(32)} 2026`;
+    const names = [
+      `Synthetic ${code}`,
+      `Synthetic ${code.toLowerCase().replaceAll("-", " ")}`,
+      kept,
+    ];
+    const audited = await auditedEngagement();
+    for (const name of names) {
+      const payload = { name, classification: "P", ismVersion: "2026.12" } as const;
+      unwrap(await audited.log.append("assessor", { action: "engagement.created", payload }));
+    }
+    const rows = unwrap(audited.store.sealedRows(AUDIT_TABLE, "seq")).slice(1);
+    const stored = [];
+    for (const row of rows)
+      stored.push(unwrap(await audited.store.get(AUDIT_TABLE, String(row.id))));
+    const storedNames = stored.map(
+      (entry) => (entry?.payload as { name?: string } | undefined)?.name,
+    );
+    expect(storedNames).toEqual(["Synthetic [redacted]", "Synthetic [redacted]", kept]);
+    unwrap(await audited.store.close());
+  });
+
   test("runs concurrent appends one at a time, in call order", async () => {
     const audited = await auditedEngagement();
     const heads = await Promise.all(
@@ -121,6 +149,19 @@ describe("starting the audit log", () => {
     expect(errorCode(await create(sealOnly))).toBe("USER_CONFLICT");
     unwrap(await audited.store.close());
     unwrap(await sealOnly.store.close());
+  });
+
+  test("is refused once the engagement row exists: init starts the log first", async () => {
+    const engagement = await newEngagement();
+    const row = {
+      id: engagement.engagementId,
+      ...CREATED.payload,
+      createdAt: "2026-12-15T01:02:03.456Z",
+    };
+    unwrap(await engagement.store.insert(ENGAGEMENT_TABLE, row));
+    expect(errorCode(await create(engagement))).toBe("USER_CONFLICT");
+    expect(unwrap(engagement.store.sealedRows(AUDIT_TABLE, "seq"))).toEqual([]);
+    unwrap(await engagement.store.close());
   });
 
   test("a creation whose seal was never written is refused on the next open", async () => {

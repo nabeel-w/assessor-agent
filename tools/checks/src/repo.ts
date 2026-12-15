@@ -1,5 +1,5 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, posix } from "node:path";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { join, posix, relative, sep } from "node:path";
 
 /**
  * Read-only view of a repository. Paths are relative to the repo root and use `/`.
@@ -11,6 +11,11 @@ export interface Repo {
   /** Names of the entries in a directory, or an empty list if it does not exist. */
   listDir(path: string): readonly string[];
   isDir(path: string): boolean;
+  /**
+   * The path with every symlink followed, relative to the repo root (`../…` or absolute when it
+   * leads outside the repo), or undefined if nothing is there.
+   */
+  realPath(path: string): string | undefined;
 }
 
 /** Directory names that no check descends into: installed packages, git data and build output. */
@@ -41,10 +46,20 @@ export function walkFiles(
 /** A repo backed by the file system at `root`. */
 export function diskRepo(root: string): Repo {
   const stat = (path: string) => statSync(join(root, path), { throwIfNoEntry: false });
+  const realRoot = () => realpathSync(root);
   return {
     readText: (path) => (stat(path)?.isFile() ? readFileSync(join(root, path), "utf8") : undefined),
     listDir: (path) => (stat(path)?.isDirectory() ? readdirSync(join(root, path)) : []),
     isDir: (path) => stat(path)?.isDirectory() ?? false,
+    realPath: (path) => {
+      try {
+        return relative(realRoot(), realpathSync(join(root, path)))
+          .split(sep)
+          .join("/");
+      } catch {
+        return undefined; // nothing there, or a file where the path needs a folder
+      }
+    },
   };
 }
 
@@ -64,5 +79,7 @@ export function memoryRepo(files: Readonly<Record<string, string>>): Repo {
     readText: (path) => files[path],
     listDir: children,
     isDir: (path) => files[path] === undefined && children(path).length > 0,
+    realPath: (path) =>
+      path === "" || files[path] !== undefined || children(path).length > 0 ? path : undefined,
   };
 }
