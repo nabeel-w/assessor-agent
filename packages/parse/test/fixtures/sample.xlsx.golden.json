@@ -1,0 +1,42 @@
+{
+  "mediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "segments": [
+    {
+      "text": "Patching register",
+      "page": 1
+    },
+    {
+      "text": "Asset\tPatched\tDays late\tCompliant",
+      "cellRange": "A1:D1",
+      "page": 1
+    },
+    {
+      "text": "srv-app-01\t2025-03-01\t0\tTRUE",
+      "cellRange": "A2:D2",
+      "page": 1
+    },
+    {
+      "text": "srv-db-02\t\t12\tFALSE",
+      "cellRange": "A3:D3",
+      "page": 1
+    },
+    {
+      "text": "Total\t12",
+      "cellRange": "C5:D5",
+      "page": 1
+    },
+    {
+      "text": "Empty",
+      "page": 2
+    },
+    {
+      "text": "Notes",
+      "page": 3
+    },
+    {
+      "text": "Reviewed by the system owner.",
+      "cellRange": "B1",
+      "page": 3
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MB, PARSE_LIMITS, type ParseLimits } from "@aa/core";
+import { PASS_THROUGH_GUARD } from "#src/leaf.ts";
 import { MEDIA, ZIP_DOCUMENTS, ZIP_FAMILY } from "#src/media-types.ts";
 import { CONTAINER_PARSERS, LEAF_PARSERS, parseFileBytes } from "#src/registry.ts";
 import { ExpansionBudget } from "#src/tree/budget.ts";
@@ -58,6 +59,7 @@ describe("zip-based documents pass the zip checks before their leaf parser", () 
         budget: new ExpansionBudget(PARSE_LIMITS, bytes.byteLength),
         containers: CONTAINER_PARSERS,
         leaves: new Map([[odt, leaf.parser]]),
+        leafContext: { guard: PASS_THROUGH_GUARD },
       };
       return { result: parseResolved(bytes, { mediaType: odt }, walk, []), calls: leaf.calls };
     };
