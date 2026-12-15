@@ -1,8 +1,10 @@
 import { homedir } from "node:os";
+import { ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { detectLibc } from "#src/doctor/libc.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
 import { computeDoctorReport } from "#src/doctor/report.ts";
+import { writeResult } from "#src/output.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 import { VERSION } from "#src/version.ts";
 
@@ -24,10 +26,8 @@ export function registerDoctor(program: Command): void {
         env: process.env,
         homedir: homedir(),
       });
-      const out =
-        options.json === true
-          ? `${JSON.stringify(report, null, 2)}\n`
-          : renderDoctorText(report, shouldUseColor(process.env, process.stdout.isTTY === true));
-      process.stdout.write(out);
+      writeResult(ok(report), options, (value) =>
+        renderDoctorText(value, shouldUseColor(process.env, process.stdout.isTTY === true)),
+      );
     });
 }

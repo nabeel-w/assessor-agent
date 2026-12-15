@@ -28,7 +28,9 @@ export function bundledVersions(assets: AssetReader): Result<IsmVersion[]> {
 
 /**
  * The release to use. An engagement's pinned release is used exactly or not at all: it is never
- * swapped for another one (PRD FR-3). With no pin, the newest bundled release is chosen.
+ * swapped for another one (PRD FR-3), and a pin this build lacks is a user error the assessor can
+ * act on. With no pin, the newest bundled release is chosen; a build with no release at all is a
+ * packaging fault, so an internal error (exit 3).
  */
 export function selectVersion(
   available: readonly IsmVersion[],
@@ -41,6 +43,6 @@ export function selectVersion(
   }
   const newest = available.at(-1);
   return newest === undefined
-    ? err(aaError("USER_NOT_FOUND", "No ISM release is bundled in this build"))
+    ? err(aaError("INTERNAL_IO", "No ISM release is bundled in this build"))
     : ok(newest);
 }

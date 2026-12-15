@@ -1,9 +1,9 @@
-import { bundledAssets } from "@aa/assets";
+import type { AssetReader } from "@aa/assets";
 import { listControls } from "@aa/controls";
 import { Classification, IsmVersion } from "@aa/core";
 import { type Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
 import { renderControlsText } from "#src/controls/render.ts";
-import { reportError } from "#src/report-error.ts";
+import { writeResult } from "#src/output.ts";
 
 function parseIsmVersion(value: string): IsmVersion {
   const parsed = IsmVersion.safeParse(value);
@@ -11,8 +11,11 @@ function parseIsmVersion(value: string): IsmVersion {
   return parsed.data;
 }
 
-/** `aa controls list --class <C> [--ism <version>] [--json]`: controls in scope; needs no model. */
-export function registerControls(program: Command): void {
+/**
+ * `aa controls list --class <C> [--ism <version>] [--json]`: controls in scope; needs no model.
+ * `assets` is the bundled asset reader in the binary and a fixture reader in tests.
+ */
+export function registerControls(program: Command, assets: AssetReader): void {
   const controls = program.command("controls").description("ISM controls of the pinned release");
   controls
     .command("list")
@@ -23,17 +26,9 @@ export function registerControls(program: Command): void {
         .makeOptionMandatory(),
     )
     .option("--ism <version>", "ISM release to use (default: newest bundled)", parseIsmVersion)
-    .option("--json", "print the list as JSON")
+    .option("--json", "print the list (or the error) as JSON")
     .action((options) => {
-      const result = listControls(bundledAssets, {
-        classification: options.class,
-        pinned: options.ism,
-      });
-      if (!result.ok) return reportError(result.error);
-      process.stdout.write(
-        options.json === true
-          ? `${JSON.stringify(result.value, null, 2)}\n`
-          : renderControlsText(result.value),
-      );
+      const result = listControls(assets, { classification: options.class, pinned: options.ism });
+      writeResult(result, options, renderControlsText);
     });
 }

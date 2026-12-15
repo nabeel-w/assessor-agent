@@ -3,7 +3,10 @@ import { join } from "node:path";
 import { type AssetReader, type AssetTable, createAssetReader } from "@aa/assets";
 import { aaError, err, ok } from "@aa/core";
 
-/** Synthetic ISM snapshots in the same OSCAL shape as ASD's release; no ASD data. */
+/**
+ * Synthetic ISM snapshots in the same OSCAL shape as ASD's release; no ASD data. Exported to other
+ * workspaces' tests as `@aa/controls/testing`; product code never imports it.
+ */
 export const FIXTURE_ROOT = join(import.meta.dir, "fixtures");
 
 /** Asset key to file path for the given fixture snapshot folders, as `EMBEDDED_FILES` would list them. */

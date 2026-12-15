@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { resolve } from "node:path";
-import type { Control } from "@aa/core";
+import { fixtureAssets } from "@aa/controls/testing";
+import { AaErrorJson, type Control, ControlsListJson } from "@aa/core";
 import { renderControlsText } from "#src/controls/render.ts";
-
-const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
-
-async function runAa(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  const child = Bun.spawn([process.execPath, MAIN, ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  return { code, stdout, stderr };
-}
+import { runAa, runProgram } from "./run-aa.ts";
 
 const control = (ismId: string, revision: number): Control => ({
   ismId,
@@ -46,11 +35,23 @@ describe("renderControlsText", () => {
 });
 
 describe("aa controls list (end to end)", () => {
-  test("with no ISM release bundled, it says so and exits 1", async () => {
+  test("with no ISM release bundled, it says so and exits 3 (a packaging fault)", async () => {
     const { code, stdout, stderr } = await runAa(["controls", "list", "--class", "P"]);
-    expect(code).toBe(1);
+    expect(code).toBe(3);
     expect(stdout).toBe("");
-    expect(stderr).toBe("aa: No ISM release is bundled in this build (USER_NOT_FOUND)\n");
+    expect(stderr).toBe("aa: No ISM release is bundled in this build (INTERNAL_IO)\n");
+  });
+
+  test("with --json, the error is one AaErrorJson document on stdout, same exit code", async () => {
+    const { code, stdout, stderr } = await runAa(["controls", "list", "--class", "P", "--json"]);
+    expect(code).toBe(3);
+    expect(stderr).toBe("");
+    expect(stdout.endsWith("\n")).toBe(true);
+    expect(stdout.trimEnd().split("\n")).toHaveLength(1);
+    expect(AaErrorJson.parse(JSON.parse(stdout))).toEqual({
+      code: "INTERNAL_IO",
+      message: "No ISM release is bundled in this build",
+    });
   });
 
   test("an unknown classification is a usage error", async () => {
@@ -69,5 +70,54 @@ describe("aa controls list (end to end)", () => {
     const { code, stderr } = await runAa(["controls", "list"]);
     expect(code).toBe(1);
     expect(stderr).toContain("--class");
+  });
+});
+
+describe("aa controls list over the synthetic fixture releases (end to end, in process)", () => {
+  const deps = { assets: fixtureAssets("2000.01", "2000.06") };
+  const list = (...args: string[]) => runProgram(deps, ["controls", "list", ...args]);
+
+  test("--json prints a ControlsListJson document for the newest release and exits 0", async () => {
+    const { code, stdout, stderr } = await list("--class", "P", "--json");
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    const document = ControlsListJson.parse(JSON.parse(stdout));
+    expect(document.ismVersion).toBe("2000.06");
+    expect(document.classification).toBe("P");
+    expect(document.controls).toHaveLength(6);
+    expect(document.controls.every((c) => c.applicability.includes("P"))).toBe(true);
+  });
+
+  test("text output is the rendered list", async () => {
+    const { code, stdout } = await list("--class", "NC");
+    expect(code).toBe(0);
+    expect(stdout.split("\n")[0]).toBe("ISM 2000.06, classification NC: 4 controls");
+    expect(stdout.split("\n").filter((line) => line.startsWith("  ISM-"))).toHaveLength(4);
+  });
+
+  test("--ism uses the pinned release exactly", async () => {
+    const { code, stdout } = await list("--class", "P", "--ism", "2000.01", "--json");
+    expect(code).toBe(0);
+    const document = ControlsListJson.parse(JSON.parse(stdout));
+    expect([document.ismVersion, document.controls.length]).toEqual(["2000.01", 5]);
+  });
+
+  test("a pinned release this build lacks is a user error, as JSON with --json", async () => {
+    const { code, stdout, stderr } = await list("--class", "P", "--ism", "2001.01", "--json");
+    expect(code).toBe(1);
+    expect(stderr).toBe("");
+    expect(AaErrorJson.parse(JSON.parse(stdout))).toEqual({
+      code: "USER_NOT_FOUND",
+      message: "The pinned ISM release is not bundled in this build",
+    });
+  });
+
+  test("the same error without --json is text on stderr", async () => {
+    const { code, stdout, stderr } = await list("--class", "P", "--ism", "2001.01");
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toBe(
+      "aa: The pinned ISM release is not bundled in this build (USER_NOT_FOUND)\n",
+    );
   });
 });

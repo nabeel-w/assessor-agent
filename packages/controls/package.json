@@ -5,7 +5,8 @@
   "type": "module",
   "description": "ISM catalogue loading, baselines, applicability by classification, version pinning",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support.ts"
   },
   "imports": {
     "#src/*": "./src/*"

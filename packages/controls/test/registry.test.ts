@@ -19,8 +19,14 @@ describe("selectVersion (pinning per engagement)", () => {
     expect(selectVersion(available, undefined)).toEqual({ ok: true, value: "2000.06" });
   });
 
-  test("with nothing bundled, there is nothing to choose", () => {
+  test("with nothing bundled, it is a packaging fault (internal error), not a user error", () => {
     const result = selectVersion([], undefined);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("INTERNAL_IO");
+  });
+
+  test("a pin with nothing bundled is still the user's pin that this build lacks", () => {
+    const result = selectVersion([], "2000.01");
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("USER_NOT_FOUND");
   });
