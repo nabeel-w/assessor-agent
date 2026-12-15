@@ -9,6 +9,15 @@ export { type AeadKey, importAeadKey, open, SEALED_VERSION, seal } from "#src/ae
 export { ARGON2_SALT_BYTES, derivePassphraseKey } from "#src/argon2.ts";
 export { constantTimeEqual } from "#src/compare.ts";
 export {
+  createEngagementKeys,
+  type KeyHierarchyDeps,
+  MIN_PASSPHRASE_LENGTH,
+  type NewEngagementKeys,
+  type NewEngagementKeysRequest,
+  type PassphraseKdf,
+} from "#src/engagement-keys.ts";
+export type { EngagementSession } from "#src/engagement-session.ts";
+export {
   aeadKeyLabel,
   deriveAeadKey,
   type HkdfLabel,
@@ -16,6 +25,7 @@ export {
   type RootKey,
 } from "#src/kdf.ts";
 export { KEY_BYTES } from "#src/key-material.ts";
+export { bunKeyStore, KEYCHAIN_SERVICE, kekEntryName, type SecretsApi } from "#src/keychain.ts";
 export { randomBytes } from "#src/random.ts";
 export {
   generateSigningKeyPair,
@@ -28,4 +38,10 @@ export {
   type VerifyKey,
   verify,
 } from "#src/sign.ts";
+export {
+  type UnlockOutcome,
+  type UnlockSecret,
+  unlockEngagementKeys,
+  unlockWithFallback,
+} from "#src/unlock-keys.ts";
 export { zeroise } from "#src/zeroise.ts";

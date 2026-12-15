@@ -24,6 +24,7 @@ export const AaErrorCode = z.enum([
   "INTERNAL_UNEXPECTED",
   "INTERNAL_PARSE_FAILED",
   "INTERNAL_IO",
+  "INTERNAL_KEYCHAIN_UNAVAILABLE",
 ] as const satisfies readonly `${ErrorGroup}_${string}`[]);
 export type AaErrorCode = z.infer<typeof AaErrorCode>;
 
