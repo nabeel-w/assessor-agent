@@ -32,6 +32,8 @@ function inflateTo(
     take(compressed, 0);
     return undefined;
   }
+  // A deflate stream holds at least its final block, so no compressed bytes is no stream at all.
+  if (compressed.byteLength === 0) return "corrupt";
   let written = 0;
   const inflater = new Inflate((chunk) => {
     if (chunk.byteLength > size - written) throw new OverSize();
@@ -39,7 +41,7 @@ function inflateTo(
     written += chunk.byteLength;
   });
   try {
-    for (let at = 0; at < compressed.byteLength || at === 0; at += INPUT_STEP) {
+    for (let at = 0; at < compressed.byteLength; at += INPUT_STEP) {
       const end = Math.min(at + INPUT_STEP, compressed.byteLength);
       inflater.push(compressed.subarray(at, end), end === compressed.byteLength);
     }

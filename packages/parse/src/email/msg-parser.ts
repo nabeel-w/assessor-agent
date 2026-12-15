@@ -1,5 +1,6 @@
-import { err, ok } from "@aa/core";
+import { err, ok, type Result } from "@aa/core";
 import type { FieldsData } from "@kenjiuno/msgreader";
+import { cfbChains } from "#src/email/cfb-chains.ts";
 import { cfbHeaderFits } from "#src/email/cfb-header.ts";
 import { htmlToText } from "#src/email/html-text.ts";
 import { formatMailbox, messageSegments } from "#src/email/message-text.ts";
@@ -23,14 +24,21 @@ async function bodyText(data: FieldsData): Promise<string> {
 
 type Reader = InstanceType<typeof MsgReader>;
 
-function readMessage(bytes: Uint8Array): { reader: Reader; data: FieldsData } | undefined {
-  if (!cfbHeaderFits(bytes)) return undefined;
+/**
+ * The message, once its header fits the file and no two of its chains share a sector: sharing is
+ * refused as a bomb (a broken limit), before msgreader reads or rebuilds any stream.
+ */
+function readMessage(bytes: Uint8Array): Result<{ reader: Reader; data: FieldsData }> {
+  if (!cfbHeaderFits(bytes)) return err(PARSE_ERRORS.unreadable);
+  const chains = cfbChains(bytes);
+  if (chains !== "ok")
+    return err(chains === "shared" ? PARSE_ERRORS.limit : PARSE_ERRORS.unreadable);
   try {
     const reader = new MsgReader(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     const data = reader.getFileData();
-    return data.error === undefined ? { reader, data } : undefined;
+    return data.error === undefined ? ok({ reader, data }) : err(PARSE_ERRORS.unreadable);
   } catch {
-    return undefined;
+    return err(PARSE_ERRORS.unreadable);
   }
 }
 
@@ -50,8 +58,8 @@ function readAttachment(reader: Reader, attachment: FieldsData) {
  */
 export const parseMsg: ContainerParser = async (bytes, ctx) => {
   const message = readMessage(bytes);
-  if (message === undefined) return err(PARSE_ERRORS.unreadable);
-  const { reader, data } = message;
+  if (!message.ok) return message;
+  const { reader, data } = message.value;
   const segments = messageSegments({
     from: formatMailbox(data.senderName, data.senderEmail),
     to: recipients(data, "to"),

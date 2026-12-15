@@ -28,8 +28,9 @@ describe("parse schemas", () => {
     );
   });
 
-  test("EntryName takes relative paths and refuses traversal, roots, drives and controls", () => {
-    for (const ok of ["a.txt", "docs/policy v2.txt", "café/ü.md", "a..b.txt", "...txt"]) {
+  test("EntryName takes relative paths and refuses traversal, roots, drives, controls and blanks", () => {
+    const fine = ["a.txt", "docs/policy v2.txt", "café/ü.md", "a..b.txt", "...txt", "a\u00a0b"];
+    for (const ok of fine) {
       expect(EntryName.safeParse(ok).success).toBe(true);
     }
     const bad = [
@@ -60,6 +61,20 @@ describe("parse schemas", () => {
       "\uff0e\uff0e/a",
       "a\uff0f..\uff0fb",
       "x".repeat(1025),
+      "a\ue000b", // private use
+      "a\u0378b", // unassigned
+      "a\uffffb", // a noncharacter, unassigned
+      "a\u3164b", // Hangul filler
+      "a\u115fb",
+      "a\uffa0b",
+      "a\u2800b", // Braille blank
+      `invoice.pdf${" ".repeat(60)}.exe`,
+      "a  b",
+      "a\u3000\u3000b",
+      " a",
+      "a ",
+      "dir /a",
+      "\u00a0a",
     ];
     for (const name of bad) expect(EntryName.safeParse(name).success).toBe(false);
   });

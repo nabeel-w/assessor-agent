@@ -104,6 +104,7 @@ describe("zip: entries", () => {
     zip64.set(zip.subarray(0, endAt));
     const view = new DataView(zip64.buffer);
     view.setUint32(endAt, 0x06064b50, true);
+    view.setBigUint64(endAt + 4, 44n, true); // the record's size, after these 12 bytes
     view.setBigUint64(endAt + 32, 2n ** 60n, true);
     view.setBigUint64(endAt + 40, BigInt(endAt - directoryAt), true);
     view.setBigUint64(endAt + 48, BigInt(directoryAt), true);

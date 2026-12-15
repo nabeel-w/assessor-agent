@@ -37,24 +37,39 @@ export type ParsedSegment = z.infer<typeof ParsedSegment>;
 /**
  * Characters no name may hold: a backslash; any control character, C0, DEL and C1 (`Cc`); any
  * format character (`Cf`: bidi overrides and isolates such as U+202E and U+2066, zero-width
- * characters, the byte-order mark); a lone surrogate (`Cs`); and the line and paragraph
- * separators U+2028 and U+2029 (`Zl`, `Zp`). Each can make a name show as something it is not
- * (`invoice\u202Efdp.exe` shows as `invoiceexe.pdf`) or break the line it is shown on.
+ * characters, the byte-order mark); a lone surrogate (`Cs`); private-use and unassigned code
+ * points (`Co`, `Cn`), which no font can be trusted to show; the line and paragraph separators
+ * U+2028 and U+2029 (`Zl`, `Zp`); and the blank letters and symbols that show as nothing: the
+ * Hangul fillers U+115F, U+1160, U+3164 and U+FFA0, and the Braille blank U+2800. Each can make a
+ * name show as something it is not (`invoice\u202Efdp.exe` shows as `invoiceexe.pdf`) or break
+ * the line it is shown on.
  */
-const UNSAFE_CHARACTER = /[\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+const UNSAFE_CHARACTER =
+  /[\\\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u;
+
+/**
+ * Spacing no name part may have: a space character (`Zs`, U+0020 included) at its start or end,
+ * or two in a row, which can push the real extension out of view (`invoice.pdf` and sixty spaces
+ * before `.exe`). One space between words is fine.
+ */
+const UNSAFE_SPACING = /^\p{Zs}|\p{Zs}$|\p{Zs}{2}/u;
 
 /** True if `name` is a safe relative path: no traversal, root, drive or unsafe character. */
 function isSafeRelativePath(name: string): boolean {
   if (UNSAFE_CHARACTER.test(name) || /^[A-Za-z]:/.test(name)) return false;
-  return name.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+  return name
+    .split("/")
+    .every((part) => part !== "" && part !== "." && part !== ".." && !UNSAFE_SPACING.test(part));
 }
 
 /**
  * The name of a file inside an archive or email, as the archive gives it: a relative path with
  * `/` between folders. Names that could climb out of a folder, start at a root or drive, use a
- * backslash, or hold a control, format or line-separator character (NUL, C1 controls, bidi
- * overrides and isolates, zero-width characters, U+2028 and U+2029) are refused, also after NFKC
- * normalisation, which folds look-alikes such as a fullwidth full stop into their ASCII form.
+ * backslash, hold a control, format, private-use, unassigned, line-separator or blank character
+ * (NUL, C1 controls, bidi overrides and isolates, zero-width characters, U+2028 and U+2029,
+ * Hangul fillers, the Braille blank), or have a part that starts or ends with a space or holds
+ * two in a row, are refused, also after NFKC normalisation, which folds look-alikes such as a
+ * fullwidth full stop into their ASCII form and every other space into U+0020.
  */
 export const EntryName = z
   .string()

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import MsgReaderModule from "@kenjiuno/msgreader";
 import { msgReaderClass } from "#src/email/msg-reader.ts";
 import { MEDIA } from "#src/media-types.ts";
-import { buildMsg } from "./support/msg-builder.ts";
+import { buildMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
 import { buildZip } from "./support/zip-builder.ts";
@@ -82,6 +82,29 @@ describe(".msg", () => {
     }
     const badShift = await patched((h) => h.setUint16(0x1e, 13, true));
     expect(errorCode(badShift)).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("refuses streams that share sectors as a bomb, before msgreader reads them", async () => {
+    for (const size of [64 * 1024, 1_000]) {
+      // Each attachment on its own chain parses; the same file with the chains shared does not.
+      const honest = buildMsg({
+        subject: "s",
+        attachments: [0, 1, 2].map((i) => ({ name: `a${i}.bin`, data: new Uint8Array(size) })),
+      });
+      expect(expectOk(await parseBytes(honest, MEDIA.msg)).entries).toHaveLength(3);
+      const shared = sharedChainMsg(3, size);
+      expect(errorCode(await parseBytes(shared, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
+    }
+  });
+
+  test("a stream longer than its sector chain is unreadable, before msgreader", async () => {
+    const msg = buildMsg({
+      subject: "s",
+      attachments: [{ name: "a.bin", data: new Uint8Array(64 * 1024) }],
+    });
+    const [stream] = directoryEntries(msg, "__substg1.0_37010102");
+    new DataView(msg.buffer).setUint32((stream as number) + 0x78, 0x7fff0000, true);
+    expect(errorCode(await parseBytes(msg, MEDIA.msg))).toBe("INTERNAL_PARSE_FAILED");
   });
 
   test("takes msgreader's class whether the default import is the class or module.exports", () => {

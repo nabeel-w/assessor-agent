@@ -16,13 +16,13 @@ const encoder = new TextEncoder();
 const bytesOf = (value: Uint8Array | string) =>
   typeof value === "string" ? encoder.encode(value) : value;
 
-function header(size: number, fill: (view: DataView) => void): Uint8Array {
+export function header(size: number, fill: (view: DataView) => void): Uint8Array {
   const out = new Uint8Array(size);
   fill(new DataView(out.buffer));
   return out;
 }
 
-const concat = (parts: readonly Uint8Array[]) => {
+export const concat = (parts: readonly Uint8Array[]) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
   let at = 0;
   for (const part of parts) {

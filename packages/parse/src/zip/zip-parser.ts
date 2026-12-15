@@ -3,22 +3,12 @@ import { mediaTypeForName } from "#src/media-types.ts";
 import type { ContainerParser } from "#src/tree/context.ts";
 import { isSafeEntryName } from "#src/tree/entry-name.ts";
 import type { ZipEntry } from "#src/zip/central-directory.ts";
-import { decodeCp437 } from "#src/zip/cp437.ts";
 import { inflateExactly } from "#src/zip/inflate.ts";
+import { decodeEntryName } from "#src/zip/names.ts";
 import { canInflate, isDirectory, openZip, reserveEntry } from "#src/zip/verify.ts";
 
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const FILE_TYPE_MASK = 0o170000;
 const SYMLINK = 0o120000;
-
-/** The name as UTF-8, or as code page 437 when the UTF-8 flag is clear and it is not UTF-8. */
-function decodeName(entry: ZipEntry): string | undefined {
-  try {
-    return UTF8_DECODER.decode(entry.nameBytes);
-  } catch {
-    return entry.utf8 ? undefined : decodeCp437(entry.nameBytes);
-  }
-}
 
 const isReadable = (entry: ZipEntry) =>
   canInflate(entry) && (entry.unixMode & FILE_TYPE_MASK) !== SYMLINK;
@@ -35,7 +25,7 @@ export const parseZip: ContainerParser = async (bytes, ctx) => {
   if (!opened.ok) return opened;
   for (const item of opened.value) {
     if (isDirectory(item.entry)) continue;
-    const name = decodeName(item.entry);
+    const name = decodeEntryName(item.entry);
     if (!isSafeEntryName(name) || !isReadable(item.entry)) {
       const recorded = ctx.recordUnread(name, "unsupported");
       if (!recorded.ok) return recorded;

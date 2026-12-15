@@ -48,7 +48,7 @@ export async function parseFileBytes(
   if (!parsed.ok) return parsed;
   const { segments, entries } = parsed.value;
   return ok(
-    walk.containers.has(resolved.mediaType)
+    walk.containers.has(resolved.mediaType) || entries.length > 0
       ? { ...resolved, segments, entries }
       : { ...resolved, segments },
   );

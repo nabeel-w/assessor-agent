@@ -1,33 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { MB, ok, PARSE_LIMITS, type ParseLimits, type ParserPort } from "@aa/core";
-import { unzipSync } from "fflate";
+import { MB, PARSE_LIMITS, type ParseLimits } from "@aa/core";
 import { MEDIA, ZIP_FAMILY } from "#src/media-types.ts";
 import { LEAF_PARSERS, parseFileBytes } from "#src/registry.ts";
+import { canonicalLeaf } from "./support/canonical-leaf.ts";
 import { errorCode, expectOk } from "./support/parse.ts";
 import { buildZip, repeatLastRecord, type ZipSpec } from "./support/zip-builder.ts";
 
 const LIMIT = "SECURITY_LIMIT_EXCEEDED";
 const UNREADABLE = "INTERNAL_PARSE_FAILED";
 
-/**
- * A stand-in for a DOCX leaf parser built on JSZip (P2-T3's mammoth): it inflates every part,
- * with no stop at the declared size, so whatever reaches it must already have been checked.
- */
-function inflateAllLeaf() {
-  const calls: number[] = [];
-  const parser: ParserPort = {
-    mediaType: MEDIA.docx,
-    async parse(bytes) {
-      const parts = unzipSync(bytes);
-      calls.push(Object.values(parts).reduce((n, part) => n + part.byteLength, 0));
-      return ok({ mediaType: MEDIA.docx, segments: [{ text: "document" }] });
-    },
-  };
-  return { parser, calls };
-}
-
 const parseWithDocx = (bytes: Uint8Array, declared: string, limits: Partial<ParseLimits> = {}) => {
-  const leaf = inflateAllLeaf();
+  const leaf = canonicalLeaf(MEDIA.docx);
   const result = parseFileBytes(bytes, declared, [...LEAF_PARSERS, leaf.parser], {
     ...PARSE_LIMITS,
     ...limits,

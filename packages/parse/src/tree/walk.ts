@@ -14,6 +14,7 @@ import { type ResolvedType, resolveMediaType } from "#src/sniff.ts";
 import type { ExpansionBudget } from "#src/tree/budget.ts";
 import type { ChildFile, ContainerContext, ContainerParser } from "#src/tree/context.ts";
 import { isSafeEntryName } from "#src/tree/entry-name.ts";
+import { foreignParts } from "#src/zip/ooxml-parts.ts";
 import { verifyZipContainer } from "#src/zip/verify.ts";
 
 /** Everything one parse of one file shares, from the top file down to the deepest entry. */
@@ -43,17 +44,28 @@ async function guarded<T>(step: () => Promise<Result<T>>): Promise<Result<T>> {
 export const canParse = (walk: Walk) => (mediaType: MediaType) =>
   walk.containers.has(mediaType) || walk.leaves.has(mediaType);
 
-/** Runs a leaf parser; a zip-based document passes the zip checks against the budget first. */
+/**
+ * Runs a leaf parser. A zip-based document first passes the zip checks against the budget, its
+ * entries outside the package folders are recorded unread through `ctx`, and the leaf is given
+ * only the canonical copy the checks rebuilt, never the bytes it came in.
+ */
 async function parseLeaf(
   leaf: ParserPort,
   bytes: Uint8Array,
   walk: Walk,
+  ctx: ContainerContext,
 ): Promise<Result<ParsedSegment[]>> {
+  let input = bytes;
   if (ZIP_FAMILY.has(leaf.mediaType)) {
     const verified = verifyZipContainer(bytes, walk.budget);
     if (!verified.ok) return verified;
+    for (const name of foreignParts(leaf.mediaType, verified.value.entries)) {
+      const recorded = ctx.recordUnread(name, "unsupported");
+      if (!recorded.ok) return recorded;
+    }
+    input = verified.value.bytes;
   }
-  const output = await leaf.parse(bytes);
+  const output = await leaf.parse(input);
   return output.ok ? ok(output.value.segments) : output;
 }
 
@@ -61,7 +73,9 @@ async function parseLeaf(
  * Parses one file whose type is already resolved, at `path` inside the top file. A container
  * deeper than the nesting limit is a broken limit: the whole parse ends rather than skip it. A
  * zip-based document (DOCX, XLSX, PPTX) reaches its leaf parser only after every entry in it has
- * passed the zip walker's own checks, at any depth.
+ * passed the zip walker's own checks, at any depth, and then only as the canonical copy; one with
+ * entries outside its package folders holds files like a container, so at the nesting limit it
+ * is a broken limit too.
  */
 export async function parseResolved(
   bytes: Uint8Array,
@@ -74,17 +88,23 @@ export async function parseResolved(
   if (container === undefined && leaf === undefined) {
     return ok({ ...resolved, status: "unsupported", segments: [], entries: [] });
   }
-  if (container !== undefined && path.length >= walk.budget.limits.maxNestingDepth) {
-    return err(PARSE_ERRORS.limit);
-  }
+  const atDepthLimit = path.length >= walk.budget.limits.maxNestingDepth;
+  if (container !== undefined && atDepthLimit) return err(PARSE_ERRORS.limit);
   const entries: ParsedEntry[] = [];
+  const ctx = containerContext(walk, path, entries);
   const segments = await guarded(async () => {
-    if (container !== undefined) return container(bytes, containerContext(walk, path, entries));
-    return parseLeaf(leaf as ParserPort, bytes, walk);
+    if (container !== undefined) return container(bytes, ctx);
+    return parseLeaf(leaf as ParserPort, bytes, walk, atDepthLimit ? depthLimited(ctx) : ctx);
   });
   if (!segments.ok) return segments;
   return ok({ ...resolved, status: "parsed", segments: segments.value, entries });
 }
+
+/** `ctx` for a document at the nesting limit, where recording a file inside breaks the limit. */
+const depthLimited = (ctx: ContainerContext): ContainerContext => ({
+  ...ctx,
+  recordUnread: () => err(PARSE_ERRORS.limit),
+});
 
 /** The context a container at `path` works through; what it records goes into `entries`. */
 function containerContext(

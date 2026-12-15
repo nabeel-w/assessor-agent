@@ -72,3 +72,41 @@ export function buildMsg(spec: MsgSpec): Uint8Array {
     }),
   );
 }
+
+/**
+ * The byte offset of every directory entry of a compound file named `name`, found through the
+ * header and FAT the way a reader finds them (512-byte sectors, as `burn` writes them).
+ */
+export function directoryEntries(bytes: Uint8Array, name: string): number[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const fatSector = (index: number) => view.getUint32(0x4c + 4 * index, true);
+  const next = (sector: number) =>
+    view.getInt32(512 + fatSector(Math.floor(sector / 128)) * 512 + (sector % 128) * 4, true);
+  const found: number[] = [];
+  for (let sector = view.getInt32(0x30, true); sector >= 0; sector = next(sector)) {
+    for (let i = 0; i < 4; i++) {
+      const at = 512 + sector * 512 + i * 128;
+      const length = view.getUint16(at + 64, true);
+      const entryName = Buffer.from(bytes.subarray(at, at + Math.max(0, length - 2))).toString(
+        "utf16le",
+      );
+      if (entryName === name) found.push(at);
+    }
+  }
+  return found;
+}
+
+/**
+ * A `.msg` whose attachments' data streams all point at the first one's sectors: every attachment
+ * reads as the first, so a small file holds many copies of one large stream.
+ */
+export function sharedChainMsg(copies: number, size: number): Uint8Array {
+  const data = new Uint8Array(size).fill(0x41);
+  const attachments = Array.from({ length: copies }, (_, i) => ({ name: `a${i}.bin`, data }));
+  const bytes = buildMsg({ subject: "shared", attachments });
+  const view = new DataView(bytes.buffer);
+  const [first, ...rest] = directoryEntries(bytes, "__substg1.0_37010102");
+  for (const at of rest)
+    view.setUint32(at + 0x74, view.getUint32((first as number) + 0x74, true), true);
+  return bytes;
+}

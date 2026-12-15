@@ -1,3 +1,11 @@
+import {
+  emptyDescriptorEntry,
+  gapBeforeEndRecord,
+  honestDocx,
+  honestStreamedXlsx,
+  secondEndRecord,
+  twoZip64Fields,
+} from "./hostile-zip.ts";
 import { SAMPLE_TEXT, sampleEml, sampleMsg } from "./samples.ts";
 import { buildZip, nestZip } from "./zip-builder.ts";
 
@@ -23,4 +31,10 @@ export const FIXTURES: Readonly<Record<string, () => Uint8Array>> = {
   "bomb.zip": () => buildZip([{ name: "zeros.txt", data: new Uint8Array(40_000_000) }]),
   "too-deep.zip": () =>
     nestZip(buildZip([{ name: "deep.txt", data: SAMPLE_TEXT }]), "level.zip", 3),
+  "honest.docx": honestDocx,
+  "honest-streamed.xlsx": honestStreamedXlsx,
+  "hostile-a-gap.docx": gapBeforeEndRecord,
+  "hostile-b-zip64x2.docx": twoZip64Fields,
+  "hostile-c-eocd.xlsx": secondEndRecord,
+  "hostile-d-descriptor.xlsx": emptyDescriptorEntry,
 };

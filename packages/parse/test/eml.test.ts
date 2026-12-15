@@ -64,6 +64,18 @@ describe(".eml", () => {
     }
   });
 
+  test("reads a link's scheme as a browser does: references decoded, controls stripped", async () => {
+    const html = [
+      '<a href="da&#x09;ta:text/plain;base64,QUFB">a</a>',
+      '<a href="java&#x0A;script:go(1)">b</a>',
+      '<a href=" &#100;ata:x">c</a>',
+      "<a/href='javascript&colon;go(2)'>d</a>",
+      '<a href="https://example.test/x(data:QUFB)">e</a>',
+    ].join(" ");
+    const text = expectOk(await parseBytes(htmlOnly(html))).segments[0]?.text ?? "";
+    expect(text.endsWith("\n\na b c d (https://example.test/x(data:QUFB)) e")).toBe(true);
+  });
+
   test("unclosed templates drop the rest of the text", async () => {
     const html = `<p>kept</p>${"<template>qz".repeat(20_000)}`;
     const text = expectOk(await parseBytes(htmlOnly(html))).segments[0]?.text ?? "";

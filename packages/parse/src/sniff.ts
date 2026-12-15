@@ -48,7 +48,7 @@ function zipFlavour(bytes: Uint8Array): MediaType {
   const directory = readCentralDirectory(bytes, PARSE_LIMITS.maxEntries);
   if (!directory.ok) return MEDIA.zip;
   const decoder = new TextDecoder();
-  const names = new Set(directory.value.map((entry) => decoder.decode(entry.nameBytes)));
+  const names = new Set(directory.value.entries.map((entry) => decoder.decode(entry.nameBytes)));
   if (!names.has("[Content_Types].xml")) return MEDIA.zip;
   if (names.has("word/document.xml")) return MEDIA.docx;
   if (names.has("xl/workbook.xml")) return MEDIA.xlsx;
