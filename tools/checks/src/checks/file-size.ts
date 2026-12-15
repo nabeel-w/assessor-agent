@@ -16,7 +16,7 @@ export function countLines(text: string): number {
 
 /** Owner specs under docs/ and bun.lock are exempt; tests and fixtures are measured (A1). */
 const isSized = (path: string) =>
-  SIZED_FILE.test(path) && !path.split("/").includes("docs") && !path.endsWith(LOCKFILE);
+  SIZED_FILE.test(path) && !path.startsWith("docs/") && !path.endsWith(LOCKFILE);
 
 /**
  * check:file-size — no source file under packages, apps or tools over 500 lines, tests and

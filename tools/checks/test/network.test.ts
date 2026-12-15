@@ -106,7 +106,7 @@ describe("check:network", () => {
     expect(report.violations).toEqual([]);
   });
 
-  test("scans every code file in a workspace, tests included, but not fixtures", () => {
+  test("scans every code file in a workspace, tests and fixtures included", () => {
     const report = checkNetwork(
       repoWith({
         "packages/ingest/lib/net.ts": 'import net from "node:net";\n',
@@ -124,6 +124,7 @@ describe("check:network", () => {
       "packages/ingest/index.ts",
       "packages/ingest/lib/net.ts",
       "packages/ingest/scripts/pull.mjs",
+      "packages/ingest/test/fixtures/hostile.ts",
       "packages/ingest/test/live.test.ts",
     ]);
   });

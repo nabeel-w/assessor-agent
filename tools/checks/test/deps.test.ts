@@ -102,7 +102,7 @@ describe("check:deps", () => {
     ]);
   });
 
-  test("checks every code file in a workspace, tests included, but not fixtures", () => {
+  test("checks every code file in a workspace, tests and fixtures included", () => {
     const report = checkDeps(
       repoWith({
         "packages/parse/lib/x.ts": 'import { x } from "@aa/store";\n',
@@ -110,9 +110,10 @@ describe("check:deps", () => {
         "packages/parse/test/fixtures/hostile.ts": 'import "@aa/store";\n',
       }),
     );
-    expect(report.violations.map((v) => v.file)).toEqual([
+    expect(report.violations.map((v) => v.file).sort()).toEqual([
       "packages/parse/index.ts",
       "packages/parse/lib/x.ts",
+      "packages/parse/test/fixtures/hostile.ts",
     ]);
   });
 

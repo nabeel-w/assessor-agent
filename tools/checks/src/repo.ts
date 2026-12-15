@@ -17,10 +17,10 @@ export interface Repo {
 export const BUILD_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist"]);
 
 /**
- * Directory names the source scanners skip: build output, and fixtures, which hold hostile
- * samples on purpose. check:file-size still measures fixtures (Amendment A1).
+ * Directory names the source scanners skip: build output only. Code under fixtures/ is scanned
+ * too, because product code can import it; it counts as test code (see sources.ts).
  */
-export const SOURCE_SKIPPED: ReadonlySet<string> = new Set([...BUILD_DIRS, "fixtures"]);
+export const SOURCE_SKIPPED: ReadonlySet<string> = BUILD_DIRS;
 
 /** Every file under `dir`, recursively, skipping directories whose name is in `skip`. */
 export function walkFiles(

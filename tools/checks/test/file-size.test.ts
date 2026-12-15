@@ -55,7 +55,7 @@ describe("check:file-size", () => {
       memoryRepo({
         "packages/core/node_modules/dep/index.js": long,
         "packages/core/dist/out.js": long,
-        "packages/core/docs/spec.md": long,
+        "docs/spec.md": long,
         "packages/core/src/data.csv": long,
         "docs/BUILD-SPEC.md": long,
         "bun.lock": long,

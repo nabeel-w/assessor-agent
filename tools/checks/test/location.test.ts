@@ -87,7 +87,7 @@ describe("check:location", () => {
     }
   });
 
-  test("applies crypto and SQL location rules to tests and every folder, but not fixtures", () => {
+  test("applies crypto and SQL location rules to tests, fixtures and every folder", () => {
     const report = checkLocation(
       repoWith({
         "packages/search/test/db.test.ts": 'import "bun:sqlite";\n',
@@ -101,8 +101,20 @@ describe("check:location", () => {
       "packages/search/index.ts location/sql",
       "packages/search/lib/keys.ts location/crypto",
       "packages/search/test/db.test.ts location/sql",
+      "packages/search/test/fixtures/hostile.ts location/crypto",
       "packages/search/test/hash.test.ts location/crypto",
     ]);
+  });
+
+  test("does not flag a property or variable merely named subtle", () => {
+    const code =
+      "const theme = { subtle: 1 };\nconst c = theme.subtle;\nconst s = palette?.subtle;\n";
+    expect(plantedIn("apps/cli", code).violations).toEqual([]);
+  });
+
+  test("treats only the top-level test folder and fixtures as test code", () => {
+    const report = checkLocation(repoWith({ "packages/search/src/test/run.ts": "eval(code);\n" }));
+    expect(rulesOf(report)).toEqual(["location/eval"]);
   });
 
   test("applies product-code rules outside test folders only", () => {

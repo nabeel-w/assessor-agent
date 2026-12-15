@@ -45,7 +45,10 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     rule: "location/crypto",
     message: `crypto.subtle, SubtleCrypto and Bun's crypto APIs (${CRYPTO_BUN_APIS.join(", ")}) belong in packages/crypto`,
     exempt: [CRYPTO_WORKSPACE],
-    token: new RegExp(`${valueUse("subtle", true)}|\\bSubtleCrypto\\b`, "g"),
+    token: new RegExp(
+      `${valueUse("subtle")}|\\bcrypto\\s*\\??\\.\\s*subtle\\b|\\bSubtleCrypto\\b`,
+      "g",
+    ),
     bunApi: CRYPTO_BUN_APIS,
   },
   {

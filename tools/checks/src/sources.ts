@@ -29,15 +29,19 @@ export function listWorkspaces(repo: Repo): string[] {
   );
 }
 
+/** Test code is the workspace's top-level test/ folder and any fixtures/ folder; all else is product code. */
 function areaOf(workspace: string, path: string): SourceArea {
-  const inside = path.slice(workspace.length + 1).split("/");
-  return inside.slice(0, -1).includes("test") ? "test" : "src";
+  const dirs = path
+    .slice(workspace.length + 1)
+    .split("/")
+    .slice(0, -1);
+  return dirs[0] === "test" || dirs.includes("fixtures") ? "test" : "src";
 }
 
 /**
  * Every JavaScript and TypeScript file anywhere in every product workspace (src, test, lib,
- * scripts, the workspace root and so on). node_modules, dist and fixtures folders are skipped:
- * fixtures hold hostile samples on purpose.
+ * scripts, the workspace root and so on). node_modules and dist are skipped; fixtures
+ * are scanned as test code.
  */
 export function listSourceFiles(repo: Repo): SourceFile[] {
   return listWorkspaces(repo).flatMap((workspace) =>
