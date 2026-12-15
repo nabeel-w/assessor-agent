@@ -51,8 +51,8 @@ export async function gcmDecrypt(
 
 /**
  * Encrypts and authenticates `plaintext` bound to `ad`, under a fresh random 96-bit nonce.
- * Random nonces are safe while each key seals far fewer than 2^32 values; per-row and per-file
- * subkeys keep it so (BUILD-SPEC, Nonce rule).
+ * Random nonces are safe while each key seals far fewer than 2^32 values; per-table row subkeys
+ * (`row/<table>`) and per-blob file subkeys keep it so (BUILD-SPEC, Nonce rule).
  */
 export async function seal(
   key: AeadKey,

@@ -9,12 +9,16 @@ const ARGON2ID_FLOOR = { memoryKiB: 65_536, passes: 3, parallelism: 1 } as const
 
 /**
  * Argon2id parameters as stored in `engagement.toml` (one of the plaintext items the spec lists).
- * The ceilings bound memory and time, so a tampered file cannot exhaust the machine at unlock.
+ * The ceilings bound memory and time, so a tampered file cannot exhaust the machine at unlock:
+ * m ≤ 256 MiB (4× the spec's cost) keeps unlock inside principle P6's memory budget, and t ≤ 8
+ * keeps it to seconds.
  */
+const ARGON2ID_CEILING = { memoryKiB: 262_144, passes: 8, parallelism: 8 } as const;
+
 export const Argon2idParams = z.strictObject({
-  memoryKiB: z.number().int().min(ARGON2ID_FLOOR.memoryKiB).max(1_048_576),
-  passes: z.number().int().min(ARGON2ID_FLOOR.passes).max(16),
-  parallelism: z.number().int().min(ARGON2ID_FLOOR.parallelism).max(8),
+  memoryKiB: z.number().int().min(ARGON2ID_FLOOR.memoryKiB).max(ARGON2ID_CEILING.memoryKiB),
+  passes: z.number().int().min(ARGON2ID_FLOOR.passes).max(ARGON2ID_CEILING.passes),
+  parallelism: z.number().int().min(ARGON2ID_FLOOR.parallelism).max(ARGON2ID_CEILING.parallelism),
 });
 export type Argon2idParams = z.infer<typeof Argon2idParams>;
 

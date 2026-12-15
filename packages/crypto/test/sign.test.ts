@@ -1,13 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
+import { subtle } from "#src/key-material.ts";
 import {
   generateSigningKeyPair,
   importSigningKey,
   importVerifyKey,
   SIGNATURE_BYTES,
   sign,
+  type VerifyKey,
   verify,
 } from "#src/sign.ts";
+import { hasSmallOrder } from "#src/small-order.ts";
 import { expectErr, flipBit, hex, toHex, unwrap, utf8 } from "./support/bytes.ts";
 
 /** RFC 8032, section 7.1, tests 1 to 3 (Ed25519). */
@@ -106,5 +109,68 @@ describe("Ed25519 keys, signing and verifying", () => {
     expectErr(await importSigningKey(new Uint8Array(31)), "INTERNAL_UNEXPECTED");
     expectErr(await importVerifyKey(new Uint8Array(33)), "SECURITY_TAMPER_DETECTED");
     expectErr(await verify(verifyKey, utf8("m"), new Uint8Array(63)), "SECURITY_TAMPER_DETECTED");
+  });
+});
+
+/** Every small-order encoding: the seven y values of libsodium's list, each with either sign. */
+const SMALL_ORDER = [
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "0100000000000000000000000000000000000000000000000000000000000000",
+  "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+  "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+  "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+  "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+].flatMap((y) => [y, y.slice(0, 62) + (Number.parseInt(y.slice(62), 16) | 0x80).toString(16)]);
+const IDENTITY = `01${"00".repeat(31)}`;
+
+/** R = identity, S = 0: verifies for every message under the identity key (cofactorless check). */
+const identityForgery = () => hex(`${IDENTITY}${"00".repeat(32)}`);
+
+describe("small-order points", () => {
+  test("the list has the eight points with their non-canonical forms, all detected", () => {
+    expect(new Set(SMALL_ORDER).size).toBe(14);
+    for (const encoding of SMALL_ORDER) expect(hasSmallOrder(hex(encoding))).toBe(true);
+    for (const v of RFC8032) expect(hasSmallOrder(hex(v.publicKey))).toBe(false);
+  });
+
+  test.each(SMALL_ORDER)("importVerifyKey refuses the small-order key %s", async (encoding) => {
+    expectErr(await importVerifyKey(hex(encoding)), "SECURITY_TAMPER_DETECTED");
+  });
+
+  test("the identity-key forgery is refused at import", async () => {
+    expectErr(await importVerifyKey(hex(IDENTITY)), "SECURITY_TAMPER_DETECTED");
+  });
+
+  test("a small-order R is refused even under a key that bypassed importVerifyKey", async () => {
+    // The platform imports the identity key and accepts R = identity, S = 0 for any message, so
+    // only the R check stands between this forgery and an ok verification.
+    const raw = await subtle.importKey("raw", hex(IDENTITY), "Ed25519", false, ["verify"]);
+    const forged = identityForgery();
+    await fc.assert(
+      fc.asyncProperty(fc.uint8Array({ maxLength: 64 }), async (message) => {
+        expectErr(
+          await verify(raw as VerifyKey, new Uint8Array(message), forged),
+          "SECURITY_TAMPER_DETECTED",
+        );
+      }),
+      { numRuns: 50 },
+    );
+  });
+
+  test.each(SMALL_ORDER)("verify refuses a signature whose R is %s", async (encoding) => {
+    const { publicKey } = unwrap(await generateSigningKeyPair());
+    const verifyKey = unwrap(await importVerifyKey(publicKey));
+    const signature = hex(`${encoding}${"00".repeat(32)}`);
+    expectErr(await verify(verifyKey, utf8("m"), signature), "SECURITY_TAMPER_DETECTED");
+  });
+
+  test("generated public keys and signatures are never small order", async () => {
+    for (let i = 0; i < 20; i += 1) {
+      const { seed, publicKey } = unwrap(await generateSigningKeyPair());
+      const signature = unwrap(await sign(unwrap(await importSigningKey(seed)), utf8(`${i}`)));
+      expect(hasSmallOrder(publicKey)).toBe(false);
+      expect(hasSmallOrder(signature)).toBe(false);
+    }
   });
 });

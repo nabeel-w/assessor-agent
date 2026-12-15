@@ -1,4 +1,4 @@
-import { aaError, type BlobId, fromPromise, map, type Result } from "@aa/core";
+import { aaError, BlobId, fromPromise, map, type Result } from "@aa/core";
 import { IDENTIFIER, requireMatch } from "#src/ad.ts";
 import type { AeadKey } from "#src/aead.ts";
 import type { Branded } from "#src/brand.ts";
@@ -10,13 +10,20 @@ export type RootKey = Branded<CryptoKey, "RootKey">;
 /** The `info` label that makes each subkey of DK distinct (BUILD-SPEC, Key hierarchy). */
 export type HkdfLabel = Branded<string, "HkdfLabel">;
 
+/** The blob id, checked at run time: a cast can forge the brand, and the label must not vary. */
+function requireBlobId(blobId: BlobId): BlobId {
+  if (!BlobId.safeParse(blobId).success) throw new TypeError("blobId has an invalid format");
+  return blobId;
+}
+
 /**
- * Labels of the AEAD subkeys of DK. The index token key (`index/tokens`) is an HMAC key and is
+ * Labels of the AEAD subkeys of DK. Every part is validated at run time; an invalid one throws
+ * TypeError, as a programmer error. The index token key (`index/tokens`) is an HMAC key and is
  * added with token blinding (P1-T3).
  */
 export const aeadKeyLabel = {
   row: (table: string): HkdfLabel => `row/${requireMatch(table, IDENTIFIER, "table")}` as HkdfLabel,
-  file: (blobId: BlobId): HkdfLabel => `file/${blobId}` as HkdfLabel,
+  file: (blobId: BlobId): HkdfLabel => `file/${requireBlobId(blobId)}` as HkdfLabel,
   vectors: "index/vectors" as HkdfLabel,
 } as const;
 

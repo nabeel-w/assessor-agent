@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { BlobId } from "@aa/core";
+import { BlobId } from "@aa/core";
 import fc from "fast-check";
 import { columnAssociatedData } from "#src/ad.ts";
 import { type AeadKey, gcmEncrypt, importAeadKey, open, seal } from "#src/aead.ts";
@@ -121,6 +121,19 @@ describe("deriveAeadKey", () => {
     for (const table of ["", "Chunk", "row/x", "a|b", "1table", "a b"]) {
       expect(() => aeadKeyLabel.row(table)).toThrow(TypeError);
     }
+  });
+
+  test("a blob id that is not a lowercase UUIDv7 is a programmer error, even when cast", () => {
+    for (const blobId of [
+      "",
+      "019B2C4E-8A10-7C3D-9E2F-0123456789AB",
+      "019b2c4e-8a10-4c3d-9e2f-0123456789ab",
+      "019b2c4e-8a10-7c3d-9e2f-0123456789ab/x",
+      "../row/chunk",
+    ]) {
+      expect(() => aeadKeyLabel.file(blobId as BlobId)).toThrow(TypeError);
+    }
+    expect(String(aeadKeyLabel.file(BlobId.generate()))).toMatch(/^file\/[0-9a-f-]{36}$/);
   });
 
   test("root keys must be 32 bytes", async () => {

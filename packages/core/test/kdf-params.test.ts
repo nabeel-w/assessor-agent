@@ -18,11 +18,18 @@ describe("Argon2idParams", () => {
   });
 
   test.each([
-    { memoryKiB: 1_048_577, passes: 3, parallelism: 1 },
-    { memoryKiB: 65_536, passes: 17, parallelism: 1 },
+    { memoryKiB: 262_145, passes: 3, parallelism: 1 },
+    { memoryKiB: 1_048_576, passes: 3, parallelism: 1 },
+    { memoryKiB: 65_536, passes: 9, parallelism: 1 },
+    { memoryKiB: 65_536, passes: 16, parallelism: 1 },
     { memoryKiB: 65_536, passes: 3, parallelism: 9 },
   ])("refuses a cost above the ceiling: %o", (params) => {
     expect(Argon2idParams.safeParse(params).success).toBe(false);
+  });
+
+  test("accepts the ceilings themselves: m = 256 MiB, t = 8, p = 8", () => {
+    const ceiling = { memoryKiB: 262_144, passes: 8, parallelism: 8 };
+    expect(Argon2idParams.safeParse(ceiling).success).toBe(true);
   });
 
   test("refuses fractions and unknown keys", () => {

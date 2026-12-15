@@ -46,11 +46,22 @@ export function argon2id(input: Argon2idInput): Uint8Array<ArrayBuffer> {
 
 const REFUSED = aaError("SECURITY_REFUSED", "Argon2id parameters or salt are not acceptable");
 const DERIVE_FAILED = aaError("INTERNAL_UNEXPECTED", "Passphrase key derivation failed");
+/**
+ * A passphrase with a lone surrogate is malformed input, not tampering or a policy refusal: the
+ * user typed (or pasted) text that is not Unicode, and can type it again. It is refused because
+ * UTF-8 encoding would replace every lone surrogate with U+FFFD, so different strings would
+ * derive the same key. The message never echoes the passphrase.
+ */
+const MALFORMED_PASSPHRASE = aaError(
+  "USER_INVALID_ARGUMENT",
+  "Passphrase is not well-formed Unicode text",
+);
 
 /**
  * The passphrase key: Argon2id(passphrase, 16-byte salt) as a non-extractable AES-256-GCM key.
  * Parameters below the spec's cost or above its ceilings, and salts of the wrong length, are
  * refused with SECURITY_REFUSED: they come from `engagement.toml`, which an attacker may edit.
+ * A passphrase that is not well-formed UTF-16 (a lone surrogate) is USER_INVALID_ARGUMENT.
  * The passphrase is NFC-normalised, so the same text typed on any platform gives the same key.
  * Its encoded bytes and the raw key are zeroised; the string itself cannot be (see `zeroise`).
  */
@@ -61,6 +72,7 @@ export async function derivePassphraseKey(
 ): Promise<Result<AeadKey>> {
   const cost = Argon2idParams.safeParse(params);
   if (!cost.success || salt.byteLength !== ARGON2_SALT_BYTES) return err(REFUSED);
+  if (!passphrase.isWellFormed()) return err(MALFORMED_PASSPHRASE);
   const password = new TextEncoder().encode(passphrase.normalize("NFC"));
   let raw: Uint8Array<ArrayBuffer> | undefined;
   try {

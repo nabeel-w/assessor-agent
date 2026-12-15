@@ -90,6 +90,13 @@ describe("derivePassphraseKey", () => {
     { timeout: 30_000 },
   );
 
+  test("a passphrase with a lone surrogate is refused, not collapsed to U+FFFD", async () => {
+    // TextEncoder would encode both of these (and "pass\uFFFDword") to the same bytes.
+    for (const passphrase of ["pass\uD800word", "pass\uDC00word", "\uD83D", "end\uDFFF"]) {
+      expectErr(await derivePassphraseKey(passphrase, salt), "USER_INVALID_ARGUMENT");
+    }
+  });
+
   test("the test-only cost can never be selected: it is refused", async () => {
     expectErr(await derivePassphraseKey("x", salt, ARGON2ID_TEST_COST), "SECURITY_REFUSED");
   });
@@ -99,8 +106,9 @@ describe("derivePassphraseKey", () => {
       { ...ARGON2ID_PARAMS, memoryKiB: ARGON2ID_PARAMS.memoryKiB - 1 },
       { ...ARGON2ID_PARAMS, passes: ARGON2ID_PARAMS.passes - 1 },
       { ...ARGON2ID_PARAMS, parallelism: 0 },
-      { ...ARGON2ID_PARAMS, memoryKiB: 4 * 1_048_576 },
-      { ...ARGON2ID_PARAMS, passes: 1_000 },
+      { ...ARGON2ID_PARAMS, memoryKiB: 262_144 + 1 },
+      { ...ARGON2ID_PARAMS, passes: 9 },
+      { ...ARGON2ID_PARAMS, parallelism: 9 },
     ]) {
       expectErr(await derivePassphraseKey("x", salt, params), "SECURITY_REFUSED");
     }

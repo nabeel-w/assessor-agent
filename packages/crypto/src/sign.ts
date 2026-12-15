@@ -1,6 +1,7 @@
 import { aaError, andThen, err, fromPromise, map, ok, type Result } from "@aa/core";
 import type { Branded } from "#src/brand.ts";
 import { KEY_BYTES, subtle } from "#src/key-material.ts";
+import { hasSmallOrder } from "#src/small-order.ts";
 import { zeroise } from "#src/zeroise.ts";
 
 /** A non-extractable Ed25519 private key (the audit signing key). */
@@ -72,11 +73,14 @@ export async function importSigningKey(seed: Uint8Array<ArrayBuffer>): Promise<R
   return map(key, (cryptoKey) => cryptoKey as SigningKey);
 }
 
-/** Imports a 32-byte public key; malformed input is SECURITY_TAMPER_DETECTED. */
+/**
+ * Imports a 32-byte public key. Malformed input, and any encoding of a small-order point (under
+ * which a forged signature verifies for every message), is SECURITY_TAMPER_DETECTED.
+ */
 export async function importVerifyKey(
   publicKey: Uint8Array<ArrayBuffer>,
 ): Promise<Result<VerifyKey>> {
-  if (publicKey.byteLength !== KEY_BYTES) return err(BAD_PUBLIC_KEY);
+  if (publicKey.byteLength !== KEY_BYTES || hasSmallOrder(publicKey)) return err(BAD_PUBLIC_KEY);
   const key = await fromPromise(
     subtle.importKey("raw", publicKey, ED25519, false, ["verify"]),
     () => BAD_PUBLIC_KEY,
@@ -93,13 +97,18 @@ export async function sign(
   return map(signature, toBytes);
 }
 
-/** Ok when `signature` is valid for `message`; otherwise SECURITY_TAMPER_DETECTED. */
+/**
+ * Ok when `signature` is valid for `message`; otherwise SECURITY_TAMPER_DETECTED. A signature
+ * whose R (its first 32 bytes) is a small-order point is refused before verification.
+ */
 export async function verify(
   key: VerifyKey,
   message: Uint8Array<ArrayBuffer>,
   signature: Uint8Array<ArrayBuffer>,
 ): Promise<Result<void>> {
-  if (signature.byteLength !== SIGNATURE_BYTES) return err(BAD_SIGNATURE);
+  if (signature.byteLength !== SIGNATURE_BYTES || hasSmallOrder(signature)) {
+    return err(BAD_SIGNATURE);
+  }
   const valid = await fromPromise(
     subtle.verify(ED25519, key, signature, message),
     () => BAD_SIGNATURE,
