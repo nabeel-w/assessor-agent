@@ -1,0 +1,20 @@
+{
+  "name": "@aa/export",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "controls matrix XLSX, report drafts DOCX, Markdown, sealed package",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/audit": "workspace:*",
+    "@aa/crypto": "workspace:*"
+  }
+}

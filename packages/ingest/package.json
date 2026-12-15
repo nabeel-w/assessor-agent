@@ -1,0 +1,20 @@
+{
+  "name": "@aa/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "walks folders, hashes, encrypts copies, calls sandbox, chunks text, writes store",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/sandbox": "workspace:*",
+    "@aa/audit": "workspace:*"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "@aa/controls",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ISM catalogue loading, baselines, applicability by classification, version pinning",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/assets": "workspace:*"
+  }
+}

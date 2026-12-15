@@ -1,0 +1,16 @@
+{
+  "name": "@aa/assets",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "embedded ISM OSCAL snapshot, templates, OCR data, read through one function",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*"
+  }
+}

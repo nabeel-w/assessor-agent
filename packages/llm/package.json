@@ -1,0 +1,16 @@
+{
+  "name": "@aa/llm",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "LlmPort, openai client wrapper, embeddings client, endpoint allow-list",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*"
+  }
+}

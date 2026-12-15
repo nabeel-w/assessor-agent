@@ -1,0 +1,33 @@
+{
+  "name": "@aa/eval",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "synthetic evidence pack, labels, metrics, model comparison",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/assets": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/audit": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/parse": "workspace:*",
+    "@aa/sandbox": "workspace:*",
+    "@aa/ingest": "workspace:*",
+    "@aa/vector": "workspace:*",
+    "@aa/search": "workspace:*",
+    "@aa/memory": "workspace:*",
+    "@aa/rules": "workspace:*",
+    "@aa/llm": "workspace:*",
+    "@aa/guards": "workspace:*",
+    "@aa/agent": "workspace:*",
+    "@aa/export": "workspace:*",
+    "@aa/ui": "workspace:*"
+  }
+}
