@@ -1,7 +1,103 @@
 # Assessor Agent
 
-A local-first command-line assistant for IRAP assessors. It runs against a model the assessor hosts on their own hardware, keeps every byte of client evidence encrypted at rest, and only ever proposes: the assessor decides every outcome.
+**A local-first command-line assistant for IRAP assessors.** Assessor Agent (`aa`) reads the evidence an assessed organisation hands over, maps it to ISM controls, finds the gaps, and drafts the controls matrix, all against a model the assessor runs on their own hardware. Every byte of client evidence is encrypted at rest, nothing leaves the machine, and the assessor decides every outcome.
 
-The build specification in `docs/BUILD-SPEC.md` is the single source of truth for how this repo is built. Coding agents start with `AGENTS.md`.
+> **Status: pre-release, under active development.** The build follows [`docs/BUILD-SPEC.md`](docs/BUILD-SPEC.md) phase by phase. Progress is tracked in the [v0.1.0 roadmap](../../issues/61).
 
-Work happens on feature branches that open pull requests into `staging`. `main` only receives reviewed releases from `staging`.
+## Why
+
+An IRAP assessment is mostly careful document work: building an evidence register, lining up the client's SSP annex against the ISM baseline, following cross-references, chasing what is missing and checking hundreds of controls one at a time. General AI tools don't fit, because the evidence is often OFFICIAL: Sensitive or PROTECTED and cannot go to a hosted service, and because they keep no audit trail an assessor could defend to ASD.
+
+Assessor Agent takes on the repetitive, rule-following work deterministically, uses a local model only where reading and judgment help, and leaves every decision with the assessor.
+
+## Principles
+
+| | Principle | In practice |
+|---|---|---|
+| P1 | Local first | Works with no internet. The only network peer is the model endpoint you configure. No telemetry, no update checks. |
+| P2 | Encrypted at rest, always | Evidence copies, extracted text, file names, search tokens, vectors, proposals and audit payloads are all encrypted (AES-256-GCM). There is no plaintext mode. |
+| P3 | Data security over features | Hostile files are parsed in a separate killable process; the model only gets read-only tools; secrets never reach logs. |
+| P4 | Human decides | The model proposes. Only an assessor's action creates an outcome, and nothing unreviewed is exported. |
+| P5 | Deterministic before generative | Registers, coverage, currency, cross-references and lint run as rules, with no model needed. |
+| P6 | Lightweight | One executable per platform. No Docker, no database server, no Python, no daemon. |
+| P7 | One source of truth | One zod schema per concept drives types, storage, model output, CLI output and exports. |
+| P8 | Verifiable | Every action goes into a hash-chained, signed audit log; releases are reproducible and signed. |
+
+## What it will do
+
+| Command | Purpose | Model needed |
+|---|---|---|
+| `aa init` | Create an engagement (classification, ISM release, model endpoint, keys) | no |
+| `aa ingest <path>` | Hash, encrypt, parse and index evidence | embeddings only |
+| `aa controls list` | Controls in scope for the engagement's classification | no |
+| `aa search <query>` | Hybrid keyword and semantic search with citations | optional |
+| `aa gaps --rules-only` | Evidence register, coverage gaps, currency, cross-references | no |
+| `aa map` / `aa ask` | Proposed outcomes and answers, every claim cited to a verbatim quote | yes |
+| `aa review` | Keyboard-driven review screen: accept, edit or reject each proposal | no |
+| `aa rfi` | RFI log and chase list | no |
+| `aa export --out <path>` | Controls matrix (XLSX) and report drafts (DOCX, Markdown) | no |
+| `aa seal` / `aa audit verify` | Sign the engagement and verify it offline | no |
+| `aa doctor` | Check platform, keychain, SQLite and model endpoint | no |
+| `aa destroy` | Crypto-shred an engagement | no |
+
+Every command supports `--json` and stable exit codes (0 success, 1 user error, 2 security refusal, 3 internal error).
+
+## Platforms
+
+One binary per target, built with `bun build --compile`: Linux x64 and arm64 (plus musl), macOS x64 and arm64, Windows x64 and arm64.
+
+## Model server
+
+Assessor Agent does not bundle a model. It talks to an OpenAI-compatible server you trust, such as [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (default), Ollama, or vLLM on a GPU server. Embeddings use Qwen3-Embedding-0.6B through the same server.
+
+## Development
+
+Requires [Bun](https://bun.sh) 1.4.4 or later (pinned in `.bun-version`).
+
+```sh
+bun install --frozen-lockfile
+bun run verify        # typecheck, lint, tests and repo checks
+bun run aa --version  # run the CLI from source
+bun run build:host    # compile a single binary for this machine into dist/host/aa
+```
+
+Repository layout:
+
+```
+apps/cli/            the aa command: commander wiring, config, logger
+packages/core/       zod schemas, ids, errors, Result type, ports
+packages/crypto/     key hierarchy, AEAD, file encryption, token blinding (the only crypto)
+packages/store/      encrypted SQLite store (the only SQL)
+packages/audit/      hash-chained, signed audit log
+packages/controls/   ISM OSCAL catalogue, baselines, applicability
+packages/parse/      file parsers, run only inside the sandbox
+packages/sandbox/    isolated parse process: framing, timeouts, memory watchdog
+packages/ingest/     folder walk, hashing, encryption, chunking
+packages/vector/     encrypted vector shards
+packages/search/     blinded keyword search, hybrid search
+packages/memory/     engagement memory
+packages/rules/      deterministic checks (FR-40 to FR-50)
+packages/llm/        model client and endpoint allow-list (the only network)
+packages/guards/     citation and vocabulary guards, injection screening
+packages/agent/      read-only tools and the propose-verify-record loop
+packages/export/     controls matrix, report drafts, sealed package
+packages/ui/         Ink review screen
+packages/eval/       synthetic evidence pack and evaluation suite
+tools/               repo checks and release tooling
+docs/                build spec, PRD, implementation plan, decision records
+```
+
+## Documents
+
+- [Build specification](docs/BUILD-SPEC.md): the single source of truth for how this repo is built.
+- [Product requirements](docs/PRD.md): what the product must do (FR- and SR- ids).
+- [Implementation plan](docs/IMPLEMENTATION-PLAN.md): why TypeScript on Bun, and the milestones.
+- [Decision records](docs/decisions/).
+
+## Contributing
+
+Work is planned as task cards (one issue = one pull request into `staging`). See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Security issues: see [SECURITY.md](SECURITY.md).
+
+## Note on names
+
+"Assessor Agent" is a working name. IRAP is a program of the Australian Signals Directorate; this project is not affiliated with or endorsed by ASD.
