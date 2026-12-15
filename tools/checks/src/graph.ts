@@ -39,6 +39,8 @@ export const WORKSPACE_GRAPH: Readonly<Record<string, readonly string[]>> = {
     Object.entries(LOWER_PACKAGES).map(([name, deps]) => [`packages/${name}`, scoped(deps)]),
   ),
   [`packages/${EVAL}`]: scoped(LOWER_NAMES),
+  // The spec table says apps/cli may import "everything"; P0-T1 decided it excludes @aa/eval,
+  // so the evaluation harness never ships in the binary. This row records that decision.
   "apps/cli": scoped(LOWER_NAMES),
 };
 

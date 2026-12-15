@@ -79,6 +79,43 @@ describe("check:deps", () => {
     ]);
   });
 
+  test("fails on a backslash relative path that leaves the package", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/parse/src/win.ts": 'import { x } from "..\\\\..\\\\core\\\\src\\\\index.ts";\n',
+        "packages/parse/src/ok.ts": 'import { y } from ".\\\\inner\\\\y.ts";\n',
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/parse/src/win.ts deps/relative-escape",
+    ]);
+  });
+
+  test.each([
+    ['import "/home/user/aa/packages/store/src/index.ts";'],
+    ['const s = await import("file:///repo/packages/store/src/index.ts");'],
+    ['import "C:\\\\repo\\\\packages\\\\store\\\\src\\\\index.ts";'],
+    ['import "C:/repo/packages/store/src/index.ts";'],
+  ])("fails on an absolute import path: %s", (code) => {
+    expect(rulesOf(checkDeps(repoWith({ "packages/parse/src/abs.ts": code })))).toEqual([
+      "deps/absolute",
+    ]);
+  });
+
+  test("checks every code file in a workspace, tests included, but not fixtures", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/parse/lib/x.ts": 'import { x } from "@aa/store";\n',
+        "packages/parse/index.ts": 'export * from "@aa/crypto";\n',
+        "packages/parse/test/fixtures/hostile.ts": 'import "@aa/store";\n',
+      }),
+    );
+    expect(report.violations.map((v) => v.file)).toEqual([
+      "packages/parse/index.ts",
+      "packages/parse/lib/x.ts",
+    ]);
+  });
+
   test("fails on a workspace that is not in the graph", () => {
     const report = checkDeps(repoWith({ "packages/extra/src/index.ts": "export {};\n" }));
     expect(rulesOf(report)).toEqual(["deps/unknown-workspace"]);

@@ -33,13 +33,28 @@ describe("check:file-size", () => {
     expect(new Set(rulesOf(report))).toEqual(new Set(["file-size/too-long"]));
   });
 
-  test("skips node_modules, dist, fixtures, docs, other file types and folders outside the roots", () => {
+  test("includes fixtures and tests (Amendment A1)", () => {
+    const long = lines(MAX_LINES + 1);
+    const report = checkFileSize(
+      memoryRepo({
+        "packages/eval/fixtures/big.json": long,
+        "tools/checks/test/fixtures/big.ts": long,
+        "packages/core/test/big.test.ts": long,
+      }),
+    );
+    expect(report.violations.map((v) => v.file)).toEqual([
+      "packages/core/test/big.test.ts",
+      "packages/eval/fixtures/big.json",
+      "tools/checks/test/fixtures/big.ts",
+    ]);
+  });
+
+  test("skips node_modules, dist, docs, other file types and folders outside the roots", () => {
     const long = lines(MAX_LINES + 1);
     const report = checkFileSize(
       memoryRepo({
         "packages/core/node_modules/dep/index.js": long,
         "packages/core/dist/out.js": long,
-        "tools/checks/test/fixtures/big.ts": long,
         "packages/core/docs/spec.md": long,
         "packages/core/src/data.csv": long,
         "docs/BUILD-SPEC.md": long,

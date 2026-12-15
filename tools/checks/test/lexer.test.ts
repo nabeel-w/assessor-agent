@@ -35,6 +35,16 @@ describe("lex", () => {
     expect(bare).toContain("eval(x)");
   });
 
+  test("rewrites member access by string literal as dot access in bare, keeping length", () => {
+    const source = 'Bun["connect"](o); crypto?.[\'subtle\']; const a = ["eval"]; f( ["x"]);';
+    const { bare } = lex(source);
+    expect(bare.length).toBe(source.length);
+    expect(bare).toContain("Bun.connect");
+    expect(bare).toContain("crypto?.subtle");
+    expect(bare).not.toContain("eval");
+    expect(bare).not.toContain("x");
+  });
+
   test("lineAt counts from 1", () => {
     expect(lineAt("a\nb\nc", 0)).toBe(1);
     expect(lineAt("a\nb\nc", 4)).toBe(3);
@@ -54,9 +64,9 @@ describe("extractImports", () => {
       'const e = require("bun:sqlite");',
     ].join("\n");
     expect(extractImports(source)).toEqual([
-      { kind: "static", specifier: "@aa/core", line: 1 },
-      { kind: "static", specifier: "#src/b.ts", line: 2 },
-      { kind: "static", specifier: "./c.ts", line: 5 },
+      { kind: "static", specifier: "@aa/core", line: 1, names: ["a"] },
+      { kind: "static", specifier: "#src/b.ts", line: 2, names: ["B"] },
+      { kind: "static", specifier: "./c.ts", line: 5, names: ["*"] },
       { kind: "side-effect", specifier: "node:net", line: 6 },
       { kind: "dynamic", specifier: "@aa/llm", line: 7 },
       { kind: "require", specifier: "bun:sqlite", line: 8 },
@@ -79,6 +89,31 @@ describe("extractImports", () => {
       "const m = import.meta.url;",
     ].join("\n");
     expect(extractImports(source)).toEqual([]);
+  });
+
+  test("records the names a static import or re-export brings in", () => {
+    const source = [
+      'import { connect, serve as start, type Serve } from "bun";',
+      'import * as B from "bun";',
+      'import D, { password } from "bun";',
+      'export { secrets } from "bun";',
+      'export * from "bun";',
+      'import "bun";',
+    ].join("\n");
+    expect(extractImports(source)).toEqual([
+      { kind: "static", specifier: "bun", line: 1, names: ["connect", "serve", "Serve"] },
+      { kind: "static", specifier: "bun", line: 2, names: [], namespace: "B" },
+      { kind: "static", specifier: "bun", line: 3, names: ["password"], namespace: "D" },
+      { kind: "static", specifier: "bun", line: 4, names: ["secrets"] },
+      { kind: "static", specifier: "bun", line: 5, names: ["*"] },
+      { kind: "side-effect", specifier: "bun", line: 6 },
+    ]);
+  });
+
+  test("treats module.require as a require", () => {
+    expect(extractImports('const n = module.require("node:net");')).toEqual([
+      { kind: "require", specifier: "node:net", line: 1 },
+    ]);
   });
 
   test("accepts import attributes after a literal specifier", () => {

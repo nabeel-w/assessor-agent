@@ -1,5 +1,5 @@
 import { LOCKFILE } from "#src/lockfile.ts";
-import { type Repo, walkFiles } from "#src/repo.ts";
+import { BUILD_DIRS, type Repo, walkFiles } from "#src/repo.ts";
 import { WORKSPACE_ROOTS } from "#src/sources.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
@@ -14,13 +14,18 @@ export function countLines(text: string): number {
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 }
 
-/** Owner specs under docs/ are exempt; walkFiles already skips node_modules, dist and fixtures. */
+/** Owner specs under docs/ and bun.lock are exempt; tests and fixtures are measured (A1). */
 const isSized = (path: string) =>
   SIZED_FILE.test(path) && !path.split("/").includes("docs") && !path.endsWith(LOCKFILE);
 
-/** check:file-size — no source file under packages, apps or tools over 500 lines (Amendment A1). */
+/**
+ * check:file-size — no source file under packages, apps or tools over 500 lines, tests and
+ * fixtures included (Amendment A1). Only node_modules, .git and dist are not walked.
+ */
 export function checkFileSize(repo: Repo): CheckReport {
-  const files = WORKSPACE_ROOTS.flatMap((root) => walkFiles(repo, root)).filter(isSized);
+  const files = WORKSPACE_ROOTS.flatMap((root) => walkFiles(repo, root, BUILD_DIRS)).filter(
+    isSized,
+  );
   const violations: Violation[] = [];
   for (const path of files) {
     const lines = countLines(repo.readText(path) ?? "");

@@ -1,4 +1,4 @@
-import { type BannedPattern, nodeModule, scanBanned } from "#src/banned.ts";
+import { type BannedPattern, nodeModule, scanBanned, valueUse } from "#src/banned.ts";
 import type { Repo } from "#src/repo.ts";
 import type { CheckReport } from "#src/types.ts";
 
@@ -10,11 +10,37 @@ const outsideLlm = (pattern: Omit<BannedPattern, "exempt">): BannedPattern => ({
   exempt: [NETWORK_WORKSPACE],
 });
 
+/**
+ * Bun APIs that open connections. `sql`/`SQL` are here because Bun's SQL client also speaks
+ * Postgres and MySQL; check:location separately keeps it inside packages/store.
+ */
+const NETWORK_BUN_APIS = [
+  "connect",
+  "listen",
+  "serve",
+  "udpSocket",
+  "fetch",
+  "dns",
+  "sql",
+  "SQL",
+  "s3",
+  "S3Client",
+  "redis",
+  "RedisClient",
+];
+
+/**
+ * Network bans apply to every code file of every workspace except packages/llm, tests
+ * included, so CI never reaches the network.
+ */
 export const NETWORK_PATTERNS: readonly BannedPattern[] = [
   outsideLlm({
     rule: "network/fetch",
     message: "fetch is only allowed in packages/llm",
-    token: /(?<![\w$.])fetch\s*\(|\b(?:globalThis|window|self)\s*\.\s*fetch\b/g,
+    token: new RegExp(
+      `${valueUse("fetch")}|\\b(?:globalThis|window|self)\\s*\\??\\.\\s*fetch\\b`,
+      "g",
+    ),
   }),
   outsideLlm({
     rule: "network/socket-api",
@@ -22,15 +48,15 @@ export const NETWORK_PATTERNS: readonly BannedPattern[] = [
     token: /\b(?:WebSocket|XMLHttpRequest|EventSource)\b/g,
   }),
   outsideLlm({
-    rule: "network/bun-socket",
-    message:
-      "Bun.connect, Bun.listen, Bun.serve and Bun.udpSocket are only allowed in packages/llm",
-    token: /\bBun\s*\.\s*(?:connect|listen|serve|udpSocket)\b/g,
+    rule: "network/bun-api",
+    message: `Bun's network APIs (${NETWORK_BUN_APIS.join(", ")}) are only allowed in packages/llm`,
+    bunApi: NETWORK_BUN_APIS,
   }),
   outsideLlm({
     rule: "network/module",
-    message: "net, http, https, tls, dgram and http2 are only allowed in packages/llm",
-    ref: nodeModule("net", "http", "https", "tls", "dgram", "http2"),
+    message:
+      "net, http, https, tls, dgram, http2, dns and undici are only allowed in packages/llm (type-only imports included)",
+    ref: nodeModule("net", "http", "https", "tls", "dgram", "http2", "dns", "undici"),
   }),
 ];
 

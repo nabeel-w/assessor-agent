@@ -35,7 +35,7 @@ describe("cli", () => {
     write({ "packages/parse/src/leak.ts": 'import { Database } from "bun:sqlite";\n' });
     const result = run("location", tmp);
     expect(result.exitCode).toBe(1);
-    expect(result.stdout.toString()).toContain("packages/parse/src/leak.ts:1  [location/sqlite]");
+    expect(result.stdout.toString()).toContain("packages/parse/src/leak.ts:1  [location/sql]");
   });
 
   test("exits 2 on an unknown check", () => {

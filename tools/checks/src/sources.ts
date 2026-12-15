@@ -1,4 +1,3 @@
-import { posix } from "node:path";
 import { type Repo, walkFiles } from "#src/repo.ts";
 
 /** Top-level folders that hold product workspaces (`packages/<name>`, `apps/<name>`). */
@@ -7,7 +6,7 @@ export const PRODUCT_ROOTS = ["packages", "apps"] as const;
 /** Every top-level folder that holds workspaces, product or dev-only. */
 export const WORKSPACE_ROOTS = [...PRODUCT_ROOTS, "tools"] as const;
 
-/** `src` holds product code; `test` holds its tests. */
+/** `test` is any file under a `test/` folder of the workspace; everything else is product code. */
 export type SourceArea = "src" | "test";
 
 export interface SourceFile {
@@ -30,13 +29,25 @@ export function listWorkspaces(repo: Repo): string[] {
   );
 }
 
-/** JavaScript and TypeScript files in the given areas of every product workspace. */
-export function listSourceFiles(repo: Repo, areas: readonly SourceArea[]): SourceFile[] {
+function areaOf(workspace: string, path: string): SourceArea {
+  const inside = path.slice(workspace.length + 1).split("/");
+  return inside.slice(0, -1).includes("test") ? "test" : "src";
+}
+
+/**
+ * Every JavaScript and TypeScript file anywhere in every product workspace (src, test, lib,
+ * scripts, the workspace root and so on). node_modules, dist and fixtures folders are skipped:
+ * fixtures hold hostile samples on purpose.
+ */
+export function listSourceFiles(repo: Repo): SourceFile[] {
   return listWorkspaces(repo).flatMap((workspace) =>
-    areas.flatMap((area) =>
-      walkFiles(repo, posix.join(workspace, area))
-        .filter((path) => CODE_FILE.test(path))
-        .map((path) => ({ path, workspace, area, text: repo.readText(path) ?? "" })),
-    ),
+    walkFiles(repo, workspace)
+      .filter((path) => CODE_FILE.test(path))
+      .map((path) => ({
+        path,
+        workspace,
+        area: areaOf(workspace, path),
+        text: repo.readText(path) ?? "",
+      })),
   );
 }

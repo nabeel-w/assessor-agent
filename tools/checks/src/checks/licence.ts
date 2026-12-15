@@ -1,4 +1,4 @@
-import { readJson } from "#src/json.ts";
+import { isRecord, readJson } from "#src/json.ts";
 import { ALLOWED_LICENCES, LICENCE_OVERRIDES } from "#src/licences.ts";
 import {
   installedManifestPath,
@@ -12,20 +12,12 @@ import type { CheckReport, Violation } from "#src/types.ts";
 
 const typeOf = (entry: unknown): string | undefined => {
   if (typeof entry === "string") return entry;
-  if (
-    typeof entry === "object" &&
-    entry !== null &&
-    "type" in entry &&
-    typeof entry.type === "string"
-  ) {
-    return entry.type;
-  }
-  return undefined;
+  return isRecord(entry) && typeof entry.type === "string" ? entry.type : undefined;
 };
 
 /** The licence a package.json declares, as an SPDX expression; legacy `licenses` arrays are ORed. */
 export function declaredLicence(manifest: unknown): string | undefined {
-  if (typeof manifest !== "object" || manifest === null) return undefined;
+  if (!isRecord(manifest)) return undefined;
   if ("license" in manifest) return typeOf(manifest.license);
   if ("licenses" in manifest && Array.isArray(manifest.licenses)) {
     const types = manifest.licenses.map(typeOf);

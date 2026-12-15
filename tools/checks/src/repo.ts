@@ -13,16 +13,26 @@ export interface Repo {
   isDir(path: string): boolean;
 }
 
-/** Directory names that no check ever descends into. */
-const ALWAYS_SKIPPED = new Set(["node_modules", ".git", "dist", "fixtures"]);
+/** Directory names that no check descends into: installed packages, git data and build output. */
+export const BUILD_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist"]);
 
-/** Every file under `dir`, recursively, skipping node_modules, .git, dist and fixtures. */
-export function walkFiles(repo: Repo, dir: string): string[] {
+/**
+ * Directory names the source scanners skip: build output, and fixtures, which hold hostile
+ * samples on purpose. check:file-size still measures fixtures (Amendment A1).
+ */
+export const SOURCE_SKIPPED: ReadonlySet<string> = new Set([...BUILD_DIRS, "fixtures"]);
+
+/** Every file under `dir`, recursively, skipping directories whose name is in `skip`. */
+export function walkFiles(
+  repo: Repo,
+  dir: string,
+  skip: ReadonlySet<string> = SOURCE_SKIPPED,
+): string[] {
   const out: string[] = [];
   for (const name of [...repo.listDir(dir)].sort()) {
-    if (ALWAYS_SKIPPED.has(name)) continue;
+    if (skip.has(name)) continue;
     const path = dir === "" ? name : posix.join(dir, name);
-    if (repo.isDir(path)) out.push(...walkFiles(repo, path));
+    if (repo.isDir(path)) out.push(...walkFiles(repo, path, skip));
     else out.push(path);
   }
   return out;

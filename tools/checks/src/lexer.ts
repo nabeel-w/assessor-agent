@@ -5,7 +5,11 @@
 export interface SourceViews {
   /** Comments blanked; strings, templates and regex literals intact. Used to read import specifiers. */
   readonly code: string;
-  /** Comments and the contents of strings, templates and regex literals blanked. Used to match code tokens. */
+  /**
+   * Comments and the contents of strings, templates and regex literals blanked. Used to match
+   * code tokens. Member access by a string literal (`Bun["connect"]`) reads as dot access
+   * (`Bun.connect   `), so token patterns cover both forms.
+   */
   readonly bare: string;
 }
 
@@ -23,6 +27,27 @@ function startsRegex(codeSoFar: readonly string[]): boolean {
   if (last === undefined) return true;
   if (REGEX_AFTER_CHAR.has(last)) return true;
   return REGEX_AFTER_WORD.test(codeSoFar.slice(Math.max(0, k - 11), k + 1).join(""));
+}
+
+/** `[ "name" ]` with an identifier-like name, in any quote. */
+const STRING_MEMBER = /\[\s*(['"`])([A-Za-z_$][\w$]*)\1\s*\]/g;
+
+/** Rewrites `x["name"]` as `x.name` (padded to the same length) in the bare view. */
+function dotStringMembers(code: string, bare: string): string {
+  const out = bare.split("");
+  for (const m of code.matchAll(STRING_MEMBER)) {
+    if (bare[m.index] !== "[") continue;
+    let k = m.index - 1;
+    while (k >= 0 && /\s/.test(bare[k] as string)) k--;
+    const last = bare[k] ?? "";
+    const word = bare.slice(Math.max(0, k - 11), k + 1);
+    if (!/[\w$)\].]/.test(last) || REGEX_AFTER_WORD.test(word)) continue;
+    const name = m[2] as string;
+    const access = last === "." ? name : `.${name}`;
+    const replacement = access.padEnd(m[0].length, " ");
+    for (let j = 0; j < replacement.length; j++) out[m.index + j] = replacement[j] as string;
+  }
+  return out.join("");
 }
 
 /** Splits a source file into the two views. Tolerates unterminated literals at end of file. */
@@ -104,7 +129,8 @@ export function lex(source: string): SourceViews {
       emit(ch, true, true);
     }
   }
-  return { code: code.join(""), bare: bare.join("") };
+  const codeText = code.join("");
+  return { code: codeText, bare: dotStringMembers(codeText, bare.join("")) };
 }
 
 /** 1-based line number of a character index. */

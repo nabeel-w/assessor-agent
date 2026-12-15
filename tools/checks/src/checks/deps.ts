@@ -6,10 +6,11 @@ import type { Repo } from "#src/repo.ts";
 import { listSourceFiles, listWorkspaces, type SourceFile } from "#src/sources.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
-/**
- * Relative imports that leave their package but are accepted, each with its reason.
- * Keep this list empty or near it: every entry is a reviewed exception to Amendment A1.
- */
+/** `/x`, `file:` URLs and Windows drive paths (`C:/x`, after backslashes become `/`). */
+const ABSOLUTE = /^(?:\/|file:|[A-Za-z]:\/)/;
+
+/** A specifier with Windows separators (Bun resolves them on every OS) written with `/`. */
+const withSlashes = (specifier: string) => specifier.replace(/\\+/g, "/");
 
 function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
@@ -24,8 +25,16 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
         message: `${file.workspace} may not import ${pkg}`,
       });
     }
-    if (ref.specifier.startsWith(".")) {
-      const target = posix.join(posix.dirname(file.path), ref.specifier);
+    const specifier = withSlashes(ref.specifier);
+    if (ABSOLUTE.test(specifier)) {
+      violations.push({
+        file: file.path,
+        line: ref.line,
+        rule: "deps/absolute",
+        message: `"${ref.specifier}" is an absolute path; import other packages as @aa/<name>`,
+      });
+    } else if (specifier.startsWith(".")) {
+      const target = posix.join(posix.dirname(file.path), specifier);
       if (target !== file.workspace && !target.startsWith(`${file.workspace}/`)) {
         violations.push({
           file: file.path,
@@ -83,7 +92,7 @@ export function checkDeps(repo: Repo): CheckReport {
     }
     violations.push(...manifestViolations(repo, workspace, allowed));
   }
-  for (const file of listSourceFiles(repo, ["src", "test"])) {
+  for (const file of listSourceFiles(repo)) {
     const allowed = allowedImports(file.workspace);
     if (allowed !== undefined) violations.push(...importViolations(file, allowed));
   }

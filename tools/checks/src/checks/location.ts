@@ -1,4 +1,4 @@
-import { type BannedPattern, nodeModule, scanBanned } from "#src/banned.ts";
+import { type BannedPattern, nodeModule, scanBanned, valueUse } from "#src/banned.ts";
 import type { Repo } from "#src/repo.ts";
 import type { CheckReport } from "#src/types.ts";
 
@@ -6,13 +6,47 @@ import type { CheckReport } from "#src/types.ts";
 const CRYPTO_WORKSPACE = "packages/crypto";
 const STORE_WORKSPACE = "packages/store";
 
+/** Bun's crypto APIs: secrets (keychain), password hashing and the hashers. */
+const CRYPTO_BUN_APIS = [
+  "secrets",
+  "password",
+  "CryptoHasher",
+  "SHA1",
+  "SHA224",
+  "SHA256",
+  "SHA384",
+  "SHA512",
+  "SHA512_256",
+  "MD4",
+  "MD5",
+];
+
+const GLOBAL = String.raw`\b(?:globalThis|window|self)\s*\??\.\s*`;
+
+/** eval and the Function constructor, called, constructed or passed as a value. */
+const EVAL_TOKEN = new RegExp(
+  [
+    valueUse("eval"),
+    `${GLOBAL}(?:eval|Function)\\b`,
+    String.raw`(?<![\w$.])Function\s*\(`,
+    String.raw`\bnew\s+Function\b`,
+    String.raw`\bReflect\s*\??\.\s*(?:construct|apply)\s*\(\s*Function\b`,
+  ].join("|"),
+  "g",
+);
+
+/**
+ * The crypto and SQL rules apply to every code file of every workspace, tests included. The
+ * rest (`productOnly`) apply to product code: everything outside test folders.
+ * `crypto.getRandomValues` and `crypto.randomUUID` are allowed (owner decision pending).
+ */
 export const LOCATION_PATTERNS: readonly BannedPattern[] = [
   {
     rule: "location/crypto",
-    message:
-      "crypto.subtle, Bun.secrets, Bun.CryptoHasher and Bun.password belong in packages/crypto",
+    message: `crypto.subtle, SubtleCrypto and Bun's crypto APIs (${CRYPTO_BUN_APIS.join(", ")}) belong in packages/crypto`,
     exempt: [CRYPTO_WORKSPACE],
-    token: /\bcrypto\s*\.\s*subtle\b|\bBun\s*\.\s*(?:secrets|CryptoHasher|password)\b/g,
+    token: new RegExp(`${valueUse("subtle", true)}|\\bSubtleCrypto\\b`, "g"),
+    bunApi: CRYPTO_BUN_APIS,
   },
   {
     rule: "location/crypto",
@@ -21,30 +55,42 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     ref: nodeModule("crypto"),
   },
   {
-    rule: "location/sqlite",
-    message: "bun:sqlite may only be imported in packages/store",
+    rule: "location/sql",
+    message: "bun:sqlite and Bun's SQL client (Bun.SQL, Bun.sql) belong in packages/store",
     exempt: [STORE_WORKSPACE],
     ref: (ref) => ref.specifier === "bun:sqlite",
+    bunApi: ["SQL", "sql"],
   },
   {
     rule: "location/eval",
-    message: "eval and new Function are banned in product code",
-    token: /(?<![\w$.])eval\s*\(|\bnew\s+Function\b/g,
+    message: "eval and the Function constructor are banned in product code",
+    productOnly: true,
+    token: EVAL_TOKEN,
   },
   {
     rule: "location/native",
-    message: "bun:ffi and native addons (.node files) are banned in product code",
+    message: "bun:ffi, native addons (.node files) and process.dlopen are banned in product code",
+    productOnly: true,
     ref: (ref) => ref.specifier === "bun:ffi" || (ref.specifier?.endsWith(".node") ?? false),
+    token: /\bprocess\s*\??\.\s*dlopen\b/g,
+  },
+  {
+    rule: "location/require",
+    message: "createRequire and module.require are banned in product code; use static imports",
+    productOnly: true,
+    token: /\bcreateRequire\b|(?<![\w$.])module\s*\??\.\s*require\b/g,
   },
   {
     rule: "location/computed-import",
     message: "dynamic import or require of a computed path is banned in product code",
+    productOnly: true,
     ref: (ref) => ref.specifier === null,
   },
   {
     rule: "location/process-binding",
     message: "process.binding is banned in product code",
-    token: /\bprocess\s*\.\s*binding\b/g,
+    productOnly: true,
+    token: /\bprocess\s*\??\.\s*(?:binding|_linkedBinding)\b/g,
   },
 ];
 
