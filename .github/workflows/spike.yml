@@ -133,17 +133,19 @@ jobs:
           bun tools/spike/src/main.ts --mode bun+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-bun.json"
           (cd "$RUNNER_TEMP" && "$BIN" --mode compiled+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-compiled.json")
 
-      # Diagnosis for a keychain result that differs between the first and a later run on macOS:
-      # the compiled binary runs Bun.secrets again after the source run, and the keychain list is
-      # printed (names only, no item is read).
-      - name: spike (macOS keychain, second compiled run)
+      # Diagnosis: Bun.secrets from the cross-compiled darwin-x64 binary failed with errSecAuthFailed
+      # while the same runner passed from source. This prints the binary's code signature, then runs
+      # the item again from an ad-hoc signed copy (the release build signs and notarizes).
+      - name: spike (macOS keychain, ad-hoc signed copy)
         if: runner.os == 'macOS'
         continue-on-error: true
         working-directory: ${{ runner.temp }}
         run: |
-          security list-keychains
-          security default-keychain
-          "$BIN" --mode compiled-second-run --only bun-secrets --out "$RESULTS/keychain-second-run.json"
+          codesign -dv "$BIN" 2>&1 || true
+          cp "$BIN" spike-signed
+          codesign --force --sign - spike-signed
+          codesign -dv spike-signed 2>&1
+          ./spike-signed --mode compiled+adhoc-signed --only bun-secrets --out "$RESULTS/keychain-signed.json"
 
       - name: summary
         if: always()
