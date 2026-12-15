@@ -1,0 +1,165 @@
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join, sep } from "node:path";
+import { ChunkId, EvidenceFileId } from "@aa/core";
+import { sha256Of } from "@aa/crypto";
+import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, TABLES } from "#src/index.ts";
+import { canaryForms, scanForCanaries } from "./support/canary.ts";
+import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
+import { bytesSource, collectingSink, newStore, tempDataRoot, unwrap } from "./support/session.ts";
+
+/** Large enough for several 64 KiB chunks, so chunk boundaries are covered too. */
+const body = (line: string) => Buffer.from(line.repeat(Math.ceil(200_000 / line.length)));
+const EVIDENCE_LINE = "CANARY-evidence-body-5d2a ";
+
+/**
+ * BUILD-SPEC principle P2 and the P1-T4 acceptance criterion: after rows with a distinctive canary
+ * in every encrypted column, an evidence blob and a temp file are written, no form of any canary is
+ * anywhere in the engagement folder: database, `-wal`, `-shm`, evidence, temp files and file names.
+ */
+const CANARY = {
+  name: "CANARY-engagement-name-\u03a9-7f3a9c41",
+  originalPath: "C:\\Clients\\CANARY-path-b81e\\board minutes.docx",
+  /** The real digest of the evidence body: a 64-character canary no other value shares. */
+  sha256: sha256Of(body(EVIDENCE_LINE)).toHex(),
+  mediaType: "application/x-canary-media-c0ffee",
+  sizeBytes: 9_135_792_468,
+  text: "CANARY chunk text \u2014 the firewall admin password is Tr0ub4dor-5e1f",
+  page: 8_642_097_531,
+  lineStart: 7_531_902_468,
+  lineEnd: 7_531_902_469,
+  cellRange: "QZX987654:QZY987655",
+  tokens: 6_420_135_798,
+  evidence: EVIDENCE_LINE,
+  temp: "CANARY-temp-file-91c3 ",
+} as const;
+const CANARIES = Object.values(CANARY).map(String);
+
+async function plantedStore() {
+  const { store, session } = await newStore();
+  const engagement = engagementRecord(CANARY.name, session.engagementId);
+  const evidence = {
+    ...evidenceRecord(CANARY.originalPath),
+    sha256: CANARY.sha256,
+    mediaType: CANARY.mediaType,
+    sizeBytes: CANARY.sizeBytes,
+  };
+  const { text, page, lineStart, lineEnd, cellRange, tokens } = CANARY;
+  const chunk = { ...chunkRecord(evidence.id, text), page, lineStart, lineEnd, cellRange, tokens };
+  unwrap(await store.insert(ENGAGEMENT_TABLE, engagement));
+  unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
+  unwrap(await store.insert(CHUNKS_TABLE, chunk));
+  unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
+  const temp = store.tempFile();
+  unwrap(await temp.write(bytesSource(body(CANARY.temp))));
+  return { store, temp, rows: { engagement, evidence, chunk } };
+}
+
+describe("canary scan of the engagement folder", () => {
+  test("every encrypted column of every table gets a canary", () => {
+    const encrypted = TABLES.flatMap((table) => table.columns.filter((column) => column.encrypted));
+    const planted = new Set(Object.keys(CANARY));
+    expect(encrypted.length).toBeGreaterThan(0);
+    for (const column of encrypted) expect(planted.has(column.field)).toBe(true);
+  });
+
+  test("no canary is on disk while open, after a checkpoint and after close", async () => {
+    const { store, temp, rows } = await plantedStore();
+    const root = store.paths.root;
+
+    // The data really was written and reads back: the scan below is not vacuous.
+    expect(unwrap(await store.get(ENGAGEMENT_TABLE, rows.engagement.id))).toEqual(rows.engagement);
+    expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
+    expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
+    const evidence = collectingSink();
+    unwrap(await store.readEvidence(rows.evidence, evidence.sink));
+    expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);
+    const scratch = collectingSink();
+    unwrap(await temp.read(scratch.sink));
+    expect(scratch.bytes().equals(body(CANARY.temp))).toBe(true);
+
+    const open = await scanForCanaries(root, CANARIES);
+    expect(open.files).toContain("db.sqlite-wal");
+    expect(open.files).toContain("db.sqlite-shm");
+    expect(open.files).toContain(join("evidence", `${rows.evidence.blobId}.enc`));
+    expect(open.files.some((file) => file.startsWith(`tmp${sep}`))).toBe(true);
+    expect(open.hits).toEqual([]);
+
+    // Rows removed and written again: freed pages (secure_delete) and the freelist hold no canary.
+    unwrap(store.remove(CHUNKS_TABLE, rows.chunk.id));
+    unwrap(store.remove(EVIDENCE_FILES_TABLE, rows.evidence.id));
+    const evidenceAgain = { ...rows.evidence, id: EvidenceFileId.generate() };
+    unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidenceAgain));
+    const chunkAgain = { ...rows.chunk, id: ChunkId.generate(), fileId: evidenceAgain.id };
+    unwrap(await store.insert(CHUNKS_TABLE, chunkAgain));
+    expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toBeNull();
+    expect(unwrap(await store.get(CHUNKS_TABLE, chunkAgain.id))).toEqual(chunkAgain);
+    expect((await scanForCanaries(root, CANARIES)).hits).toEqual([]);
+
+    unwrap(store.checkpoint());
+    const checkpointed = await scanForCanaries(root, CANARIES);
+    expect(checkpointed.hits).toEqual([]);
+    // The rows are in the main database file now: plaintext ids are there, canaries are not.
+    const db = await Bun.file(join(root, "db.sqlite")).bytes();
+    expect(Buffer.from(db).includes(Buffer.from(chunkAgain.id))).toBe(true);
+
+    unwrap(await store.close());
+    const closed = await scanForCanaries(root, CANARIES);
+    expect(closed.files).toContain("db.sqlite");
+    expect(closed.hits).toEqual([]);
+  });
+});
+
+describe("the canary scanner", () => {
+  test("finds a canary in every form it looks for, at any alignment", async () => {
+    const folder = await tempDataRoot();
+    await mkdir(join(folder, "nested"));
+    const canary = CANARY.text;
+    const utf8 = Buffer.from(canary);
+    const planted: Record<string, Buffer> = {
+      "utf-8": utf8,
+      "utf-16le": Buffer.from(canary, "utf16le"),
+      "utf-16be": Buffer.from(canary, "utf16le").swap16(),
+      hex: Buffer.from(utf8.toString("hex")),
+      json: Buffer.from(JSON.stringify({ text: canary })),
+    };
+    for (const shift of [0, 1, 2]) {
+      const framed = Buffer.concat([Buffer.alloc(shift, 7), utf8, Buffer.from("tail")]);
+      planted[`base64+${shift}`] = Buffer.from(framed.toString("base64"));
+    }
+    for (const [form, bytes] of Object.entries(planted)) {
+      await writeFile(join(folder, "nested", form), Buffer.concat([Buffer.from("x"), bytes]));
+    }
+    const { hits } = await scanForCanaries(folder, [canary]);
+    for (const form of Object.keys(planted)) {
+      expect(hits.some((hit) => hit.file.endsWith(form) && hit.form === form)).toBe(true);
+    }
+    expect([...canaryForms(canary).keys()].sort()).toEqual(Object.keys(planted).sort());
+  });
+
+  test("finds an integer canary stored as a binary SQLite integer or double", async () => {
+    const folder = await tempDataRoot();
+    const db = new Database(join(folder, "binary.sqlite"));
+    db.exec("CREATE TABLE t (i INTEGER)");
+    db.query("INSERT INTO t VALUES ($i)").run({ $i: CANARY.page });
+    db.close();
+    const double = Buffer.alloc(8);
+    double.writeDoubleBE(CANARY.tokens);
+    await writeFile(join(folder, "double"), Buffer.concat([Buffer.from("x"), double]));
+    const formsOf = async (canary: number) =>
+      (await scanForCanaries(folder, [String(canary)])).hits.map((hit) => hit.form);
+    expect(await formsOf(CANARY.page)).toEqual(["int48-be"]);
+    expect(await formsOf(CANARY.tokens)).toEqual(["float64-be"]);
+    const bigger = [...canaryForms(String(2 ** 50)).keys()];
+    expect(bigger).toContain("int64-be");
+    expect(bigger).not.toContain("int48-be");
+  });
+
+  test("finds a canary in a file name", async () => {
+    const folder = await tempDataRoot();
+    await writeFile(join(folder, CANARY.evidence.trim()), "");
+    const { hits } = await scanForCanaries(folder, [CANARY.evidence.trim()]);
+    expect(hits).toHaveLength(1);
+  });
+});

@@ -1,5 +1,6 @@
 import { aaError, err, ok, type Result } from "@aa/core";
 import { constantTimeEqual } from "#src/compare.ts";
+import { sha256Of } from "#src/digest.ts";
 import { KEY_BYTES } from "#src/key-material.ts";
 import { zeroise } from "#src/zeroise.ts";
 
@@ -10,9 +11,9 @@ const CODE_HEX = /^[0-9a-f]+$/;
 
 const MISTYPED = aaError("USER_INVALID_ARGUMENT", "Recovery code is mistyped");
 
-/** The first two bytes of SHA-256(key), through `Bun.CryptoHasher` (Package decisions). */
+/** The first two bytes of SHA-256(key). */
 const checksum = (key: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
-  new Uint8Array(new Bun.CryptoHasher("sha256").update(key).digest().subarray(0, CHECKSUM_BYTES));
+  sha256Of(key).slice(0, CHECKSUM_BYTES);
 
 /**
  * The printable recovery code for a 32-byte recovery key (BUILD-SPEC, Key hierarchy): the key and
