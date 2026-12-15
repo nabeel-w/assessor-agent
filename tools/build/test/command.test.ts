@@ -39,5 +39,7 @@ describe("targets", () => {
   test("names Windows binaries with .exe", () => {
     expect(binaryName("bun-windows-arm64")).toBe("aa.exe");
     expect(binaryName("bun-darwin-arm64")).toBe("aa");
+    expect(binaryName("bun-windows-x64", "spike")).toBe("spike.exe");
+    expect(binaryName("bun-linux-x64", "spike")).toBe("spike");
   });
 });

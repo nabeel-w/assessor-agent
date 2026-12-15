@@ -241,6 +241,13 @@
       "name": "@aa/tools-build",
       "version": "0.0.0",
     },
+    "tools/spike": {
+      "name": "@aa/tools-spike",
+      "version": "0.0.0",
+      "dependencies": {
+        "@aa/tools-build": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@aa/agent": ["@aa/agent@workspace:packages/agent"],
@@ -280,6 +287,8 @@
     "@aa/store": ["@aa/store@workspace:packages/store"],
 
     "@aa/tools-build": ["@aa/tools-build@workspace:tools/build"],
+
+    "@aa/tools-spike": ["@aa/tools-spike@workspace:tools/spike"],
 
     "@aa/ui": ["@aa/ui@workspace:packages/ui"],
 
