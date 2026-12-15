@@ -1,5 +1,4 @@
-import { aaError, err, fromPromise, map, normaliseToken, type Result } from "@aa/core";
-import { base32 } from "#src/base32.ts";
+import { aaError, base32, err, fromPromise, map, normaliseToken, type Result } from "@aa/core";
 import type { Branded } from "#src/brand.ts";
 import { deriveSubkey, HMAC_SHA256, type RootKey } from "#src/kdf.ts";
 import { subtle } from "#src/key-material.ts";
