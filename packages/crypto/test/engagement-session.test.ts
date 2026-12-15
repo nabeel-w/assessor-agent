@@ -1,0 +1,49 @@
+import { describe, expect, test } from "bun:test";
+import { EngagementId } from "@aa/core";
+import { openSession } from "#src/engagement-session.ts";
+import { expectErr } from "./support/bytes.ts";
+import { randomRoot } from "./support/keys.ts";
+
+const newSession = async () => openSession(EngagementId.generate(), await randomRoot());
+
+describe("EngagementSession.onLock", () => {
+  test("calls each listener once, after DK is dropped", async () => {
+    const session = await newSession();
+    const seen: string[] = [];
+    session.onLock(() => seen.push(session.rootKey().ok ? "key still held" : "a"));
+    session.onLock(() => seen.push("b"));
+    expect(seen).toEqual([]);
+    session.lock();
+    session.lock();
+    expect(seen).toEqual(["a", "b"]);
+  });
+
+  test("calls a listener at once when the session is already locked", async () => {
+    const session = await newSession();
+    session.lock();
+    let calls = 0;
+    session.onLock(() => calls++);
+    expect(calls).toBe(1);
+  });
+
+  test("a removed listener is not called", async () => {
+    const session = await newSession();
+    let calls = 0;
+    const remove = session.onLock(() => calls++);
+    remove();
+    session.lock();
+    expect(calls).toBe(0);
+  });
+
+  test("a throwing listener neither keeps DK nor stops the other listeners", async () => {
+    const session = await newSession();
+    let later = 0;
+    session.onLock(() => {
+      throw new Error("listener failed");
+    });
+    session.onLock(() => later++);
+    expect(() => session.lock()).toThrow("listener failed");
+    expect(later).toBe(1);
+    expectErr(session.rootKey(), "USER_ENGAGEMENT_LOCKED");
+  });
+});
