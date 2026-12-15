@@ -1,0 +1,11 @@
+{
+  "name": "@aa/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "zod schemas, branded ids, error types, result type, constants, ports (interfaces)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {}
+}

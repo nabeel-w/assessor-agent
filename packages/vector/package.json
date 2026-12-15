@@ -1,0 +1,15 @@
+{
+  "name": "@aa/vector",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "encrypted vector shards, prefilter, rescore",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/store": "workspace:*"
+  }
+}

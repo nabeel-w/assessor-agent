@@ -1,0 +1,13 @@
+{
+  "name": "@aa/crypto",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "key hierarchy, AEAD seal/open, chunked file encryption, token blinding, Argon2id, Ed25519, keychain access",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "@aa/parse",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*"
+  }
+}

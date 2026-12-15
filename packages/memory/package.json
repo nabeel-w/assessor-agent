@@ -1,0 +1,16 @@
+{
+  "name": "@aa/memory",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "engagement memory: assessor notes, decisions, house style, embedded and searchable",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/search": "workspace:*",
+    "@aa/llm": "workspace:*"
+  }
+}

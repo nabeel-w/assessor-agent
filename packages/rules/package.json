@@ -1,0 +1,16 @@
+{
+  "name": "@aa/rules",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "deterministic checks FR-40 to FR-50",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/search": "workspace:*"
+  }
+}

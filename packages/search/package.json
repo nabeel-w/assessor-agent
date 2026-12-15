@@ -1,0 +1,16 @@
+{
+  "name": "@aa/search",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "tokeniser, blinded FTS, hybrid search, RRF fusion",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/vector": "workspace:*"
+  }
+}

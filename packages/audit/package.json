@@ -1,0 +1,15 @@
+{
+  "name": "@aa/audit",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "hash-chained, signed audit log; verify",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/store": "workspace:*"
+  }
+}

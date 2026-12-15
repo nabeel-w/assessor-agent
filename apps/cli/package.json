@@ -1,0 +1,30 @@
+{
+  "name": "@aa/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "commander commands, wiring, config, logger",
+  "bin": {
+    "aa": "./src/main.ts"
+  },
+  "dependencies": {
+    "@aa/agent": "workspace:*",
+    "@aa/assets": "workspace:*",
+    "@aa/audit": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "@aa/export": "workspace:*",
+    "@aa/guards": "workspace:*",
+    "@aa/ingest": "workspace:*",
+    "@aa/llm": "workspace:*",
+    "@aa/memory": "workspace:*",
+    "@aa/parse": "workspace:*",
+    "@aa/rules": "workspace:*",
+    "@aa/sandbox": "workspace:*",
+    "@aa/search": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/ui": "workspace:*",
+    "@aa/vector": "workspace:*"
+  }
+}
