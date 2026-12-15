@@ -91,20 +91,31 @@ export function nestZip(inner: Uint8Array, name: string, levels: number): Uint8A
 }
 
 /**
- * A zip whose `copies` central records all point at one entry's data, the overlapping-entry
- * bomb: each record looks harmless, together they inflate the same bytes again and again.
+ * `zip` (as `buildZip` writes it) with its last central record repeated until there are `copies`
+ * of it, all pointing at one entry's data: the overlapping-entry bomb, where each record looks
+ * harmless and together they inflate the same bytes again and again.
  */
-export function overlappingZip(data: Uint8Array, copies: number): Uint8Array {
-  const single = buildZip([{ name: "a.txt", data }]);
-  const view = new DataView(single.buffer);
-  const endAt = single.byteLength - 22;
-  const directoryAt = view.getUint32(endAt + 16, true);
-  const record = single.subarray(directoryAt, endAt);
-  const records = concat(Array.from({ length: copies }, () => record));
-  const end = single.slice(endAt);
+export function repeatLastRecord(zip: Uint8Array, copies: number): Uint8Array {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const endAt = zip.byteLength - 22;
+  const count = view.getUint16(endAt + 10, true);
+  let lastAt = view.getUint32(endAt + 16, true);
+  for (let i = 1; i < count; i++) {
+    lastAt += 46 + view.getUint16(lastAt + 28, true) + view.getUint16(lastAt + 30, true);
+  }
+  const record = zip.subarray(lastAt, endAt);
+  const records = concat([
+    zip.subarray(view.getUint32(endAt + 16, true), endAt),
+    ...Array.from({ length: copies - 1 }, () => record),
+  ]);
+  const end = zip.slice(endAt);
   const endView = new DataView(end.buffer);
-  endView.setUint16(8, copies, true);
-  endView.setUint16(10, copies, true);
+  endView.setUint16(8, count + copies - 1, true);
+  endView.setUint16(10, count + copies - 1, true);
   endView.setUint32(12, records.byteLength, true);
-  return concat([single.subarray(0, directoryAt), records, end]);
+  return concat([zip.subarray(0, view.getUint32(endAt + 16, true)), records, end]);
 }
+
+/** A zip of one entry whose central record is there `copies` times: see `repeatLastRecord`. */
+export const overlappingZip = (data: Uint8Array, copies: number): Uint8Array =>
+  repeatLastRecord(buildZip([{ name: "a.txt", data }]), copies);

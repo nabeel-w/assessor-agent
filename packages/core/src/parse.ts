@@ -34,17 +34,26 @@ export const ParsedSegment = z
   );
 export type ParsedSegment = z.infer<typeof ParsedSegment>;
 
-/** True if `name` is a safe relative path: no traversal, root, drive, backslash or control. */
+/**
+ * Characters no name may hold: a backslash; any control character, C0, DEL and C1 (`Cc`); any
+ * format character (`Cf`: bidi overrides and isolates such as U+202E and U+2066, zero-width
+ * characters, the byte-order mark); a lone surrogate (`Cs`); and the line and paragraph
+ * separators U+2028 and U+2029 (`Zl`, `Zp`). Each can make a name show as something it is not
+ * (`invoice\u202Efdp.exe` shows as `invoiceexe.pdf`) or break the line it is shown on.
+ */
+const UNSAFE_CHARACTER = /[\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+
+/** True if `name` is a safe relative path: no traversal, root, drive or unsafe character. */
 function isSafeRelativePath(name: string): boolean {
-  const unsafeCharacter = [...name].some((c) => c <= "\u001f" || c === "\u007f" || c === "\\");
-  if (unsafeCharacter || /^[A-Za-z]:/.test(name)) return false;
+  if (UNSAFE_CHARACTER.test(name) || /^[A-Za-z]:/.test(name)) return false;
   return name.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
 /**
  * The name of a file inside an archive or email, as the archive gives it: a relative path with
  * `/` between folders. Names that could climb out of a folder, start at a root or drive, use a
- * backslash or hold a control character (NUL included) are refused, also after NFKC
+ * backslash, or hold a control, format or line-separator character (NUL, C1 controls, bidi
+ * overrides and isolates, zero-width characters, U+2028 and U+2029) are refused, also after NFKC
  * normalisation, which folds look-alikes such as a fullwidth full stop into their ASCII form.
  */
 export const EntryName = z
@@ -72,14 +81,19 @@ export type EntryStatus = z.infer<typeof EntryStatus>;
  * email part claimed, given only when the two differ. `sizeBytes` is given for files that were
  * read, never for refused or unread ones.
  */
-export const ParsedEntry = z.strictObject({
-  path: z.array(EntryName).min(1).max(PARSE_LIMITS.maxNestingDepth),
-  status: EntryStatus,
-  mediaType: MediaType,
-  declaredMediaType: MediaType.optional(),
-  sizeBytes: z.int().nonnegative().max(PARSE_LIMITS.maxFileBytes).optional(),
-  segments: z.array(ParsedSegment),
-});
+export const ParsedEntry = z
+  .strictObject({
+    path: z.array(EntryName).min(1).max(PARSE_LIMITS.maxNestingDepth),
+    status: EntryStatus,
+    mediaType: MediaType,
+    declaredMediaType: MediaType.optional(),
+    sizeBytes: z.int().nonnegative().max(PARSE_LIMITS.maxFileBytes).optional(),
+    segments: z.array(ParsedSegment),
+  })
+  .refine(
+    (e) => e.status !== "refused" || (e.sizeBytes === undefined && e.segments.length === 0),
+    "a refused entry is never read, so it has no size or text",
+  );
 export type ParsedEntry = z.infer<typeof ParsedEntry>;
 
 /**

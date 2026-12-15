@@ -1,12 +1,4 @@
-import { PARSE_LIMITS } from "@aa/core";
-
-const MiB = 1024 * 1024;
-
-/**
- * The spec writes these limits in decimal megabytes ("200 MB per file", "RSS passes 512 MB") and
- * spells out binary units where it means them ("64 MiB", "64 KiB"), so MB here is 10^6 bytes.
- */
-const MB = 1_000_000;
+import { MB, MiB, PARSE_LIMITS } from "@aa/core";
 
 /** Limits the parent enforces on one parse (BUILD-SPEC, Data security, Parser isolation). */
 export interface SandboxLimits {

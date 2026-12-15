@@ -69,6 +69,21 @@ describe(".msg", () => {
     });
   });
 
+  test("a header that claims more sectors than the file has is unreadable, before msgreader", async () => {
+    const patched = (patch: (header: DataView) => void) => {
+      const bytes = sampleMsg();
+      patch(new DataView(bytes.buffer));
+      return parseBytes(bytes, MEDIA.msg);
+    };
+    // FAT, mini-FAT and DIFAT sector counts, then the directory's first sector.
+    for (const at of [0x2c, 0x40, 0x48, 0x30]) {
+      const code = errorCode(await patched((h) => h.setUint32(at, 0x7fffffff, true)));
+      expect(code).toBe("INTERNAL_PARSE_FAILED");
+    }
+    const badShift = await patched((h) => h.setUint16(0x1e, 13, true));
+    expect(errorCode(badShift)).toBe("INTERNAL_PARSE_FAILED");
+  });
+
   test("takes msgreader's class whether the default import is the class or module.exports", () => {
     expect(msgReaderClass(MsgReaderModule)).toBe(MsgReaderModule);
     expect(msgReaderClass({ default: MsgReaderModule })).toBe(MsgReaderModule);

@@ -9,11 +9,12 @@ import {
   type Result,
 } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
-import { MEDIA } from "#src/media-types.ts";
+import { MEDIA, ZIP_FAMILY } from "#src/media-types.ts";
 import { type ResolvedType, resolveMediaType } from "#src/sniff.ts";
 import type { ExpansionBudget } from "#src/tree/budget.ts";
 import type { ChildFile, ContainerContext, ContainerParser } from "#src/tree/context.ts";
 import { isSafeEntryName } from "#src/tree/entry-name.ts";
+import { verifyZipContainer } from "#src/zip/verify.ts";
 
 /** Everything one parse of one file shares, from the top file down to the deepest entry. */
 export interface Walk {
@@ -42,9 +43,25 @@ async function guarded<T>(step: () => Promise<Result<T>>): Promise<Result<T>> {
 export const canParse = (walk: Walk) => (mediaType: MediaType) =>
   walk.containers.has(mediaType) || walk.leaves.has(mediaType);
 
+/** Runs a leaf parser; a zip-based document passes the zip checks against the budget first. */
+async function parseLeaf(
+  leaf: ParserPort,
+  bytes: Uint8Array,
+  walk: Walk,
+): Promise<Result<ParsedSegment[]>> {
+  if (ZIP_FAMILY.has(leaf.mediaType)) {
+    const verified = verifyZipContainer(bytes, walk.budget);
+    if (!verified.ok) return verified;
+  }
+  const output = await leaf.parse(bytes);
+  return output.ok ? ok(output.value.segments) : output;
+}
+
 /**
  * Parses one file whose type is already resolved, at `path` inside the top file. A container
- * deeper than the nesting limit is a broken limit: the whole parse ends rather than skip it.
+ * deeper than the nesting limit is a broken limit: the whole parse ends rather than skip it. A
+ * zip-based document (DOCX, XLSX, PPTX) reaches its leaf parser only after every entry in it has
+ * passed the zip walker's own checks, at any depth.
  */
 export async function parseResolved(
   bytes: Uint8Array,
@@ -63,8 +80,7 @@ export async function parseResolved(
   const entries: ParsedEntry[] = [];
   const segments = await guarded(async () => {
     if (container !== undefined) return container(bytes, containerContext(walk, path, entries));
-    const output = await (leaf as ParserPort).parse(bytes);
-    return output.ok ? ok(output.value.segments) : output;
+    return parseLeaf(leaf as ParserPort, bytes, walk);
   });
   if (!segments.ok) return segments;
   return ok({ ...resolved, status: "parsed", segments: segments.value, entries });

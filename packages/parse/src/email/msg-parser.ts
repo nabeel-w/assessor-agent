@@ -1,5 +1,6 @@
 import { err, ok } from "@aa/core";
 import type { FieldsData } from "@kenjiuno/msgreader";
+import { cfbHeaderFits } from "#src/email/cfb-header.ts";
 import { htmlToText } from "#src/email/html-text.ts";
 import { formatMailbox, messageSegments } from "#src/email/message-text.ts";
 import { MsgReader } from "#src/email/msg-reader.ts";
@@ -23,6 +24,7 @@ async function bodyText(data: FieldsData): Promise<string> {
 type Reader = InstanceType<typeof MsgReader>;
 
 function readMessage(bytes: Uint8Array): { reader: Reader; data: FieldsData } | undefined {
+  if (!cfbHeaderFits(bytes)) return undefined;
   try {
     const reader = new MsgReader(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     const data = reader.getFileData();

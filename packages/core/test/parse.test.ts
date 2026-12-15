@@ -47,6 +47,16 @@ describe("parse schemas", () => {
       "a\\b",
       "a\u0000b",
       "a\u007fb",
+      "invoice\u202efdp.exe",
+      "a\u0085b",
+      "a\u009bb",
+      "a\u2066b\u2069",
+      "a\u200bb",
+      "a\u200db",
+      "\ufeffa",
+      "a\u2028b",
+      "a\u2029b",
+      "a\ud800b",
       "\uff0e\uff0e/a",
       "a\uff0f..\uff0fb",
       "x".repeat(1025),
@@ -67,6 +77,10 @@ describe("parse schemas", () => {
     const tooDeep = Array.from({ length: PARSE_LIMITS.maxNestingDepth + 1 }, () => "a.zip");
     expect(ParsedEntry.safeParse({ ...entry, path: tooDeep }).success).toBe(false);
     expect(ParsedEntry.safeParse({ ...entry, status: "skipped" }).success).toBe(false);
+    const refused = { ...entry, status: "refused" };
+    expect(ParsedEntry.safeParse(refused).success).toBe(true);
+    expect(ParsedEntry.safeParse({ ...refused, sizeBytes: 1 }).success).toBe(false);
+    expect(ParsedEntry.safeParse({ ...refused, segments: [{ text: "a" }] }).success).toBe(false);
     expect(
       ParseOutput.safeParse({ mediaType: "application/zip", segments: [], entries: [entry] })
         .success,

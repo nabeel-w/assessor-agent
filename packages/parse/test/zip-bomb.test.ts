@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { PARSE_LIMITS } from "@aa/core";
+import { MB, MiB, PARSE_LIMITS } from "@aa/core";
+import { deflateSync } from "fflate";
 import { MEDIA } from "#src/media-types.ts";
-import { RATIO_GRACE_BYTES } from "#src/zip/zip-parser.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { buildZip, nestZip, overlappingZip } from "./support/zip-builder.ts";
 
-const MB = 1_000_000;
+const GRACE = PARSE_LIMITS.ratioGraceBytes;
 const zeros = (bytes: number) => new Uint8Array(bytes);
 const LIMIT = "SECURITY_LIMIT_EXCEEDED";
 
@@ -22,17 +22,46 @@ describe("zip bombs: compression ratio", () => {
     expect(entries?.map((e) => [e.path[0], e.status])).toEqual([["zeros.txt", "failed"]]);
   });
 
-  test("lets a small, repetitive file through below the grace size", async () => {
-    const zip = buildZip([{ name: "blank.txt", data: " ".repeat(RATIO_GRACE_BYTES / 2) }]);
+  test("lets a small, repetitive file through on the file's one grace", async () => {
+    const zip = buildZip([{ name: "blank.txt", data: " ".repeat(GRACE / 2) }]);
     expect(expectOk(await parseBytes(zip)).entries?.[0]?.status).toBe("parsed");
   });
 
-  test("holds the whole archive to the ratio as well as each entry", async () => {
-    const entries = Array.from({ length: 4 }, (_, i) => ({
+  test("the grace is one pool for the whole file, not one for each entry", async () => {
+    const entries = Array.from({ length: 2 }, (_, i) => ({
       name: `part-${i}.txt`,
-      data: " ".repeat(RATIO_GRACE_BYTES - 1),
+      data: " ".repeat(GRACE * 0.6),
     }));
     expect(errorCode(await parseBytes(buildZip(entries)))).toBe(LIMIT);
+    expect(errorCode(await parseBytes(buildZip(entries.slice(1))))).toBe("ok");
+  });
+
+  test("the grace does not stack across nested archives: 1,800 nested 1 MiB bombs", async () => {
+    // The review's fan-out: 30 stored zips of 60 stored zips, each holding 1 MiB of zeros in
+    // about 1 KB. With a grace for each entry and archive it inflated 1.89 GB from 2.2 MB.
+    const bomb = buildZip([{ name: "z.bin", data: zeros(MiB - 64) }]);
+    const middle = buildZip(
+      Array.from({ length: 60 }, (_, i) => ({ name: `${i}.zip`, data: bomb, method: 0 as const })),
+    );
+    const top = buildZip(
+      Array.from({ length: 30 }, (_, i) => ({
+        name: `${i}.zip`,
+        data: middle,
+        method: 0 as const,
+      })),
+    );
+    expect(top.byteLength).toBeLessThan(2.5 * MB);
+    expect(errorCode(await parseBytes(top))).toBe(LIMIT);
+  });
+
+  test("holds the whole file to the ratio across nesting, though each entry is within it", async () => {
+    const text = Array.from({ length: 4_000 }, (_, i) => `row ${i} ok`).join("\n");
+    const inner = buildZip([{ name: "rows.txt", data: text }]);
+    const ratio = Math.ceil(text.length / deflateSync(new TextEncoder().encode(text)).byteLength);
+    const limits = { maxCompressionRatio: ratio, ratioGraceBytes: 0 };
+    expect(errorCode(await parseBytes(inner, MEDIA.zip, limits))).toBe("ok");
+    const outer = buildZip([{ name: "inner.zip", data: inner, method: 0 }]);
+    expect(errorCode(await parseBytes(outer, MEDIA.zip, limits))).toBe(LIMIT);
   });
 
   test("refuses entries that share their compressed data", async () => {

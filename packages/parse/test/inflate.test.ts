@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { deflateSync, Inflate } from "fflate";
-import { DEFLATED, inflateExactly, STORED } from "#src/zip/inflate.ts";
+import { DEFLATED, inflateExactly, measureInflated, STORED } from "#src/zip/inflate.ts";
 
 const data = new Uint8Array(3_000_000).fill(0x61);
 const compressed = deflateSync(data);
@@ -23,8 +23,10 @@ describe("inflateExactly", () => {
     const input = deflateSync(noise);
     const push = spyOn(Inflate.prototype, "push");
     try {
-      expect(inflateExactly(input, DEFLATED, 1_000)).toBeUndefined();
+      expect(inflateExactly(input, DEFLATED, 1_000)).toBe("over");
       expect(push.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(measureInflated(input, DEFLATED, 1_000)).toBe("over");
+      expect(push.mock.calls.length).toBeLessThanOrEqual(4);
       expect(inflateExactly(input, DEFLATED, noise.byteLength)).toEqual(noise);
       expect(push.mock.calls.length).toBeGreaterThan(50);
     } finally {
@@ -33,9 +35,17 @@ describe("inflateExactly", () => {
   });
 
   test("refuses data that ends short of the declared size, or is corrupt", () => {
-    expect(inflateExactly(compressed, DEFLATED, data.byteLength + 1)).toBeUndefined();
-    expect(inflateExactly(compressed.subarray(0, 10), DEFLATED, data.byteLength)).toBeUndefined();
-    expect(inflateExactly(Uint8Array.from([0xff, 0xff, 0xff]), DEFLATED, 3)).toBeUndefined();
-    expect(inflateExactly(data, STORED, data.byteLength - 1)).toBeUndefined();
+    expect(inflateExactly(compressed, DEFLATED, data.byteLength + 1)).toBe("corrupt");
+    expect(inflateExactly(compressed.subarray(0, 10), DEFLATED, data.byteLength)).toBe("corrupt");
+    expect(inflateExactly(Uint8Array.from([0xff, 0xff, 0xff]), DEFLATED, 3)).toBe("corrupt");
+    expect(inflateExactly(data, STORED, data.byteLength - 1)).toBe("over");
+    expect(inflateExactly(data, STORED, data.byteLength + 1)).toBe("corrupt");
+  });
+
+  test("measures an entry without keeping it, with the same verdicts", () => {
+    expect(measureInflated(compressed, DEFLATED, data.byteLength)).toBeUndefined();
+    expect(measureInflated(compressed, DEFLATED, data.byteLength - 1)).toBe("over");
+    expect(measureInflated(compressed, DEFLATED, data.byteLength + 1)).toBe("corrupt");
+    expect(measureInflated(data, STORED, data.byteLength)).toBeUndefined();
   });
 });

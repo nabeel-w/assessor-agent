@@ -91,6 +91,28 @@ describe("zip: entries", () => {
     new DataView(lying.buffer).setUint32(lying.byteLength - 6, 1_000_000, true);
     expect(errorCode(await parseBytes(lying))).toBe("INTERNAL_PARSE_FAILED");
   });
+
+  test("an impossible entry count is a broken limit, not an unreadable file", async () => {
+    const zip = buildZip([{ name: "a.txt", data: "a" }]);
+    const endAt = zip.byteLength - 22;
+    const noZip64 = zip.slice();
+    new DataView(noZip64.buffer).setUint16(endAt + 10, 0xffff, true);
+    expect(errorCode(await parseBytes(noZip64))).toBe("SECURITY_LIMIT_EXCEEDED");
+    // A Zip64 end record and locator whose count is past 2^53.
+    const directoryAt = new DataView(zip.buffer).getUint32(endAt + 16, true);
+    const zip64 = new Uint8Array(zip.byteLength + 76);
+    zip64.set(zip.subarray(0, endAt));
+    const view = new DataView(zip64.buffer);
+    view.setUint32(endAt, 0x06064b50, true);
+    view.setBigUint64(endAt + 32, 2n ** 60n, true);
+    view.setBigUint64(endAt + 40, BigInt(endAt - directoryAt), true);
+    view.setBigUint64(endAt + 48, BigInt(directoryAt), true);
+    view.setUint32(endAt + 56, 0x07064b50, true);
+    view.setBigUint64(endAt + 64, BigInt(endAt), true);
+    zip64.set(zip.subarray(endAt), endAt + 76);
+    view.setUint32(endAt + 76 + 12, 0xffffffff, true); // directory size: see the Zip64 record
+    expect(errorCode(await parseBytes(zip64))).toBe("SECURITY_LIMIT_EXCEEDED");
+  });
 });
 
 describe("zip: unsafe names are refused, never read or named", () => {
@@ -107,6 +129,13 @@ describe("zip: unsafe names are refused, never read or named", () => {
     "a//b.txt",
     "\uff0e\uff0e/evil.txt",
     "a\uff0fb\uff3c..\uff3cevil.txt",
+    "invoice\u202efdp.exe",
+    "evil\u0085.txt",
+    "evil\u009b.txt",
+    "evil\u2066.txt\u2069",
+    "evil\u200b.txt",
+    "evil\u2028.txt",
+    "evil\u2029.txt",
   ];
 
   test.each(unsafe.map((name) => [JSON.stringify(name), name]))("%s", async (_label, name) => {
@@ -123,11 +152,17 @@ describe("zip: unsafe names are refused, never read or named", () => {
     expect(expectOk(await parseBytes(zip)).entries?.[0]?.status).toBe("refused");
   });
 
-  test("a legacy name without the UTF-8 flag is read as Windows-1252", async () => {
+  test("a legacy name without the UTF-8 flag is read as code page 437, never as a C1 control", async () => {
+    // 0x82 is é in code page 437; 0x81, 0x8D and 0x9D were C1 controls under Windows-1252.
     const zip = buildZip([
-      { name: Uint8Array.from([0x63, 0x61, 0x66, 0xe9]), data: "x", flags: 0 },
+      { name: Uint8Array.from([0x63, 0x61, 0x66, 0x82]), data: "x", flags: 0 },
+      { name: Uint8Array.from([0x81, 0x8d, 0x9d, 0x2e, 0x74]), data: "y", flags: 0 },
     ]);
-    expect(expectOk(await parseBytes(zip)).entries?.[0]?.path).toEqual(["café"]);
+    const entries = expectOk(await parseBytes(zip)).entries ?? [];
+    expect(entries.map((e) => [e.path, e.status])).toEqual([
+      [["café"], "parsed"],
+      [["üì¥.t"], "parsed"],
+    ]);
   });
 });
 

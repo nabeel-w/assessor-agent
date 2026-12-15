@@ -49,6 +49,28 @@ describe(".eml", () => {
       expect(segment?.text).not.toContain(hidden);
   });
 
+  test("drops data: and javascript: link targets and template text, keeps what a client shows", async () => {
+    const html = [
+      '<p>See <a href="data:text/html;base64,PHNjcmlwdD4=">this</a>',
+      "<a href='JavaScript:go(1)'>that</a>",
+      '<a href="https://example.test/policy">policy</a></p>',
+      "<template>never shown</template><noscript>shown without scripts</noscript>",
+    ].join(" ");
+    const text = expectOk(await parseBytes(htmlOnly(html))).segments[0]?.text ?? "";
+    expect(text).toContain("(https://example.test/policy) policy");
+    expect(text).toContain("shown without scripts");
+    for (const dropped of ["data:", "base64", "JavaScript", "go(1)", "never shown"]) {
+      expect(text).not.toContain(dropped);
+    }
+  });
+
+  test("unclosed templates drop the rest of the text", async () => {
+    const html = `<p>kept</p>${"<template>qz".repeat(20_000)}`;
+    const text = expectOk(await parseBytes(htmlOnly(html))).segments[0]?.text ?? "";
+    expect(text).toContain("kept");
+    expect(text).not.toContain("qz");
+  });
+
   test("returns attachments as entries, sniffed, with a wrong claim recorded", async () => {
     const zip = buildZip([{ name: "inside.txt", data: SAMPLE_TEXT }]);
     const eml = sampleEml({ name: "logs.txt", type: "text/plain", bytes: zip });
@@ -71,6 +93,15 @@ describe(".eml", () => {
     expect(expectOk(await parseBytes(eml)).entries).toEqual([
       { path: ["entry-1"], status: "refused", mediaType: MEDIA.unknown, segments: [] },
     ]);
+  });
+
+  test("refuses attachment names that show as something they are not", async () => {
+    const names = ["invoice\u202efdp.exe", "a\u0085b.txt", "a\u2066b\u2069.txt", "a\u200bb.txt"];
+    for (const name of [...names, "a\u2028b.txt"]) {
+      const encoded = `=?UTF-8?B?${Buffer.from(name).toString("base64")}?=`;
+      const eml = sampleEml({ name: encoded, type: "text/plain", bytes: encode("x") });
+      expect(expectOk(await parseBytes(eml)).entries?.[0]?.status).toBe("refused");
+    }
   });
 
   test("counts attachment bytes toward the uncompressed total", async () => {

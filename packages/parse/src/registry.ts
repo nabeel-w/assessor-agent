@@ -39,7 +39,7 @@ export async function parseFileBytes(
   limits: ParseLimits = PARSE_LIMITS,
 ): Promise<Result<ParseOutput>> {
   const walk: Walk = {
-    budget: new ExpansionBudget(limits),
+    budget: new ExpansionBudget(limits, bytes.byteLength),
     containers: CONTAINER_PARSERS,
     leaves: new Map(leaves.map((parser) => [parser.mediaType, parser])),
   };

@@ -9,3 +9,4 @@ export * from "#src/parse-limits.ts";
 export * from "#src/ports/index.ts";
 export * from "#src/result.ts";
 export * from "#src/search-index.ts";
+export * from "#src/units.ts";

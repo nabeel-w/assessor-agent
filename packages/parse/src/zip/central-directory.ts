@@ -36,10 +36,13 @@ interface Directory {
 
 const view = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
-/** A 64-bit field as a number, or undefined when it does not fit a safe integer. */
-function u64(data: DataView, at: number): number | undefined {
+/**
+ * A 64-bit field as a number. One past 2^53 is beyond any count, size or offset a file under the
+ * limits can hold, so it reads as Infinity: past every limit, never rounded down to fit one.
+ */
+function u64(data: DataView, at: number): number {
   const value = data.getBigUint64(at, true);
-  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : undefined;
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : Number.POSITIVE_INFINITY;
 }
 
 /** The end-of-central-directory record: the last one whose comment fits inside the file. */
@@ -57,13 +60,13 @@ function zip64Directory(data: DataView, eocd: number): Directory | undefined {
   const locator = eocd - ZIP64_LOCATOR_BYTES;
   if (locator < 0 || data.getUint32(locator, true) !== ZIP64_LOCATOR_SIGNATURE) return undefined;
   const record = u64(data, locator + 8);
-  if (record === undefined || record + 56 > locator) return undefined;
+  if (record + 56 > locator) return undefined;
   if (data.getUint32(record, true) !== ZIP64_EOCD_SIGNATURE) return undefined;
-  const count = u64(data, record + 32);
-  const size = u64(data, record + 40);
-  const offset = u64(data, record + 48);
-  if (count === undefined || size === undefined || offset === undefined) return undefined;
-  return { count, size, offset };
+  return {
+    count: u64(data, record + 32),
+    size: u64(data, record + 40),
+    offset: u64(data, record + 48),
+  };
 }
 
 function readDirectory(data: DataView): Directory | undefined {
@@ -76,7 +79,8 @@ function readDirectory(data: DataView): Directory | undefined {
   const size = data.getUint32(eocd + 12, true);
   const offset = data.getUint32(eocd + 16, true);
   if (count === U16_MAX || size === U32_MAX || offset === U32_MAX) {
-    return zip64Directory(data, eocd);
+    // Without a Zip64 record the 16-bit count is taken at its word, so 0xFFFF is over the limit.
+    return zip64Directory(data, eocd) ?? (count === U16_MAX ? { count, size, offset } : undefined);
   }
   return offset + size <= eocd ? { count, size, offset } : undefined;
 }
@@ -96,11 +100,7 @@ function applyZip64(
     const id = data.getUint16(at, true);
     const length = data.getUint16(at + 2, true);
     if (id === ZIP64_EXTRA_ID && length >= wanted.length * 8 && at + 4 + length <= extraEnd) {
-      for (const [i, key] of wanted.entries()) {
-        const value = u64(data, at + 4 + i * 8);
-        if (value === undefined) return false;
-        sizes[key] = value;
-      }
+      for (const [i, key] of wanted.entries()) sizes[key] = u64(data, at + 4 + i * 8);
       return true;
     }
     at += 4 + length;
@@ -135,8 +135,8 @@ function readEntry(data: DataView, bytes: Uint8Array, at: number, end: number) {
 
 /**
  * Reads a zip's central directory without inflating anything. Refuses an archive that declares
- * more entries than `maxEntries` before reading a single record, and any directory that does not
- * fit the file or holds a different number of records than declared.
+ * more entries than `maxEntries` before reading a single record, as a broken limit, and any
+ * directory that does not fit the file or holds a different number of records than declared.
  */
 export function readCentralDirectory(
   bytes: Uint8Array,

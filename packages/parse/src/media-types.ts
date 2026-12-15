@@ -20,6 +20,13 @@ export const MEDIA = {
   unknown: "application/octet-stream",
 } as const satisfies Record<string, MediaType>;
 
+/**
+ * Types whose files are zips read by a leaf parser (JSZip under mammoth and hucre), not by the
+ * zip walker. Before a leaf of one of these runs, the file passes the walker's zip checks
+ * (`verifyZipContainer`). Any zip-based type that gets a leaf parser belongs here.
+ */
+export const ZIP_FAMILY: ReadonlySet<MediaType> = new Set([MEDIA.docx, MEDIA.xlsx, MEDIA.pptx]);
+
 const BY_EXTENSION: ReadonlyMap<string, MediaType> = new Map([
   ["txt", MEDIA.text],
   ["log", MEDIA.text],
