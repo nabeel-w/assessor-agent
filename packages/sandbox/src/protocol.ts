@@ -1,6 +1,6 @@
 import { MediaType, ParseOutput } from "@aa/core";
 import { z } from "zod";
-import { decodeFrames, encodeFrame, FRAME_PREFIX_BYTES, framePrefix } from "#src/framing.ts";
+import { decodeFrames, FRAME_PREFIX_BYTES, framePrefix } from "#src/framing.ts";
 import { MAX_INPUT_BYTES } from "#src/limits.ts";
 
 /**
@@ -87,8 +87,14 @@ export function decodeRequest(buffer: Uint8Array): ParseJob | undefined {
   return { mediaType: header.mediaType, bytes };
 }
 
-export function encodeResponse(response: WorkerResponse): Uint8Array {
-  return encodeFrame(encoder.encode(JSON.stringify(response)));
+/**
+ * The child's stdout for one response, as the parts to write in order: the length prefix, then
+ * the JSON. Like a request, the payload is never copied into a combined buffer, which on a large
+ * parse would hold the whole reply twice.
+ */
+export function encodeResponse(response: WorkerResponse): readonly [Uint8Array, Uint8Array] {
+  const payload = encoder.encode(JSON.stringify(response));
+  return [framePrefix(payload.byteLength), payload];
 }
 
 export function failureResponse(failure: WorkerFailure): WorkerResponse {

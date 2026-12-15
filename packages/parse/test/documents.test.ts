@@ -4,7 +4,7 @@ import { MAX_PDF_PAGES, PDFJS_OPTIONS, pdfParser } from "#src/pdf.ts";
 import { xlsxParser } from "#src/xlsx.ts";
 import { readFixture } from "./support/fixtures.ts";
 import { simplePdf } from "./support/pdf-writer.ts";
-import { storedZip } from "./support/zip.ts";
+import { storedZip, zipEntries } from "./support/zip.ts";
 
 const codeOf = async (parse: Promise<{ ok: boolean; error?: { code: string } }>) =>
   (await parse).error?.code;
@@ -42,6 +42,14 @@ describe("DOCX and XLSX", () => {
     const bytes = new TextEncoder().encode("synthetic, not a zip");
     expect(await codeOf(docxParser.parse(bytes))).toBe("INTERNAL_PARSE_FAILED");
     expect(await codeOf(xlsxParser.parse(bytes))).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("a worksheet cut off inside a tag fails instead of passing as a shorter sheet", async () => {
+    const entries = zipEntries(await readFixture("sample.xlsx"));
+    const sheet = new TextDecoder().decode(entries["xl/worksheets/sheet1.xml"]);
+    const cut = sheet.slice(0, sheet.indexOf('<row r="3"') + '<row r="3"'.length);
+    const damaged = storedZip({ ...entries, "xl/worksheets/sheet1.xml": cut });
+    expect(await codeOf(xlsxParser.parse(damaged))).toBe("INTERNAL_PARSE_FAILED");
   });
 
   test("parsing leaves the caller's bytes intact", async () => {

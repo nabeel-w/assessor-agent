@@ -1,5 +1,10 @@
 import { BUILT_IN_PARSERS } from "@aa/parse";
-import { createParserRegistry, isParseWorkerEnv, runParseWorker } from "@aa/sandbox";
+import {
+  createParserRegistry,
+  isParseWorkerEnv,
+  runParseWorker,
+  watchStrayRejections,
+} from "@aa/sandbox";
 import type { Command } from "@commander-js/extra-typings";
 import { PARSE_WORKER_COMMAND } from "#src/wiring.ts";
 
@@ -17,13 +22,10 @@ export function registerParseWorker(program: Command): void {
         process.exitCode = 1;
         return;
       }
-      // PDF.js prefetches page objects without awaiting them, so a damaged PDF can leave a
-      // rejected promise behind after the parse has settled. In this one-shot child that must
-      // not end the process before the reply is written; the parse's own result decides it.
-      process.on("unhandledRejection", () => undefined);
       await runParseWorker(createParserRegistry(BUILT_IN_PARSERS), {
         stdin: Bun.stdin.stream(),
         writeStdout: (bytes) => Bun.write(Bun.stdout, bytes),
+        strayRejectionSeen: watchStrayRejections(),
       });
     });
 }

@@ -79,8 +79,8 @@ async function readPages(bytes: Uint8Array): Promise<Result<string[]>> {
 /**
  * PDF through the PDF.js build that unpdf ships (imported as `unpdf/pdfjs`; unpdf's own entry
  * resolves `pdfjs-dist` with `import.meta.resolve`, which the compiled binary's bytecode build
- * rejects). PDF.js is loaded on first use, so only the parse worker pays for it. Per page, one segment per block of lines, with the page number and the block's line
- * range within the page.
+ * rejects). PDF.js is loaded on first use, so only the parse worker pays for it. Per page, one
+ * segment per block of lines, with the page number and the block's line range within the page.
  */
 export const pdfParser: ParserPort = {
   mediaType: PDF,

@@ -1,4 +1,4 @@
-import type { Cell, CellValue } from "hucre";
+import type { CellValue } from "hucre";
 
 const MIDNIGHT_UTC = /T00:00:00\.000Z$/;
 
@@ -9,13 +9,13 @@ function dateText(date: Date): string {
   return MIDNIGHT_UTC.test(iso) ? iso.slice(0, 10) : iso;
 }
 
-function valueText(value: CellValue | undefined): string {
+/**
+ * What a reader sees in a cell, from the value the file stores; for a formula that is its cached
+ * result, since formulas are never evaluated.
+ */
+export function cellText(value: CellValue | undefined): string {
   if (value === null || value === undefined) return "";
   if (value instanceof Date) return dateText(value);
   if (typeof value === "boolean") return value ? "TRUE" : "FALSE";
   return String(value);
 }
-
-/** What a reader sees in a cell: a formula's cached result, else the stored value. */
-export const cellText = (cell: Cell): string =>
-  valueText(cell.formula === undefined ? cell.value : (cell.formulaResult ?? cell.value));

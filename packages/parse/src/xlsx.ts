@@ -1,47 +1,48 @@
 import { fromPromise, ok, type ParsedSegment, type ParserPort } from "@aa/core";
-import { type Cell, readXlsx, type Sheet } from "hucre";
 import { toParseFailed } from "#src/failures.ts";
 import { cellText } from "#src/sheet/cell-text.ts";
-import { type CellText, rowSegment } from "#src/sheet/row-segment.ts";
+import { rowSegment } from "#src/sheet/row-segment.ts";
 
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-/** Cells keyed `"row,col"` (0-based, as hucre's sparse read returns them), grouped by row. */
-function cellsByRow(cells: ReadonlyMap<string, Cell>): Map<number, CellText[]> {
-  const rows = new Map<number, CellText[]>();
-  for (const [key, cell] of cells) {
-    const [row, col] = key.split(",").map(Number) as [number, number];
-    const list = rows.get(row) ?? [];
-    list.push({ col, text: cellText(cell) });
-    rows.set(row, list);
-  }
-  return rows;
-}
+/**
+ * A strict read of every sheet that keeps at most one cell (`range`). It checks each part's
+ * CRC, decodes UTF-8 strictly and refuses XML cut off inside a tag, none of which the row stream
+ * does, so a damaged sheet still fails as it did before streaming. It also names the sheets.
+ * Neither read checks that every element closes: a sheet cut off between two tags reads as the
+ * rows before the cut.
+ */
+const STRICT_CHECK = { sparse: true, range: "A1:A1" } as const;
 
-/** A sheet's name, then one segment per row with text, all on page `page`. */
-function sheetSegments(sheet: Sheet, page: number): ParsedSegment[] {
-  const segments: ParsedSegment[] = sheet.name === "" ? [] : [{ text: sheet.name, page }];
-  const rows = cellsByRow(sheet.cells ?? new Map());
-  for (const row of [...rows.keys()].sort((a, b) => a - b)) {
-    const cells = (rows.get(row) ?? []).sort((a, b) => a.col - b.col);
-    const segment = rowSegment(row, cells);
-    if (segment !== undefined) segments.push({ ...segment, page });
+/**
+ * Every sheet's name and text, streamed a row at a time, so memory follows the rows in flight and
+ * not every cell of the workbook at once.
+ */
+async function workbookSegments(bytes: Uint8Array): Promise<ParsedSegment[]> {
+  const { readXlsx, streamXlsxRows } = await import("hucre/xlsx");
+  const { sheets } = await readXlsx(bytes, STRICT_CHECK);
+  const segments: ParsedSegment[] = [];
+  for (const [index, { name }] of sheets.entries()) {
+    const page = index + 1;
+    if (name !== "") segments.push({ text: name, page });
+    for await (const row of streamXlsxRows(bytes, { sheet: index })) {
+      const segment = rowSegment(row.index, row.values.map(cellText));
+      if (segment !== undefined) segments.push({ ...segment, page });
+    }
   }
   return segments;
 }
 
 /**
  * XLSX through hucre: each worksheet is a page, numbered in tab order from 1. A sheet's name is
- * its first segment, then each row with text is one segment with its cell range. The read is
- * sparse, so memory follows the cells the file holds, not their bounding box; formulas give their
- * cached results and are never evaluated.
+ * its first segment, then each row with text, in the order the file stores them, is one segment
+ * with its cell range. Formulas give their cached results and are never evaluated. hucre is
+ * loaded on first use, so only the parse worker pays for it.
  */
 export const xlsxParser: ParserPort = {
   mediaType: XLSX,
   async parse(bytes) {
-    const read = await fromPromise(readXlsx(bytes, { sparse: true }), toParseFailed);
-    if (!read.ok) return read;
-    const segments = read.value.sheets.flatMap((sheet, i) => sheetSegments(sheet, i + 1));
-    return ok({ mediaType: XLSX, segments });
+    const read = await fromPromise(workbookSegments(bytes), toParseFailed);
+    return read.ok ? ok({ mediaType: XLSX, segments: read.value }) : read;
   },
 };

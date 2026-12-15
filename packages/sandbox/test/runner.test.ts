@@ -40,6 +40,17 @@ describe("parseInSandbox: an honest worker", () => {
   });
 });
 
+describe("parseInSandbox: a rejection nobody handles in the worker", () => {
+  test("one left behind while the parse runs fails the parse", async () => {
+    await expectFailure(runHostile("stray-during"), "parse_failed");
+  });
+
+  test("one left behind after the parse settled neither ends the worker nor changes the result", async () => {
+    const result = await runHostile("stray-after");
+    expect(result.ok && result.value.segments[0]?.text).toBe(new TextDecoder().decode(SAMPLE));
+  });
+});
+
 describe("parseInSandbox: limits", () => {
   test("defaults follow the spec in decimal MB: 60 s, 512 MB RSS, 200 MB input", () => {
     expect(DEFAULT_SANDBOX_LIMITS).toMatchObject({

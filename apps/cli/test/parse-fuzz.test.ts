@@ -44,6 +44,20 @@ describe("every parser runs in the sandbox child", () => {
   });
 });
 
+describe("memory through the compiled binary", () => {
+  test("a 10 MB quoted CSV field parses well inside a 200 MB watchdog", async () => {
+    const unit = 'synthetic note, with a ""quote""\r\nand a line break ';
+    const field = unit.repeat(Math.ceil(10_000_000 / unit.length));
+    const bytes = new TextEncoder().encode(`id,note\n1,"${field}"\n`);
+    const result = await parseInSandbox(
+      { mediaType: "text/csv", bytes },
+      { command: COMMANDS.compiled, limits: { maxRssBytes: 200_000_000 } },
+    );
+    const expected = `1\t${field.replaceAll('""', '"').replaceAll("\r\n", "\n")}`;
+    expect(result.ok && result.value.segments[1]?.text === expected).toBe(true);
+  }, 30_000);
+});
+
 describe("fuzzing through the compiled binary (fast-check)", () => {
   for (const { file, parser } of FIXTURES) {
     test(`${parser.mediaType}: garbage and mutated ${file} always come back as a Result`, async () => {

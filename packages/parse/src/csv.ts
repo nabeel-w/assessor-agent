@@ -9,8 +9,7 @@ function csvSegments(text: string): ParsedSegment[] {
   const segments: ParsedSegment[] = [];
   let row = 0;
   for (const record of csvRecords(text)) {
-    const cells = record.fields.map((field, col) => ({ col, text: field }));
-    const segment = rowSegment(row, cells);
+    const segment = rowSegment(row, record.fields);
     if (segment !== undefined) {
       segments.push({ ...segment, lineStart: record.lineStart, lineEnd: record.lineEnd });
     }

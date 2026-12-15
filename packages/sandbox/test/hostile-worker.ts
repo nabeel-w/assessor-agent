@@ -7,6 +7,7 @@ import { ok, type ParserPort } from "@aa/core";
 import { encodeFrame, framePrefix } from "#src/framing.ts";
 import { encodeResponse, successResponse } from "#src/protocol.ts";
 import { createParserRegistry } from "#src/registry.ts";
+import { watchStrayRejections } from "#src/stray-rejections.ts";
 import { runParseWorker } from "#src/worker.ts";
 
 const MiB = 1024 * 1024;
@@ -15,7 +16,7 @@ const write = (bytes: Uint8Array) => Bun.write(Bun.stdout, bytes);
 const writeJsonFrame = (value: unknown) =>
   write(encodeFrame(encoder.encode(JSON.stringify(value))));
 const textResponse = (text: string) =>
-  encodeResponse(successResponse({ mediaType: "text/plain", segments: [{ text }] }));
+  Buffer.concat(encodeResponse(successResponse({ mediaType: "text/plain", segments: [{ text }] })));
 const hang = () => setInterval(() => undefined, 1_000);
 const [, , modeName = "", kind = "", heartbeatPath = ""] = process.argv;
 
@@ -41,12 +42,38 @@ const echoParser: ParserPort = {
     ok({ mediaType: "text/plain", segments: [{ text: new TextDecoder().decode(bytes) }] }),
 };
 
+/**
+ * The echo parser, but leaving a rejected promise nobody handles behind: while it still runs
+ * (it rejects, then waits before resolving), or once it has resolved (on a later timer).
+ */
+const strayDuring: ParserPort = {
+  ...echoParser,
+  parse: async (bytes) => {
+    Promise.reject(new Error("synthetic stray rejection"));
+    await Bun.sleep(20);
+    return echoParser.parse(bytes);
+  },
+};
+const strayAfter: ParserPort = {
+  ...echoParser,
+  parse: async (bytes) => {
+    setTimeout(() => Promise.reject(new Error("synthetic stray rejection")), 0);
+    return echoParser.parse(bytes);
+  },
+};
+
+/** The real worker loop, wired as `aa __parse` wires it, around one parser. */
+const worker = (parser: ParserPort) => () =>
+  runParseWorker(createParserRegistry([parser]), {
+    stdin: Bun.stdin.stream(),
+    writeStdout: write,
+    strayRejectionSeen: watchStrayRejections(),
+  });
+
 const modes: Record<string, () => unknown> = {
-  honest: () =>
-    runParseWorker(createParserRegistry([echoParser]), {
-      stdin: Bun.stdin.stream(),
-      writeStdout: write,
-    }),
+  honest: worker(echoParser),
+  "stray-during": worker(strayDuring),
+  "stray-after": worker(strayAfter),
   env: () => write(textResponse(JSON.stringify(Object.keys(process.env).sort()))),
   hang,
   heartbeat,
