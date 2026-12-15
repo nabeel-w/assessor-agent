@@ -31,12 +31,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      # All actions use majors that run on Node 24 (Node 20 is deprecated on runners).
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       # Bun is pinned in .bun-version (Platform matrix, build rules).
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
@@ -51,13 +54,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
       # Bun keeps the per-target runtimes it downloads for --compile in the same cache folder, so
       # this key also covers them; a Bun upgrade (.bun-version) starts a fresh cache.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
@@ -66,49 +71,49 @@ jobs:
       # tools/build runs the exact build command from the spec for each target.
       - run: bun run build:all
       # One artefact per target: the binary and its linked source map.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-linux-x64
           path: dist/bun-linux-x64/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-linux-arm64
           path: dist/bun-linux-arm64/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-linux-x64-musl
           path: dist/bun-linux-x64-musl/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-linux-arm64-musl
           path: dist/bun-linux-arm64-musl/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-darwin-x64
           path: dist/bun-darwin-x64/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-darwin-arm64
           path: dist/bun-darwin-arm64/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-windows-x64
           path: dist/bun-windows-x64/
           if-no-files-found: error
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: aa-bun-windows-arm64
           path: dist/bun-windows-arm64/
@@ -138,7 +143,7 @@ jobs:
     env:
       AA: bin/${{ matrix.binary }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: aa-${{ matrix.target }}
           path: bin
@@ -179,7 +184,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: aa-${{ matrix.target }}
           path: bin
