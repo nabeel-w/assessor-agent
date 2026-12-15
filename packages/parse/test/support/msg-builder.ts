@@ -10,14 +10,15 @@ export interface MsgSpec {
   readonly attachments?: readonly { readonly name: string; readonly data: Uint8Array }[];
 }
 
-interface Node {
+/** One storage or stream of a compound file, with what it holds. */
+export interface Node {
   readonly name: string;
   readonly type: TypeEnum;
   readonly data?: Uint8Array;
   readonly children?: readonly Node[];
 }
 
-const unicode = (tag: string, text: string): Node => ({
+export const unicode = (tag: string, text: string): Node => ({
   name: `__substg1.0_${tag}001F`,
   type: TypeEnum.DOCUMENT,
   data: new Uint8Array(Buffer.from(text, "utf16le")),
@@ -43,6 +44,9 @@ function flatten(root: Node) {
   return entries;
 }
 
+/** Writes a compound file with `root` as its root storage, with msgreader's own CFB writer. */
+export const burnTree = (root: Node): Uint8Array => burn(flatten(root));
+
 /** Builds a `.msg` (a compound file) in memory with msgreader's own CFB writer. */
 export function buildMsg(spec: MsgSpec): Uint8Array {
   const fields: [string, string | undefined][] = [
@@ -61,16 +65,14 @@ export function buildMsg(spec: MsgSpec): Uint8Array {
       ],
     }),
   );
-  return burn(
-    flatten({
-      name: "Root Entry",
-      type: TypeEnum.ROOT,
-      children: [
-        ...fields.flatMap(([tag, text]) => (text === undefined ? [] : [unicode(tag, text)])),
-        ...attachments,
-      ],
-    }),
-  );
+  return burnTree({
+    name: "Root Entry",
+    type: TypeEnum.ROOT,
+    children: [
+      ...fields.flatMap(([tag, text]) => (text === undefined ? [] : [unicode(tag, text)])),
+      ...attachments,
+    ],
+  });
 }
 
 /**

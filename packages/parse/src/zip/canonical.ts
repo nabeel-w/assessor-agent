@@ -1,9 +1,8 @@
+import { LOCAL_BYTES, LOCAL_SIGNATURE } from "#src/zip/local-header.ts";
 import type { ZipItem } from "#src/zip/verify.ts";
 
-const LOCAL_SIGNATURE = 0x04034b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
-const LOCAL_BYTES = 30;
 const CENTRAL_BYTES = 46;
 const EOCD_BYTES = 22;
 const U16_MAX = 0xffff;

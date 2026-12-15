@@ -1,5 +1,5 @@
 import { type MediaType, PARSE_LIMITS } from "@aa/core";
-import { MEDIA } from "#src/media-types.ts";
+import { MEDIA, ZIP_DOCUMENTS } from "#src/media-types.ts";
 import { looksLikeEmail } from "#src/sniff-text.ts";
 import { readCentralDirectory } from "#src/zip/central-directory.ts";
 
@@ -43,6 +43,10 @@ function hasPdfHeader(bytes: Uint8Array): boolean {
   return false;
 }
 
+/** True if `bytes` start with a zip's local header or (for an empty zip) end record signature. */
+export const hasZipMagic = (bytes: Uint8Array) =>
+  ZIP_MAGIC.some((magic) => startsWith(bytes, magic));
+
 /** DOCX, XLSX and PPTX are zips; the parts their central directory names tell them apart. */
 function zipFlavour(bytes: Uint8Array): MediaType {
   const directory = readCentralDirectory(bytes, PARSE_LIMITS.maxEntries);
@@ -50,10 +54,7 @@ function zipFlavour(bytes: Uint8Array): MediaType {
   const decoder = new TextDecoder();
   const names = new Set(directory.value.entries.map((entry) => decoder.decode(entry.nameBytes)));
   if (!names.has("[Content_Types].xml")) return MEDIA.zip;
-  if (names.has("word/document.xml")) return MEDIA.docx;
-  if (names.has("xl/workbook.xml")) return MEDIA.xlsx;
-  if (names.has("ppt/presentation.xml")) return MEDIA.pptx;
-  return MEDIA.zip;
+  return ZIP_DOCUMENTS.find((document) => names.has(document.marker))?.mediaType ?? MEDIA.zip;
 }
 
 function cfbFlavour(bytes: Uint8Array): MediaType {
@@ -88,7 +89,7 @@ function textFlavour(bytes: Uint8Array): MediaType {
  */
 export function sniffMediaType(bytes: Uint8Array): MediaType {
   for (const [magic, mediaType] of MAGIC) if (startsWith(bytes, magic)) return mediaType;
-  if (ZIP_MAGIC.some((magic) => startsWith(bytes, magic))) return zipFlavour(bytes);
+  if (hasZipMagic(bytes)) return zipFlavour(bytes);
   if (startsWith(bytes, CFB_MAGIC)) return cfbFlavour(bytes);
   if (hasPdfHeader(bytes)) return MEDIA.pdf;
   return textFlavour(bytes);

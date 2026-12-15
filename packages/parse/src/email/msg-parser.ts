@@ -25,14 +25,15 @@ async function bodyText(data: FieldsData): Promise<string> {
 type Reader = InstanceType<typeof MsgReader>;
 
 /**
- * The message, once its header fits the file and no two of its chains share a sector: sharing is
- * refused as a bomb (a broken limit), before msgreader reads or rebuilds any stream.
+ * The message, once its header fits the file, no two of its chains share a sector and no
+ * directory entry has two parents: sharing, and a directory past its cap, is refused as a bomb
+ * (a broken limit), before msgreader reads or rebuilds any stream.
  */
 function readMessage(bytes: Uint8Array): Result<{ reader: Reader; data: FieldsData }> {
   if (!cfbHeaderFits(bytes)) return err(PARSE_ERRORS.unreadable);
   const chains = cfbChains(bytes);
   if (chains !== "ok")
-    return err(chains === "shared" ? PARSE_ERRORS.limit : PARSE_ERRORS.unreadable);
+    return err(chains === "broken" ? PARSE_ERRORS.unreadable : PARSE_ERRORS.limit);
   try {
     const reader = new MsgReader(new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength));
     const data = reader.getFileData();

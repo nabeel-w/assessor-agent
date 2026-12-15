@@ -271,3 +271,25 @@ export function emptyDescriptorEntry(): Uint8Array {
 /** Honest documents: a DOCX, and an XLSX whose entries set the data-descriptor flag. */
 export const honestDocx = () => honest(docxParts("Synthetic policy text"));
 export const honestStreamedXlsx = () => honest(xlsxParts("Synthetic cell"), true);
+
+/**
+ * A streamed zip with a local record its directory does not list right after the first entry's
+ * data descriptor, where a streaming reader (Java's `ZipInputStream`) looks for the next entry.
+ */
+export function hiddenAfterDescriptor(): Uint8Array {
+  const parts = deflated([
+    ["a.txt", "a"],
+    ["hidden.exe", "MZ"],
+    ["b.txt", "b"],
+  ]);
+  const [first, hidden, last] = parts as [Part, Part, Part];
+  const flags = 0x0808;
+  const streamed = (part: Part) =>
+    concat([localRecord(part, { flags, localSizes: 0 }), descriptor(part)]);
+  const { bytes, offsets, end } = laidOut([streamed(first), localRecord(hidden), streamed(last)]);
+  const directory = concat([
+    centralRecord(first, offsets[0] as number, { flags }),
+    centralRecord(last, offsets[2] as number, { flags }),
+  ]);
+  return concat([bytes, directory, endRecord(2, directory.byteLength, end)]);
+}

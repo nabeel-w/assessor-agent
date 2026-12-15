@@ -7,8 +7,8 @@ import { ExpansionBudget } from "#src/tree/budget.ts";
 import { verifyZipContainer } from "#src/zip/verify.ts";
 import { canonicalLeaf, isCanonical } from "./support/canonical-leaf.ts";
 import { FIXTURES } from "./support/fixtures.ts";
-import { errorCode, expectOk } from "./support/parse.ts";
-import { buildZip, concat, nestZip, type ZipSpec } from "./support/zip-builder.ts";
+import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
+import { buildZip, concat, dropFirstRecord, nestZip, type ZipSpec } from "./support/zip-builder.ts";
 
 const UNREADABLE = "INTERNAL_PARSE_FAILED";
 const LIMIT = "SECURITY_LIMIT_EXCEEDED";
@@ -62,6 +62,7 @@ describe("the leaf parser reads only the canonical copy of what was checked", ()
     const verified = verify(original);
     if (!verified.ok) throw new Error(verified.error.code);
     const canonical = verified.value.bytes;
+    expect(verified.value.unlisted).toEqual([]);
     expect(canonical.byteLength).toBeLessThanOrEqual(original.byteLength);
     expect(isCanonical(canonical)).toBe(true);
     expect(unzipSync(canonical)).toEqual(unzipSync(original));
@@ -116,14 +117,30 @@ function patched(bytes: Uint8Array, edits: readonly [number, number, 8 | 16 | 32
   return out;
 }
 
+/** Where the local header of entry `index` of a zip that `buildZip` wrote starts. */
+const localAt = (bytes: Uint8Array, index: number) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset);
+  let at = 0;
+  for (let i = 0; i < index; i++) {
+    at += 30 + view.getUint16(at + 26, true) + view.getUint32(at + 18, true);
+  }
+  return at;
+};
+
 const firstCentral = (bytes: Uint8Array) =>
   new DataView(bytes.buffer, bytes.byteOffset).getUint32(bytes.byteLength - 6, true);
 
 describe("zip layouts no honest writer produces are refused", () => {
   const base = docx();
   const central = firstCentral(base);
+  const nonAscii = docx({ name: "café.xml", data: "x" });
   const cases: [string, Uint8Array][] = [
-    ["a local header whose flags differ", patched(base, [[6, 0, 16]])],
+    ["a local header that adds a data descriptor", patched(base, [[6, 0x0808, 16]])],
+    ["a local header that adds encryption", patched(base, [[6, 0x0801, 16]])],
+    [
+      "a local header whose UTF-8 flag differs on a name past ASCII",
+      patched(nonAscii, [[localAt(nonAscii, 3) + 6, 0, 16]]),
+    ],
     ["a local header whose method differs", patched(base, [[8, 0, 16]])],
     ["a local header whose name differs", patched(base, [[30, 0x5c, 8]])],
     [
@@ -165,6 +182,17 @@ describe("zip layouts no honest writer produces are refused", () => {
   test("an honest DOCX built the same way passes", async () => {
     expect(errorCode(await parseWithLeaves(base, MEDIA.docx).result)).toBe("ok");
   });
+
+  test("local flags may differ from the central ones in the bits no reader takes from them", async () => {
+    // Deflate options (bits 1 and 2), and the UTF-8 flag on an all-ASCII name.
+    for (const flags of [0x0806, 0x0000, 0x0002]) {
+      const bytes = patched(base, [[6, flags, 16]]);
+      expect(errorCode(await parseWithLeaves(bytes, MEDIA.docx).result)).toBe("ok");
+      expect(
+        errorCode(await parseBytes(patched(buildZip([{ name: "a.txt" }]), [[6, flags, 16]]))),
+      ).toBe("ok");
+    }
+  });
 });
 
 describe("files a document holds outside its package are listed, unread", () => {
@@ -186,14 +214,27 @@ describe("files a document holds outside its package are listed, unread", () => 
     expect(calls()).toHaveLength(1);
   });
 
-  test("inside a zip, and refused if its name is unsafe", async () => {
+  test("with local records its directory does not list, recorded as refused", async () => {
+    const hidden = buildZip([
+      { name: "hidden.exe", data: "MZ" },
+      { name: "[Content_Types].xml", data: "<Types/>" },
+      { name: "word/document.xml", data: "<w:document/>" },
+    ]);
+    const { result, calls } = parseWithLeaves(dropFirstRecord(hidden), MEDIA.zip);
+    expect(expectOk(await result).entries).toEqual([
+      { path: ["hidden.exe"], status: "refused", mediaType: MEDIA.unknown, segments: [] },
+    ]);
+    expect(calls()).toHaveLength(1);
+  });
+
+  test("inside a zip, and under a placeholder if its name is unsafe", async () => {
     const inner = docx(payload, { name: "../escape.txt" });
     const { result } = parseWithLeaves(buildZip([{ name: "r.docx", data: inner }]), MEDIA.zip);
     const entries = expectOk(await result).entries ?? [];
-    expect(entries.map((entry) => [entry.path, entry.status])).toEqual([
-      [["r.docx"], "parsed"],
-      [["r.docx", "payload.exe"], "unsupported"],
-      [["r.docx", "entry-2"], "refused"],
+    expect(entries.map((entry) => [entry.path, entry.status, entry.nameWithheld])).toEqual([
+      [["r.docx"], "parsed", undefined],
+      [["r.docx", "payload.exe"], "unsupported", undefined],
+      [["r.docx", "entry-2"], "unsupported", true],
     ]);
   });
 
@@ -202,5 +243,19 @@ describe("files a document holds outside its package are listed, unread", () => 
       nestZip(buildZip([{ name: "r.docx", data: inner }]), "z.zip", 2);
     expect(errorCode(await parseWithLeaves(deep(docx()), MEDIA.zip).result)).toBe("ok");
     expect(errorCode(await parseWithLeaves(deep(docx(payload)), MEDIA.zip).result)).toBe(LIMIT);
+  });
+
+  test("a sensitivity label and a signature are package parts: a labelled DOCX parses at depth", async () => {
+    const label = { name: "docMetadata/LabelInfo.xml", data: "<clbl:labelList/>" };
+    const signed = docx(label, { name: "_xmlsignatures/origin.sigs", data: "" });
+    const deep = nestZip(buildZip([{ name: "r.docx", data: signed }]), "z.zip", 2);
+    const { result, calls } = parseWithLeaves(deep, MEDIA.zip);
+    const entries = expectOk(await result).entries ?? [];
+    expect(entries.map((entry) => [entry.path, entry.status])).toEqual([
+      [["z.zip"], "parsed"],
+      [["z.zip", "z.zip"], "parsed"],
+      [["z.zip", "z.zip", "r.docx"], "parsed"],
+    ]);
+    expect(calls()).toHaveLength(1);
   });
 });

@@ -3,6 +3,7 @@ import MsgReaderModule from "@kenjiuno/msgreader";
 import { msgReaderClass } from "#src/email/msg-reader.ts";
 import { MEDIA } from "#src/media-types.ts";
 import { buildMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
+import { doublingDirectoryMsg, sharedSubtreeMsg } from "./support/msg-dag.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
 import { buildZip } from "./support/zip-builder.ts";
@@ -42,12 +43,16 @@ describe(".msg", () => {
     ]);
   });
 
-  test("refuses an attachment with an unsafe name and counts attachment bytes", async () => {
+  test("withholds an unsafe attachment name and counts attachment bytes", async () => {
     const msg = buildMsg({
       subject: "s",
       attachments: [{ name: "C:\\evil.txt", data: encode("x") }],
     });
-    expect(expectOk(await parseBytes(msg)).entries?.[0]?.status).toBe("refused");
+    expect(expectOk(await parseBytes(msg)).entries?.[0]).toMatchObject({
+      path: ["entry-1"],
+      nameWithheld: true,
+      status: "parsed",
+    });
     const big = buildMsg({
       subject: "s",
       attachments: [{ name: "a.txt", data: encode("x".repeat(100)) }],
@@ -95,6 +100,29 @@ describe(".msg", () => {
       const shared = sharedChainMsg(3, size);
       expect(errorCode(await parseBytes(shared, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
     }
+  });
+
+  test("refuses storages that share a subtree as a bomb, before msgreader reads them", async () => {
+    for (const embedded of [false, true]) {
+      // One storage reaching the stream parses; fifty reaching it through one shared link do not.
+      expect(errorCode(await parseBytes(sharedSubtreeMsg(1, 64 * 1024, embedded)))).toBe("ok");
+      const shared = sharedSubtreeMsg(50, 64 * 1024, embedded);
+      expect(errorCode(await parseBytes(shared, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
+    }
+  });
+
+  test("refuses a directory whose storages double at each level, in time linear in the file", async () => {
+    const started = performance.now();
+    const doubling = doublingDirectoryMsg(30);
+    expect(errorCode(await parseBytes(doubling, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  test("a directory link to no entry is unreadable, before msgreader", async () => {
+    const msg = sampleMsg();
+    const [subject] = directoryEntries(msg, "__substg1.0_0037001F");
+    new DataView(msg.buffer).setInt32((subject as number) + 0x48, 0x7fff, true);
+    expect(errorCode(await parseBytes(msg, MEDIA.msg))).toBe("INTERNAL_PARSE_FAILED");
   });
 
   test("a stream longer than its sector chain is unreadable, before msgreader", async () => {

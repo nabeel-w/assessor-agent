@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
+import { UTF8_FLAG } from "#src/zip/local-header.ts";
 
 /** One file record of a zip's central directory. Sizes are declared, so never trusted alone. */
 export interface ZipEntry {
@@ -165,7 +166,7 @@ function readEntry(data: DataView, bytes: Uint8Array, at: number, end: number) {
   if (!applyZip64(data, nameEnd, nameEnd + extraLength, sizes)) return undefined;
   const entry: ZipEntry = {
     nameBytes: bytes.subarray(at + CENTRAL_BYTES, nameEnd),
-    utf8: (flags & 0x0800) !== 0,
+    utf8: (flags & UTF8_FLAG) !== 0,
     flags,
     method: data.getUint16(at + 10, true),
     crc32: data.getUint32(at + 16, true),

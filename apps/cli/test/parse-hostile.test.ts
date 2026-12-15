@@ -10,7 +10,7 @@ import {
 } from "./parse-fixtures.ts";
 
 describe("hostile files through the sandbox (P2-T4)", () => {
-  test("an archive named as text is sniffed, opened and its unsafe name refused", async () => {
+  test("an archive named as text is sniffed, opened and its unsafe name withheld", async () => {
     const result = await parseFixture("sample.zip", "text/plain");
     if (!result.ok) throw new Error(result.error.code);
     expect(result.value.mediaType).toBe("application/zip");
