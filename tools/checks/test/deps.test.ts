@@ -77,6 +77,24 @@ describe("check:deps", () => {
     ]);
   });
 
+  test("lets only the audit package's product code import @aa/store/audit", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/audit/src/ok.ts": 'import { AUDIT_TABLE } from "@aa/store/audit";\n',
+        "packages/ingest/src/bad.ts": 'import { writeAuditSeal } from "@aa/store/audit";\n',
+        "packages/ingest/test/ok.test.ts": 'import { AUDIT_TABLE } from "@aa/store/audit";\n',
+      }),
+    );
+    expect(report.violations).toEqual([
+      {
+        file: "packages/ingest/src/bad.ts",
+        line: 1,
+        rule: "deps/restricted-entry",
+        message: '"@aa/store/audit" is for packages/audit only',
+      },
+    ]);
+  });
+
   test("allows every import the graph lists", () => {
     const report = checkDeps(
       repoWith({

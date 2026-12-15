@@ -2,8 +2,9 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDatabase } from "#src/database.ts";
-import { MIGRATIONS, TABLES } from "#src/index.ts";
+import { MIGRATIONS } from "#src/index.ts";
 import { type Migration, migrate, schemaVersion } from "#src/migrate.ts";
+import { TABLES } from "#src/tables.ts";
 import { errorCode, tempDataRoot, unwrap } from "./support/session.ts";
 
 const tableNames = (db: Database): string[] =>

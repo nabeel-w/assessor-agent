@@ -18,11 +18,21 @@ const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
 
 const row = (label: string, value: string): string => `  ${label.padEnd(12)}${value}\n`;
 
+const VERDICT: Record<AuditVerifyReport["status"], string> = {
+  intact: "intact",
+  consistent: "consistent, but NOT verified: no public key was given",
+  tampered: "TAMPERED",
+};
+
+/** What `consistent` does not prove, said plainly. */
+const UNPINNED_WARNING =
+  "  The seal was checked with its own key. Anyone with write access to the data folder could\n" +
+  "  write a new log and sign it with their own key. Pass --public-key from a trusted copy.\n";
+
 /** Plain-text `aa audit verify`: the verdict, the first problem if any, then what was checked. */
 export function renderAuditVerifyText(report: AuditVerifyReport): string {
-  const lines = [
-    `Audit log of engagement ${report.engagementId}: ${report.status === "intact" ? "intact" : "TAMPERED"}\n`,
-  ];
+  const lines = [`Audit log of engagement ${report.engagementId}: ${VERDICT[report.status]}\n`];
+  if (report.status === "consistent") lines.push(UNPINNED_WARNING);
   if (report.problem !== null) {
     const at = report.problem.seq === null ? "" : ` (entry ${report.problem.seq})`;
     lines.push(row("problem", `${PROBLEM_TEXT[report.problem.kind]}${at}`));

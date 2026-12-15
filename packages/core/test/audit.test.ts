@@ -39,6 +39,15 @@ describe("audit events", () => {
     expect(AuditEvent.safeParse(swapped).success).toBe(false);
     expect(AuditEvent.safeParse({ action: "made.up", payload: {} }).success).toBe(false);
   });
+
+  test("a recovery records the head that was signed before it", () => {
+    const signedBefore = { signedEntries: 3, signedHead: "a".repeat(64) };
+    const resealed = { action: "audit.resealed", payload: { entries: 1, ...signedBefore } };
+    expect(AuditEvent.safeParse(resealed).success).toBe(true);
+    for (const payload of [{ entries: 1 }, { entries: 1, signedEntries: 3 }]) {
+      expect(AuditEvent.safeParse({ action: "audit.resealed", payload }).success).toBe(false);
+    }
+  });
 });
 
 describe("a stored audit entry", () => {

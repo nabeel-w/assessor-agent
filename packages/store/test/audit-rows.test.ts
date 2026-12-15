@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { EngagementId } from "@aa/core";
-import { AUDIT_TABLE, ENGAGEMENT_TABLE, openSealedReader, openStore } from "#src/index.ts";
+import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
+import { ENGAGEMENT_TABLE, openSealedReader, openStore } from "#src/index.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
 import { auditRecord } from "./support/records.ts";
@@ -55,7 +56,7 @@ describe("sealed rows", () => {
     setLocked(true);
     expect(errorCode(store.sealedRows(AUDIT_TABLE, "seq"))).toBe("USER_ENGAGEMENT_LOCKED");
     expect(errorCode(await store.readSeal())).toBe("USER_ENGAGEMENT_LOCKED");
-    expect(errorCode(await store.writeSeal("{}"))).toBe("USER_ENGAGEMENT_LOCKED");
+    expect(errorCode(await writeAuditSeal(store, "{}"))).toBe("USER_ENGAGEMENT_LOCKED");
     setLocked(false);
     unwrap(await store.close());
   });
@@ -65,8 +66,8 @@ describe("the seal file", () => {
   test("reads null before the first seal, then the text written, private to the user", async () => {
     const { store } = await newStore();
     expect(unwrap(await store.readSeal())).toBeNull();
-    unwrap(await store.writeSeal('{"first":1}\n'));
-    unwrap(await store.writeSeal('{"second":2}\n'));
+    unwrap(await writeAuditSeal(store, '{"first":1}\n'));
+    unwrap(await writeAuditSeal(store, '{"second":2}\n'));
     expect(unwrap(await store.readSeal())).toBe('{"second":2}\n');
     if (posix) expect((await stat(store.paths.seal)).mode & 0o777).toBe(0o600);
     unwrap(await store.close());
@@ -75,7 +76,7 @@ describe("the seal file", () => {
   test("is written even after a crash left a partial seal", async () => {
     const { store } = await newStore();
     await writeFile(`${store.paths.seal}.partial`, "half a se");
-    unwrap(await store.writeSeal("whole\n"));
+    unwrap(await writeAuditSeal(store, "whole\n"));
     expect(unwrap(await store.readSeal())).toBe("whole\n");
     expect(await Bun.file(`${store.paths.seal}.partial`).exists()).toBe(false);
     unwrap(await store.close());
@@ -93,7 +94,7 @@ describe("the sealed reader", () => {
   test("reads the rows and the seal of a closed engagement with no session", async () => {
     const { store } = await newStore();
     const sealed = unwrap(await store.insert(AUDIT_TABLE, auditRecord()));
-    unwrap(await store.writeSeal("seal\n"));
+    unwrap(await writeAuditSeal(store, "seal\n"));
     unwrap(await store.close());
     const dataRoot = dirname(dirname(store.paths.root));
     const reader = unwrap(openSealedReader(dataRoot, store.engagementId));

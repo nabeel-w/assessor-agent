@@ -13,6 +13,10 @@ const PLANTED = [
   "Bearer PLANTEDtoken.0000000000",
   "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPLANTED\n-----END PRIVATE KEY-----",
   Array.from({ length: 17 }, () => "ABCD").join("-"),
+  // The same code as `parseRecoveryCode` also takes it: lowercase, unhyphenated, spaced.
+  "abcd".repeat(17),
+  Array.from({ length: 17 }, () => "abcd").join(" "),
+  Array.from({ length: 17 }, () => "AB CD").join(" - "),
 ];
 
 describe("secret redaction", () => {
@@ -42,5 +46,18 @@ describe("secret redaction", () => {
       list: [1, true, null, `x ${REDACTED}`],
       [REDACTED]: { n: 2 },
     });
+  });
+
+  test("reaches into objects with a null prototype", () => {
+    const secret = PLANTED[0] as string;
+    const inner = Object.assign(Object.create(null) as Record<string, unknown>, { name: secret });
+    const value = Object.assign(Object.create(null) as Record<string, unknown>, { inner });
+    expect(JSON.stringify(redactSecretsDeep(value))).not.toContain(secret);
+    expect(redactSecretsDeep(value)).toEqual({ inner: { name: REDACTED } });
+  });
+
+  test("leaves a SHA-256 hex digest alone (64 hex digits, shorter than a recovery code)", () => {
+    const digest = "ab".repeat(32);
+    expect(redactSecrets(`sha256 ${digest}`)).toBe(`sha256 ${digest}`);
   });
 });

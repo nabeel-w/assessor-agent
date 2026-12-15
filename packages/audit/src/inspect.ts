@@ -21,7 +21,8 @@ export interface Inspection {
  * the seal (its form, its engagement, its key, its signature), then the chain (chain.ts), then the
  * two together: the signed head must be the hash of the entry it counts, no signed entry may be
  * missing (truncation) and no entry may follow the signed head (a crashed append, or an older
- * seal put back). The first problem found is reported.
+ * seal put back). The first problem found is reported. With no public key pinned, a log that
+ * passes is only `consistent`: its seal was checked with the seal's own key.
  */
 export async function inspect(
   engagementId: EngagementId,
@@ -44,7 +45,7 @@ export async function inspect(
   })();
   const report: AuditVerifyReport = {
     engagementId,
-    status: problem === null ? "intact" : "tampered",
+    status: problem !== null ? "tampered" : pinned !== undefined ? "intact" : "consistent",
     entries: rows.length,
     signedEntries: signed?.entries ?? null,
     head: signed?.head ?? null,

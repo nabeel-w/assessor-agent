@@ -40,9 +40,18 @@ export const AuditEvent = z.discriminatedUnion("action", [
   event("engagement.locked", z.strictObject({ reason: z.enum(["manual", "idle"]) })),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
-   * written), each was authenticated with the data key, and the head was signed again.
+   * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was
+   * authenticated with the data key, and the head was signed again. `signedEntries` and
+   * `signedHead` are what the seal covered before, so the trail shows what was signed over.
    */
-  event("audit.resealed", z.strictObject({ entries: count.positive() })),
+  event(
+    "audit.resealed",
+    z.strictObject({
+      entries: count.positive(),
+      signedEntries: count.positive(),
+      signedHead: Sha256Hex,
+    }),
+  ),
 ]);
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type AuditAction = AuditEvent["action"];
@@ -115,7 +124,10 @@ export type AuditSigningKeyRecord = z.infer<typeof AuditSigningKeyRecord>;
 
 /** What `aa audit verify` found wrong, first problem only. */
 export const AuditProblemKind = z.enum([
-  /** No `audit/seal.json`, though the engagement exists. */
+  /**
+   * No `audit/seal.json`, though the engagement exists. Never recovered: `aa init` writes the
+   * first seal before the engagement counts as created, so a missing seal is tampering.
+   */
   "seal_missing",
   "seal_malformed",
   "seal_other_engagement",
@@ -134,7 +146,10 @@ export const AuditProblemKind = z.enum([
   "head_mismatch",
   /** Fewer entries than the seal signed: entries deleted from the end. */
   "truncated",
-  /** Entries after the signed head: a crashed append or an older seal put back. */
+  /**
+   * Entries after the signed head: a crashed append or an older seal put back. The next unlock
+   * signs at most one such entry, plus the `audit.resealed` entries of a crashed recovery.
+   */
   "unsigned_entries",
 ]);
 export type AuditProblemKind = z.infer<typeof AuditProblemKind>;
@@ -142,7 +157,13 @@ export type AuditProblemKind = z.infer<typeof AuditProblemKind>;
 /** `aa audit verify --json` (BUILD-SPEC Appendix B: one schema per command in core). */
 export const AuditVerifyReport = z.strictObject({
   engagementId: EngagementId,
-  status: z.enum(["intact", "tampered"]),
+  /**
+   * `intact`: every check passed against the public key given. `consistent`: every check passed,
+   * but no public key was given, so the seal was checked with its own key; that proves the log is
+   * self-consistent, not who signed it (anyone with file access could write and sign a new log).
+   * `tampered`: a check failed; `problem` says which.
+   */
+  status: z.enum(["intact", "consistent", "tampered"]),
   /** Entries found in the database. */
   entries: count,
   /** Entries the seal signed, once its signature verified. */

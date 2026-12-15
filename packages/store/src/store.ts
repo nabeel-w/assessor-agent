@@ -45,10 +45,8 @@ export interface EngagementStore {
    * `orderBy` (rows.ts): only for hashing into the signed audit chain.
    */
   sealedRows<S extends RecordSchema>(table: TableCodec<S>, orderBy: string): Result<SealedRow[]>;
-  /** The text of `audit/seal.json`, or null when there is none. */
+  /** The text of `audit/seal.json`, or null when there is none. (`@aa/store/audit` writes it.) */
   readSeal(): Promise<Result<string | null>>;
-  /** Replaces `audit/seal.json` atomically. */
-  writeSeal(text: string): Promise<Result<void>>;
   /** True when a row was deleted. */
   remove<S extends RecordSchema>(table: TableCodec<S>, id: string): Result<boolean>;
   /** Encrypts `source` to `evidence/<blob-id>.enc` under HKDF(DK, `file/<blob-id>`). */
@@ -84,6 +82,18 @@ const FOREIGN_ROW = aaError(
 );
 const removeFailed = ioError("Removing an evidence file failed");
 
+type SealWriter = (text: string) => Promise<Result<void>>;
+
+/**
+ * Each open store's seal writer, kept off the `EngagementStore` interface so that only
+ * `@aa/store/audit` (audit.ts) can reach it.
+ */
+const sealWriters = new WeakMap<EngagementStore, SealWriter>();
+
+/** The seal writer of a store `openStore` made; undefined for any other object. */
+export const sealWriterOf = (store: EngagementStore): SealWriter | undefined =>
+  sealWriters.get(store);
+
 /**
  * Every method checks the store first: after close it is INTERNAL_UNEXPECTED and while the
  * session is locked USER_ENGAGEMENT_LOCKED (BUILD-SPEC, Runtime rules), removal included.
@@ -108,7 +118,7 @@ function engagementStore(
     const sql = `DELETE FROM ${table.table} WHERE id = $id`;
     return run(() => db.query(sql).run({ id: rowId }).changes > 0);
   };
-  return {
+  const store: EngagementStore = {
     engagementId,
     paths,
     async insert(table, record) {
@@ -143,10 +153,6 @@ function engagementStore(
     async readSeal() {
       const usable = keys.usable();
       return usable.ok ? readSealFile(paths.seal) : usable;
-    },
-    async writeSeal(text) {
-      const usable = keys.usable();
-      return usable.ok ? writeSealFile(paths.seal, text) : usable;
     },
     remove(table, id) {
       const rowId = rowIdOf(table, id);
@@ -197,6 +203,11 @@ function engagementStore(
       return closing;
     },
   };
+  sealWriters.set(store, async (text) => {
+    const usable = keys.usable();
+    return usable.ok ? writeSealFile(paths.seal, text) : usable;
+  });
+  return store;
 }
 
 /**

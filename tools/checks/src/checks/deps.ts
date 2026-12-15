@@ -15,6 +15,17 @@ const withSlashes = (specifier: string) => specifier.replace(/\\+/g, "/");
 /** A package's test-support entry, for example `@aa/controls/testing`; test code only. */
 const TEST_SUPPORT = /^@aa\/[^/]+\/testing(?:\/|$)/;
 
+/**
+ * Package entries that only one workspace's product code may import. `@aa/store/audit` holds
+ * the audit table and the seal writer: any other package could break the audit log with them.
+ */
+const RESTRICTED_ENTRIES: readonly { readonly entry: string; readonly only: string }[] = [
+  { entry: "@aa/store/audit", only: "packages/audit" },
+];
+
+const restrictedEntryOf = (specifier: string) =>
+  RESTRICTED_ENTRIES.find(({ entry }) => specifier === entry || specifier.startsWith(`${entry}/`));
+
 function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
   for (const ref of extractImports(file.text)) {
@@ -37,6 +48,15 @@ function importViolations(file: SourceFile, allowed: ReadonlySet<string>): Viola
       });
     }
     const specifier = withSlashes(ref.specifier);
+    const restricted = restrictedEntryOf(specifier);
+    if (file.area === "src" && restricted !== undefined && file.workspace !== restricted.only) {
+      violations.push({
+        file: file.path,
+        line: ref.line,
+        rule: "deps/restricted-entry",
+        message: `"${ref.specifier}" is for ${restricted.only} only`,
+      });
+    }
     if (ABSOLUTE.test(specifier)) {
       violations.push({
         file: file.path,

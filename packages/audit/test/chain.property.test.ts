@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { EngagementId } from "@aa/core";
-import { AUDIT_TABLE, type SealedRow } from "@aa/store";
+import type { SealedRow } from "@aa/store";
+import { AUDIT_TABLE } from "@aa/store/audit";
 import fc from "fast-check";
 import { checkChain, genesisHash } from "#src/chain.ts";
 import { inspect } from "#src/inspect.ts";

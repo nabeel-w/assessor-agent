@@ -1,5 +1,6 @@
 import { type AuditVerifyReport, EngagementId, ok, type Result } from "@aa/core";
-import { AUDIT_TABLE, openSealedReader } from "@aa/store";
+import { openSealedReader } from "@aa/store";
+import { AUDIT_TABLE } from "@aa/store/audit";
 import { inspect, sealTextOf } from "#src/inspect.ts";
 
 export interface VerifyOptions {

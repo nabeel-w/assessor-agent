@@ -6,6 +6,7 @@
   "description": "the only SQL in the repo; migrations; encrypted row codecs; engagement folder layout",
   "exports": {
     ".": "./src/index.ts",
+    "./audit": "./src/audit.ts",
     "./testing": "./test/support/testing.ts"
   },
   "imports": {

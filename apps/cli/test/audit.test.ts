@@ -27,13 +27,24 @@ const verify = (...args: string[]) => runAa(["audit", "verify", "--data-dir", da
 const parseReport = (stdout: string): AuditVerifyReport => Report.parse(JSON.parse(stdout));
 
 describe("aa audit verify (end to end)", () => {
-  test("an untouched log is intact and exits 0, naming the seal's own key", async () => {
+  test("an untouched log with no key given is only consistent, says so and exits 1", async () => {
     const { code, stdout, stderr } = await verify("--engagement", intact.engagementId);
-    expect(code).toBe(0);
+    expect(code).toBe(1);
     expect(stderr).toBe("");
-    expect(stdout).toContain(`Audit log of engagement ${intact.engagementId}: intact`);
+    expect(stdout).toContain(
+      `Audit log of engagement ${intact.engagementId}: consistent, but NOT verified: no public key was given`,
+    );
+    expect(stdout).toContain("Pass --public-key from a trusted copy");
     expect(stdout).toContain("3, 3 signed");
     expect(stdout).toContain("compare with your recorded copy");
+  });
+
+  test("an untouched log checked against its key is intact and exits 0", async () => {
+    const args = ["--engagement", intact.engagementId, "--public-key", publicKey];
+    const { code, stdout } = await verify(...args);
+    expect(code).toBe(0);
+    expect(stdout).toContain(`Audit log of engagement ${intact.engagementId}: intact\n`);
+    expect(stdout).not.toContain("NOT verified");
   });
 
   test("with --public-key and --json, the report is one document and says it was pinned", async () => {
@@ -72,8 +83,8 @@ describe("aa audit verify (end to end)", () => {
   test("AA_DATA_DIR is the data root when --data-dir is not given", async () => {
     const args = ["audit", "verify", "--engagement", intact.engagementId, "--json"];
     const { code, stdout } = await runAa(args, { AA_DATA_DIR: dataRoot });
-    expect(code).toBe(0);
-    expect(parseReport(stdout).status).toBe("intact");
+    expect(code).toBe(1);
+    expect(parseReport(stdout)).toMatchObject({ status: "consistent", pinned: false });
   });
 
   test("an unknown engagement is a user error, as JSON with --json", async () => {
@@ -94,6 +105,9 @@ describe("aa audit verify (end to end)", () => {
     const { code, stderr } = await verify(...args);
     expect(code).toBe(1);
     expect(stderr).toContain("expected a 32-byte Ed25519 public key in base64");
+    const json = await verify(...args, "--json");
+    expect(json.code).toBe(1);
+    expect(AaErrorJson.parse(JSON.parse(json.stdout)).code).toBe("USER_INVALID_ARGUMENT");
   });
 
   test("--engagement is required", async () => {
@@ -141,5 +155,20 @@ describe("renderAuditVerifyText", () => {
     expect(text).toContain(": intact\n");
     expect(text).toContain(`  key         ${"b".repeat(64)} (the key given)\n`);
     expect(text).not.toContain("problem");
+  });
+
+  test("an unpinned check says plainly what it does not prove", () => {
+    const text = renderAuditVerifyText({
+      ...base,
+      status: "consistent",
+      problem: null,
+      signedEntries: 2,
+      head: "a".repeat(64),
+      signedAt: "2026-12-01T00:00:00.000Z",
+      publicKeyFingerprint: "b".repeat(64),
+    });
+    expect(text).toContain(": consistent, but NOT verified: no public key was given\n");
+    expect(text).toContain("could\n  write a new log and sign it with their own key");
+    expect(text).toContain("(the seal's own key: compare with your recorded copy");
   });
 });

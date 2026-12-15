@@ -4,13 +4,9 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { ChunkId, EvidenceFileId } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
-import {
-  AUDIT_TABLE,
-  CHUNKS_TABLE,
-  ENGAGEMENT_TABLE,
-  EVIDENCE_FILES_TABLE,
-  TABLES,
-} from "#src/index.ts";
+import { AUDIT_TABLE } from "#src/audit.ts";
+import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/index.ts";
+import { TABLES } from "#src/tables.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
 import { auditRecord, chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { bytesSource, collectingSink, newStore, tempDataRoot, unwrap } from "./support/session.ts";

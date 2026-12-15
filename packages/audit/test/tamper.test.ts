@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AuditProblemKind, AuditVerifyReport } from "@aa/core";
 import { createAuditSigningKey } from "@aa/crypto";
-import { AUDIT_TABLE, openSealedReader, type SealedRow } from "@aa/store";
+import { openSealedReader, type SealedRow } from "@aa/store";
+import { AUDIT_TABLE } from "@aa/store/audit";
 import { tempDataRoot } from "@aa/store/testing";
 import { entryHash } from "#src/chain.ts";
 import { verifyAuditLog } from "#src/index.ts";
@@ -68,7 +69,7 @@ test("the untouched copy verifies, pinned and unpinned", async () => {
   const pinned = await copied.verify();
   expect(pinned).toMatchObject({ status: "intact", entries: ENTRIES, pinned: true, problem: null });
   const unpinned = await copied.verify(null);
-  expect(unpinned).toMatchObject({ status: "intact", pinned: false });
+  expect(unpinned).toMatchObject({ status: "consistent", pinned: false, problem: null });
   expect(unpinned.publicKeyFingerprint).toBe(pinned.publicKeyFingerprint);
 });
 
@@ -248,7 +249,7 @@ describe("a changed seal is detected", () => {
     );
     const forged = unwrap(await signSeal(forger.signer, current));
     await Bun.write(copied.seal, sealText(forged));
-    expect((await copied.verify(null)).status).toBe("intact");
+    expect((await copied.verify(null)).status).toBe("consistent");
     expectProblem(await copied.verify(), "public_key_mismatch", null);
   });
 });

@@ -5,7 +5,8 @@ import {
   GENESIS_AUDIT_ACTION,
 } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
-import { AUDIT_TABLE, type SealedRow } from "@aa/store";
+import type { SealedRow } from "@aa/store";
+import { AUDIT_TABLE } from "@aa/store/audit";
 import { encodeFields, type Field, isField } from "#src/canonical.ts";
 
 /**
