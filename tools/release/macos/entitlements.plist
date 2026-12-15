@@ -8,7 +8,8 @@
   allow-dyld-environment-variables, disable-library-validation) as "optional, but recommended",
   with no reason given; each weakens the hardened runtime, so none is added until a run shows
   that the binary needs it. The Release workflow's hardened-runtime job signs both darwin binaries
-  ad hoc with this file and runs them on every pull request. Reasoning: docs/release.md.
+  ad hoc with this file on every pull request and fails unless JavaScriptCore's JIT is on.
+  Reasoning and evidence: docs/release.md.
 -->
 <plist version="1.0">
 <dict>

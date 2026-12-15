@@ -1,22 +1,10 @@
 # Release pipeline (task P7-T1; BUILD-SPEC principle P8 "Verifiable", Package decisions "Supply
-# chain", Testing, evaluation and release). Owner steps and secrets: docs/release.md.
+# chain", Testing, evaluation and release). Jobs, owner steps and secrets: docs/release.md.
 #
-#   verify            `bun run verify`; on a tag, the tag must match apps/cli/package.json and the
-#                     tagged commit must be on main
-#   build (a, b)      two clean builds of every target on separate fresh runners, with no cache and
-#                     a fixed SOURCE_DATE_EPOCH (the commit time), each with SBOM, licence report
-#                     and SHA256SUMS
-#   reproducible      fails unless both builds have identical SHA-256 for every file
-#   hardened-runtime  signs the darwin binaries ad hoc with the hardened runtime and the
-#                     entitlements file, and runs them (no secrets)
-#   sign-macos        codesign and notarise the darwin binaries      } only for a pushed v* tag, in
-#   sign-windows      Authenticode-sign the Windows binaries          } the `release` environment,
-#   sign-sums         minisign signature of the final SHA256SUMS      } which holds the secrets
-#   signed-macos      runs the signed darwin binaries on arm64 and x64 (tag only, no secrets)
-#   draft             assembles the draft release and its final SHA256SUMS (no secrets)
-#
-# Publishes nothing: the draft release is a workflow artefact. Creating the GitHub release from it
-# is a manual owner step. Pull requests, manual runs and the nightly run never sign.
+# verify -> two clean builds -> reproducible (identical SHA-256) -> hardened-runtime (no secrets)
+# -> on a pushed v* tag only, in the `release` environment: sign-macos, sign-windows -> draft (no
+# secrets) -> sign-sums (minisign). Publishes nothing: the draft release is a workflow artefact.
+# Pull requests, manual runs and the nightly run never sign.
 name: Release
 
 on:
@@ -53,6 +41,13 @@ env:
   # run. The signing jobs also need the `release` environment, which the owner limits to v* tags
   # with a required reviewer (docs/release.md, Owner setup).
   SIGNING_EVENT: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
+  # macOS jobs: fails unless the DFG JIT compiles a hot function (numberOfDFGCompiles returns
+  # 1000000 when the JIT is off). Run through the binary's embedded Bun with BUN_BE_BUN=1.
+  JIT_PROBE: >-
+    const { numberOfDFGCompiles } = require("bun:jsc"); const f = (a) => a + 1;
+    for (let i = 0; i < 1e8 && numberOfDFGCompiles(f) === 0; i++) f(i);
+    const n = numberOfDFGCompiles(f); console.log(`DFG compiles: ${n}`);
+    process.exit(n > 0 && n < 1000000 ? 0 : 1);
 
 jobs:
   verify:
@@ -150,6 +145,8 @@ jobs:
 
   # Every event: the hardened runtime is enforced for an ad-hoc signature too, so this checks on
   # every pull request, without any secret, that the entitlements file is enough for Bun's JIT.
+  # Without JIT memory JavaScriptCore silently falls back to its interpreter, so it also runs
+  # JIT_PROBE.
   hardened-runtime:
     name: hardened runtime (${{ matrix.target }})
     needs: reproducible
@@ -177,10 +174,12 @@ jobs:
         run: |
           cp "$AA" "$RUNNER_TEMP/aa-bare" && chmod +x "$RUNNER_TEMP/aa-bare"
           codesign --force --sign - --options runtime "$RUNNER_TEMP/aa-bare"
-          if "$RUNNER_TEMP/aa-bare" doctor --offline > /dev/null 2>&1; then
-            echo "::notice title=No entitlement needed::$AA runs under the hardened runtime with no entitlements."
+          if ! "$RUNNER_TEMP/aa-bare" doctor --offline > /dev/null 2>&1; then
+            echo "::notice title=Hardened runtime, no entitlements::$AA does not run."
+          elif BUN_BE_BUN=1 "$RUNNER_TEMP/aa-bare" -e "$JIT_PROBE"; then
+            echo "::notice title=Hardened runtime, no entitlements::$AA runs with the JIT on."
           else
-            echo "::notice title=JIT entitlement needed::$AA fails under the hardened runtime without entitlements."
+            echo "::notice title=Hardened runtime, no entitlements::$AA runs, but with the JIT off."
           fi
       - name: ad-hoc sign with the hardened runtime and the entitlements file
         run: |
@@ -188,10 +187,11 @@ jobs:
           codesign --force --sign - --options runtime --entitlements "$ENTITLEMENTS" "$AA"
           codesign --display --verbose=2 "$AA" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
           codesign --display --entitlements - "$AA"
-      - name: runs under the hardened runtime
+      - name: runs under the hardened runtime with the JIT on
         run: |
           "$AA" --version
           "$AA" doctor --offline
+          BUN_BE_BUN=1 "$AA" -e "$JIT_PROBE"
 
   sign-macos:
     name: sign and notarise (macOS)
@@ -308,6 +308,7 @@ jobs:
           codesign --verify --strict --verbose=2 "$AA"
           "$AA" --version
           "$AA" doctor --offline
+          BUN_BE_BUN=1 "$AA" -e "$JIT_PROBE"
 
   sign-windows:
     name: sign (Windows Authenticode)
