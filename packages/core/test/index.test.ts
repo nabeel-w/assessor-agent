@@ -18,6 +18,8 @@ test("index re-exports the public API", () => {
     "CliCommand",
     "MediaType",
     "ParseOutput",
+    "Argon2idParams",
+    "ARGON2ID_PARAMS",
   ]) {
     expect(core).toHaveProperty(name);
   }
