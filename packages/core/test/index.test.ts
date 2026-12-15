@@ -16,6 +16,8 @@ test("index re-exports the public API", () => {
     "LogEvent",
     "logFieldSchema",
     "CliCommand",
+    "Argon2idParams",
+    "ARGON2ID_PARAMS",
   ]) {
     expect(core).toHaveProperty(name);
   }
