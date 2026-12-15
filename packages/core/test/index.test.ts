@@ -1,6 +1,20 @@
 import { expect, test } from "bun:test";
-import { PACKAGE } from "#src/index.ts";
+import * as core from "#src/index.ts";
 
-test("core package is importable", () => {
-  expect(PACKAGE).toBe("@aa/core");
+test("index re-exports the public API", () => {
+  for (const name of [
+    "ok",
+    "err",
+    "aaError",
+    "exitCodeFor",
+    "AaErrorCode",
+    "EngagementId",
+    "AuditEntryId",
+    "systemClock",
+    "fixedClock",
+    "LOG_FIELDS",
+    "CliCommand",
+  ]) {
+    expect(core).toHaveProperty(name);
+  }
 });
