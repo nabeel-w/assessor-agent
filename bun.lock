@@ -240,6 +240,10 @@
         "@aa/store": "workspace:*",
       },
     },
+    "tools/build": {
+      "name": "@aa/tools-build",
+      "version": "0.0.0",
+    },
   },
   "packages": {
     "@aa/agent": ["@aa/agent@workspace:packages/agent"],
@@ -277,6 +281,8 @@
     "@aa/search": ["@aa/search@workspace:packages/search"],
 
     "@aa/store": ["@aa/store@workspace:packages/store"],
+
+    "@aa/tools-build": ["@aa/tools-build@workspace:tools/build"],
 
     "@aa/ui": ["@aa/ui@workspace:packages/ui"],
 
