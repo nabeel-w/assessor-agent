@@ -4,9 +4,9 @@ import { KEY_BYTES } from "#src/key-material.ts";
 import { kekEntryName } from "#src/keychain.ts";
 import { randomBytes } from "#src/random.ts";
 import { formatRecoveryCode } from "#src/recovery-code.ts";
-import { type UnlockSecret, unlockEngagementKeys } from "#src/unlock-keys.ts";
+import type { UnlockSecret } from "#src/unlock-keys.ts";
 import { expectErr, flipBit, unwrap } from "./support/bytes.ts";
-import { newEngagement, PASSPHRASE } from "./support/engagement.ts";
+import { newEngagement, PASSPHRASE, unlockKeys } from "./support/engagement.ts";
 
 const passphrase = (text: string): UnlockSecret => ({ kind: "passphrase", passphrase: text });
 const KEYCHAIN: UnlockSecret = { kind: "keychain" };
@@ -15,14 +15,9 @@ describe("a wrong passphrase", () => {
   test("costs exactly one Argon2id run, the same as the right one", async () => {
     const { created, engagementId, deps, counter } = await newEngagement();
     const before = counter.calls();
-    const wrong = await unlockEngagementKeys(engagementId, created.wraps, passphrase("x"), deps);
+    const wrong = await unlockKeys(engagementId, created.wraps, passphrase("x"), deps);
     expect(counter.calls() - before).toBe(1);
-    const right = await unlockEngagementKeys(
-      engagementId,
-      created.wraps,
-      passphrase(PASSPHRASE),
-      deps,
-    );
+    const right = await unlockKeys(engagementId, created.wraps, passphrase(PASSPHRASE), deps);
     expect(counter.calls() - before).toBe(2);
     expectErr(wrong, "SECURITY_DECRYPT_FAILED");
     expect(right.ok).toBe(true);
@@ -34,7 +29,7 @@ describe("a wrong passphrase", () => {
       const { created, engagementId, deps, counter } = await newEngagement();
       const before = counter.calls();
       expectErr(
-        await unlockEngagementKeys(engagementId, created.wraps, passphrase(text), deps),
+        await unlockKeys(engagementId, created.wraps, passphrase(text), deps),
         "SECURITY_DECRYPT_FAILED",
       );
       expect(counter.calls() - before).toBe(1);
@@ -47,7 +42,7 @@ describe("every wrong secret and changed wrap gives one and the same error", () 
     const { created, engagementId, deps, keyStore } = await newEngagement();
     const { wraps } = created;
     const unlock = (secret: UnlockSecret, w: EngagementKeyWraps = wraps, id = engagementId) =>
-      unlockEngagementKeys(id, w, secret, deps);
+      unlockKeys(id, w, secret, deps);
     const flipped = flipBit(Uint8Array.fromBase64(wraps.passphrase.sealed), 100).toBase64();
     const otherCode = formatRecoveryCode(randomBytes(KEY_BYTES));
     const failures = [
@@ -71,7 +66,7 @@ describe("every wrong secret and changed wrap gives one and the same error", () 
     const a = await newEngagement();
     const b = await newEngagement({ keyStore: a.keyStore });
     expectErr(
-      await unlockEngagementKeys(b.engagementId, a.created.wraps, passphrase(PASSPHRASE), a.deps),
+      await unlockKeys(b.engagementId, a.created.wraps, passphrase(PASSPHRASE), a.deps),
       "SECURITY_DECRYPT_FAILED",
     );
   });
@@ -88,7 +83,7 @@ describe("a tampered engagement.toml", () => {
       const before = counter.calls();
       const wraps = { ...created.wraps, passphrase: { ...created.wraps.passphrase, argon2id } };
       expectErr(
-        await unlockEngagementKeys(engagementId, wraps, passphrase(PASSPHRASE), deps),
+        await unlockKeys(engagementId, wraps, passphrase(PASSPHRASE), deps),
         "SECURITY_REFUSED",
       );
       expect(counter.calls()).toBe(before);
@@ -100,17 +95,14 @@ describe("a tampered engagement.toml", () => {
     const extra = { ...created.wraps, plaintextKey: "AAAA" } as EngagementKeyWraps;
     const notBase64 = { ...created.wraps, keychain: "not base64!" };
     for (const wraps of [extra, notBase64]) {
-      expectErr(
-        await unlockEngagementKeys(engagementId, wraps, KEYCHAIN, deps),
-        "SECURITY_REFUSED",
-      );
+      expectErr(await unlockKeys(engagementId, wraps, KEYCHAIN, deps), "SECURITY_REFUSED");
     }
   });
 
   test("an invalid engagement id is refused", async () => {
     const { created, deps } = await newEngagement();
     expectErr(
-      await unlockEngagementKeys("x" as EngagementId, created.wraps, KEYCHAIN, deps),
+      await unlockKeys("x" as EngagementId, created.wraps, KEYCHAIN, deps),
       "USER_INVALID_ARGUMENT",
     );
   });
@@ -123,12 +115,7 @@ describe("recovery and keychain specifics", () => {
     // A changed checksum character always fails the checksum.
     const typo = `${code.slice(0, -1)}${code.endsWith("0") ? "1" : "0"}`;
     expectErr(
-      await unlockEngagementKeys(
-        engagementId,
-        created.wraps,
-        { kind: "recovery", code: typo },
-        deps,
-      ),
+      await unlockKeys(engagementId, created.wraps, { kind: "recovery", code: typo }, deps),
       "USER_INVALID_ARGUMENT",
     );
   });
@@ -136,17 +123,14 @@ describe("recovery and keychain specifics", () => {
   test("a keychain without the engagement's KEK is USER_NOT_FOUND", async () => {
     const { created, engagementId, deps } = await newEngagement();
     const empty = { ...deps, keyStore: memoryKeyStore() };
-    expectErr(
-      await unlockEngagementKeys(engagementId, created.wraps, KEYCHAIN, empty),
-      "USER_NOT_FOUND",
-    );
+    expectErr(await unlockKeys(engagementId, created.wraps, KEYCHAIN, empty), "USER_NOT_FOUND");
   });
 
   test("an unreachable keychain is INTERNAL_KEYCHAIN_UNAVAILABLE", async () => {
     const { created, engagementId, deps } = await newEngagement();
     const headless = { ...deps, keyStore: memoryKeyStore({ available: false }) };
     expectErr(
-      await unlockEngagementKeys(engagementId, created.wraps, KEYCHAIN, headless),
+      await unlockKeys(engagementId, created.wraps, KEYCHAIN, headless),
       "INTERNAL_KEYCHAIN_UNAVAILABLE",
     );
   });
@@ -155,7 +139,7 @@ describe("recovery and keychain specifics", () => {
     const { created, engagementId, deps, keyStore } = await newEngagement();
     unwrap(await keyStore.set(kekEntryName(engagementId), "garbled!"));
     expectErr(
-      await unlockEngagementKeys(engagementId, created.wraps, KEYCHAIN, deps),
+      await unlockKeys(engagementId, created.wraps, KEYCHAIN, deps),
       "SECURITY_DECRYPT_FAILED",
     );
   });

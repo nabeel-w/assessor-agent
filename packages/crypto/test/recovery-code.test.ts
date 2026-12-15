@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import fc from "fast-check";
 import { KEY_BYTES } from "#src/key-material.ts";
 import { formatRecoveryCode, parseRecoveryCode } from "#src/recovery-code.ts";
@@ -13,6 +14,19 @@ describe("recovery code", () => {
     const code = formatRecoveryCode(new Uint8Array(KEY_BYTES).fill(0xab));
     expect(code).toMatch(/^[0-9A-F]{4}(?:-[0-9A-F]{4}){16}$/);
     expect(code.startsWith("ABAB-ABAB")).toBe(true);
+  });
+
+  test("checksums with SHA-256: the last group is its first two bytes", () => {
+    const bytes = new Uint8Array(KEY_BYTES).fill(0x11);
+    // node:crypto here is an independent reference for the Bun.CryptoHasher digest.
+    const digest = createHash("sha256").update(bytes).digest();
+    expect(formatRecoveryCode(bytes).slice(-4)).toBe(toHex(digest.subarray(0, 2)).toUpperCase());
+  });
+
+  test("a key of another length is a programmer error, never a short code", () => {
+    for (const length of [0, KEY_BYTES - 1, KEY_BYTES + 1]) {
+      expect(() => formatRecoveryCode(new Uint8Array(length))).toThrow(TypeError);
+    }
   });
 
   test("property: parsing a formatted code gives the key back, in any case and spacing", () => {

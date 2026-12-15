@@ -3,9 +3,8 @@ import { aaError, type EngagementKeyWraps, err, memoryKeyStore, ok, type Result 
 import { KEY_BYTES } from "#src/key-material.ts";
 import { kekEntryName } from "#src/keychain.ts";
 import { randomBytes } from "#src/random.ts";
-import { unlockWithFallback } from "#src/unlock-keys.ts";
 import { expectErr, unwrap } from "./support/bytes.ts";
-import { newEngagement, PASSPHRASE, sameDataKey } from "./support/engagement.ts";
+import { newEngagement, PASSPHRASE, sameDataKey, unlockFallback } from "./support/engagement.ts";
 
 const answering = (text: string) => mock(async (): Promise<Result<string>> => ok(text));
 
@@ -18,7 +17,7 @@ describe("keychain missing: create falls back cleanly", () => {
     expect(created.wraps.recovery).toBeDefined();
     expect(created.keychainError?.code).toBe("INTERNAL_KEYCHAIN_UNAVAILABLE");
     const ask = answering(PASSPHRASE);
-    const outcome = unwrap(await unlockWithFallback(engagementId, created.wraps, ask, deps));
+    const outcome = unwrap(await unlockFallback(engagementId, created.wraps, ask, deps));
     expect(ask).toHaveBeenCalledTimes(1);
     expect(outcome.via).toBe("passphrase");
     if (outcome.via === "passphrase") expect(outcome.keychainError.code).toBe("USER_NOT_FOUND");
@@ -30,7 +29,7 @@ describe("unlockWithFallback", () => {
   test("uses the keychain and never asks for the passphrase when it works", async () => {
     const { created, engagementId, deps, counter } = await newEngagement();
     const ask = answering(PASSPHRASE);
-    const outcome = unwrap(await unlockWithFallback(engagementId, created.wraps, ask, deps));
+    const outcome = unwrap(await unlockFallback(engagementId, created.wraps, ask, deps));
     expect(outcome.via).toBe("keychain");
     expect(ask).not.toHaveBeenCalled();
     expect(counter.calls()).toBe(1);
@@ -54,7 +53,7 @@ describe("unlockWithFallback", () => {
     }
     const ask = answering(PASSPHRASE);
     const outcome = unwrap(
-      await unlockWithFallback(engagementId, created.wraps, ask, { ...deps, keyStore: store }),
+      await unlockFallback(engagementId, created.wraps, ask, { ...deps, keyStore: store }),
     );
     expect(ask).toHaveBeenCalledTimes(1);
     expect(outcome.via).toBe("passphrase");
@@ -67,7 +66,7 @@ describe("unlockWithFallback", () => {
       keyStore: memoryKeyStore({ available: false }),
     });
     expectErr(
-      await unlockWithFallback(engagementId, created.wraps, answering("wrong passphrase"), deps),
+      await unlockFallback(engagementId, created.wraps, answering("wrong passphrase"), deps),
       "SECURITY_DECRYPT_FAILED",
     );
   });
@@ -78,7 +77,7 @@ describe("unlockWithFallback", () => {
     });
     const cancelled = err(aaError("USER_INVALID_ARGUMENT", "Cancelled"));
     expectErr(
-      await unlockWithFallback(engagementId, created.wraps, async () => cancelled, deps),
+      await unlockFallback(engagementId, created.wraps, async () => cancelled, deps),
       "USER_INVALID_ARGUMENT",
     );
   });
@@ -87,7 +86,7 @@ describe("unlockWithFallback", () => {
     const { created, engagementId, deps } = await newEngagement();
     const wraps = { ...created.wraps, formatVersion: 2 } as unknown as EngagementKeyWraps;
     const ask = answering(PASSPHRASE);
-    expectErr(await unlockWithFallback(engagementId, wraps, ask, deps), "SECURITY_REFUSED");
+    expectErr(await unlockFallback(engagementId, wraps, ask, deps), "SECURITY_REFUSED");
     expect(ask).not.toHaveBeenCalled();
   });
 });

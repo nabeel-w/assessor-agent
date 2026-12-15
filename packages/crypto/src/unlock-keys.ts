@@ -10,7 +10,12 @@ import {
   type Result,
 } from "@aa/core";
 import { type AeadKey, importAeadKey } from "#src/aead.ts";
-import { BAD_ENGAGEMENT_ID, type KeyHierarchyDeps, kdfOf } from "#src/engagement-keys.ts";
+import { derivePassphraseKey } from "#src/argon2.ts";
+import {
+  BAD_ENGAGEMENT_ID,
+  type KeyHierarchyDeps,
+  type PassphraseKdf,
+} from "#src/engagement-keys.ts";
 import { type EngagementSession, openSession } from "#src/engagement-session.ts";
 import { importRootKey } from "#src/kdf.ts";
 import { importAndWipe, unwrapDataKey, type WrapKind } from "#src/key-wrap.ts";
@@ -74,12 +79,13 @@ async function unwrap(
   wraps: EngagementKeyWraps,
   secret: UnlockSecret,
   deps: KeyHierarchyDeps,
+  kdf: PassphraseKdf,
 ): Promise<Result<Uint8Array<ArrayBuffer>>> {
   switch (secret.kind) {
     case "passphrase": {
       const salt = decodeBase64(wraps.passphrase.salt);
       if (!salt.ok) return salt;
-      const key = await kdfOf(deps)(secret.passphrase, salt.value, wraps.passphrase.argon2id);
+      const key = await kdf(secret.passphrase, salt.value, wraps.passphrase.argon2id);
       return openWrap(key, wraps.passphrase.sealed, engagementId, "passphrase");
     }
     case "recovery": {
@@ -96,24 +102,37 @@ async function unwrap(
   }
 }
 
+/** `unlockEngagementKeys` with the passphrase KDF given. Internal, for tests only. */
+export async function unlockEngagementKeysWith(
+  engagementId: EngagementId,
+  wraps: EngagementKeyWraps,
+  secret: UnlockSecret,
+  deps: KeyHierarchyDeps,
+  kdf: PassphraseKdf,
+): Promise<Result<EngagementSession>> {
+  if (!EngagementId.safeParse(engagementId).success) return err(BAD_ENGAGEMENT_ID);
+  const parsed = EngagementKeyWraps.safeParse(wraps);
+  if (!parsed.success) return err(BAD_WRAPS);
+  const dataKey = await unwrap(engagementId, parsed.data, secret, deps, kdf);
+  if (!dataKey.ok) return dataKey;
+  const root = await importAndWipe(dataKey.value, importRootKey);
+  return map(root, (key) => openSession(engagementId, key));
+}
+
 /**
- * Unlocks an engagement with one secret. `wraps` is parsed again (SECURITY_REFUSED when
- * malformed), since `engagement.toml` may have been edited. DK's bytes are zeroised as soon as
- * they are imported as the session's non-extractable root key.
+ * Unlocks an engagement with one secret; a passphrase always goes through `derivePassphraseKey`.
+ * `wraps` is parsed again (SECURITY_REFUSED when malformed), since `engagement.toml` may have
+ * been edited. DK's bytes are zeroised as soon as they are imported as the session's
+ * non-extractable root key. Only `deps.keyStore` is read from `deps`.
  */
-export async function unlockEngagementKeys(
+export function unlockEngagementKeys(
   engagementId: EngagementId,
   wraps: EngagementKeyWraps,
   secret: UnlockSecret,
   deps: KeyHierarchyDeps,
 ): Promise<Result<EngagementSession>> {
-  if (!EngagementId.safeParse(engagementId).success) return err(BAD_ENGAGEMENT_ID);
-  const parsed = EngagementKeyWraps.safeParse(wraps);
-  if (!parsed.success) return err(BAD_WRAPS);
-  const dataKey = await unwrap(engagementId, parsed.data, secret, deps);
-  if (!dataKey.ok) return dataKey;
-  const root = await importAndWipe(dataKey.value, importRootKey);
-  return map(root, (key) => openSession(engagementId, key));
+  const keyStore = { keyStore: deps.keyStore };
+  return unlockEngagementKeysWith(engagementId, wraps, secret, keyStore, derivePassphraseKey);
 }
 
 export type UnlockOutcome =
@@ -125,18 +144,17 @@ export type UnlockOutcome =
       readonly keychainError: AaError;
     };
 
-/**
- * `aa unlock`: the keychain first; when it cannot unlock (no keychain, no KEK wrap, a missing or
- * wrong KEK), the passphrase, asked for only then. Errors that a passphrase cannot fix (a
- * malformed id or wraps) are returned at once.
- */
-export async function unlockWithFallback(
+/** `unlockWithFallback` with the passphrase KDF given. Internal, for tests only. */
+export async function unlockWithFallbackWith(
   engagementId: EngagementId,
   wraps: EngagementKeyWraps,
   askPassphrase: () => Promise<Result<string>>,
   deps: KeyHierarchyDeps,
+  kdf: PassphraseKdf,
 ): Promise<Result<UnlockOutcome>> {
-  const viaKeychain = await unlockEngagementKeys(engagementId, wraps, { kind: "keychain" }, deps);
+  const unlock = (secret: UnlockSecret) =>
+    unlockEngagementKeysWith(engagementId, wraps, secret, deps, kdf);
+  const viaKeychain = await unlock({ kind: "keychain" });
   if (viaKeychain.ok) return ok({ via: "keychain", session: viaKeychain.value });
   if (viaKeychain.error === BAD_ENGAGEMENT_ID || viaKeychain.error === BAD_WRAPS) {
     return viaKeychain;
@@ -144,10 +162,25 @@ export async function unlockWithFallback(
   const passphrase = await askPassphrase();
   if (!passphrase.ok) return passphrase;
   const secret = { kind: "passphrase", passphrase: passphrase.value } as const;
-  const session = await unlockEngagementKeys(engagementId, wraps, secret, deps);
+  const session = await unlock(secret);
   return map(session, (opened) => ({
     via: "passphrase",
     session: opened,
     keychainError: viaKeychain.error,
   }));
+}
+
+/**
+ * `aa unlock`: the keychain first; when it cannot unlock (no keychain, no KEK wrap, a missing or
+ * wrong KEK), the passphrase, asked for only then and always through `derivePassphraseKey`.
+ * Errors that a passphrase cannot fix (a malformed id or wraps) are returned at once.
+ */
+export function unlockWithFallback(
+  engagementId: EngagementId,
+  wraps: EngagementKeyWraps,
+  askPassphrase: () => Promise<Result<string>>,
+  deps: KeyHierarchyDeps,
+): Promise<Result<UnlockOutcome>> {
+  const keyStore = { keyStore: deps.keyStore };
+  return unlockWithFallbackWith(engagementId, wraps, askPassphrase, keyStore, derivePassphraseKey);
 }

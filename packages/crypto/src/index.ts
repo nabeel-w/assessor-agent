@@ -2,8 +2,9 @@
  * @aa/crypto: the crypto primitives of BUILD-SPEC, Data security (P1-T1), and the file, token
  * and vector formats built on them (P1-T3). Keys are opaque, non-extractable `CryptoKey`s behind
  * branded types; failures come back as `Result`. Internal building blocks (raw AES-GCM with a
- * chosen nonce, raw HKDF, raw Argon2id and the unencrypted vector shard codec) are not exported,
- * so product code cannot bypass nonces, labels, the Argon2id cost floor or encryption.
+ * chosen nonce, raw HKDF, raw Argon2id, the unencrypted vector shard codec and the key-hierarchy
+ * variants that take another passphrase KDF) are not exported, so product code cannot bypass
+ * nonces, labels, the Argon2id cost floor or encryption.
  */
 export { type AssociatedData, type ColumnContext, columnAssociatedData } from "#src/ad.ts";
 export { type AeadKey, importAeadKey, open, SEALED_VERSION, seal } from "#src/aead.ts";
@@ -22,7 +23,6 @@ export {
   MIN_PASSPHRASE_LENGTH,
   type NewEngagementKeys,
   type NewEngagementKeysRequest,
-  type PassphraseKdf,
 } from "#src/engagement-keys.ts";
 export type { EngagementSession } from "#src/engagement-session.ts";
 export { deriveFileKey, type FileKey } from "#src/file-key.ts";

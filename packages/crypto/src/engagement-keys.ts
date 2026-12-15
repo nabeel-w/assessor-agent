@@ -23,20 +23,21 @@ import { randomBytes } from "#src/random.ts";
 import { formatRecoveryCode } from "#src/recovery-code.ts";
 import { zeroise } from "#src/zeroise.ts";
 
-/** Argon2id from passphrase to wrapping key; `derivePassphraseKey` unless a test injects one. */
+/**
+ * Argon2id from passphrase to wrapping key. Internal: the exported entry points always use
+ * `derivePassphraseKey`, and only tests reach the `...With` variants that take another one, so
+ * product code cannot swap out Argon2id or its cost floor. Not exported from the package.
+ */
 export type PassphraseKdf = (
   passphrase: string,
   salt: Uint8Array<ArrayBuffer>,
   params: Argon2idParams,
 ) => Promise<Result<AeadKey>>;
 
+/** What the key hierarchy needs from outside: the OS keychain. Nothing else is read from it. */
 export interface KeyHierarchyDeps {
   readonly keyStore: KeyStorePort;
-  readonly passphraseKdf?: PassphraseKdf;
 }
-
-export const kdfOf = (deps: KeyHierarchyDeps): PassphraseKdf =>
-  deps.passphraseKdf ?? derivePassphraseKey;
 
 /** Shortest passphrase accepted for a new engagement, in Unicode code points after NFC. */
 export const MIN_PASSPHRASE_LENGTH = 12;
@@ -45,6 +46,10 @@ export const BAD_ENGAGEMENT_ID = aaError("USER_INVALID_ARGUMENT", "Engagement id
 const SHORT_PASSPHRASE = aaError(
   "USER_INVALID_ARGUMENT",
   `Passphrase must have at least ${MIN_PASSPHRASE_LENGTH} characters`,
+);
+const KEK_EXISTS = aaError(
+  "USER_CONFLICT",
+  "The keychain already holds a key for this engagement; it is not replaced",
 );
 
 export interface NewEngagementKeysRequest {
@@ -73,30 +78,66 @@ async function recoveryWrap(dataKey: Uint8Array<ArrayBuffer>, engagementId: Enga
   return map(wrapped, (sealed) => ({ code, sealed }));
 }
 
-/** A fresh KEK in the keychain and DK wrapped under it; any keychain failure is returned. */
+const isUnavailable = (error: AaError): boolean => error.code === "INTERNAL_KEYCHAIN_UNAVAILABLE";
+
+/** The keychain wrap, or why there is none (the keychain is unavailable: headless Linux). */
+type KeychainOutcome = { readonly sealed: string } | { readonly unavailable: AaError };
+
+/** Removes a KEK that create stored but cannot use, so no orphan entry is left behind. */
+async function dropKek(keyStore: KeyStorePort, engagementId: EngagementId): Promise<void> {
+  await keyStore.delete(kekEntryName(engagementId));
+}
+
+/**
+ * A fresh KEK in the keychain and DK wrapped under it. An unavailable keychain is an outcome, not
+ * an error; any other failure after the KEK was stored deletes it again and is returned. The KEK's
+ * base64 text, like every JavaScript string, cannot be zeroised and lives until collected.
+ */
 async function keychainWrap(
   dataKey: Uint8Array<ArrayBuffer>,
   engagementId: EngagementId,
   keyStore: KeyStorePort,
-): Promise<Result<string>> {
+): Promise<Result<KeychainOutcome>> {
   const kek = randomBytes(KEY_BYTES);
-  const stored = await keyStore.set(kekEntryName(engagementId), kek.toBase64());
-  if (!stored.ok) {
+  // From the `set` call on, the entry may exist: it is deleted unless the wrap is made (or the
+  // keychain was unavailable, so nothing was stored).
+  let keep = false;
+  try {
+    const stored = await keyStore.set(kekEntryName(engagementId), kek.toBase64());
+    if (!stored.ok && isUnavailable(stored.error)) {
+      keep = true;
+      return ok({ unavailable: stored.error });
+    }
+    if (!stored.ok) return stored;
+    const key = await importAndWipe(kek, importAeadKey);
+    const wrapped = key.ok ? await wrapDataKey(key.value, dataKey, engagementId, "keychain") : key;
+    keep = wrapped.ok;
+    return map(wrapped, (sealed) => ({ sealed }));
+  } finally {
     zeroise(kek);
-    return stored;
+    if (!keep) await dropKek(keyStore, engagementId);
   }
-  const key = await importAndWipe(kek, importAeadKey);
-  return key.ok ? wrapDataKey(key.value, dataKey, engagementId, "keychain") : key;
+}
+
+/** USER_CONFLICT when the keychain already holds this engagement's KEK: never replace it. */
+async function refuseExistingKek(
+  engagementId: EngagementId,
+  keyStore: KeyStorePort,
+): Promise<Result<void>> {
+  const existing = await keyStore.get(kekEntryName(engagementId));
+  if (!existing.ok) return isUnavailable(existing.error) ? ok(undefined) : existing;
+  return existing.value === null ? ok(undefined) : err(KEK_EXISTS);
 }
 
 async function wrapNewDataKey(
   request: NewEngagementKeysRequest,
   deps: KeyHierarchyDeps,
+  kdf: PassphraseKdf,
   dataKey: Uint8Array<ArrayBuffer>,
 ): Promise<Result<NewEngagementKeys>> {
   const { engagementId } = request;
   const salt = randomBytes(ARGON2_SALT_BYTES);
-  const passphraseKey = await kdfOf(deps)(request.passphrase, salt, ARGON2ID_PARAMS);
+  const passphraseKey = await kdf(request.passphrase, salt, ARGON2ID_PARAMS);
   if (!passphraseKey.ok) return passphraseKey;
   const passphrase = await wrapDataKey(passphraseKey.value, dataKey, engagementId, "passphrase");
   if (!passphrase.ok) return passphrase;
@@ -106,9 +147,11 @@ async function wrapNewDataKey(
   const root = await importRootKey(dataKey);
   if (!root.ok) return root;
   const keychain = await keychainWrap(dataKey, engagementId, deps.keyStore);
+  if (!keychain.ok) return keychain;
+  const outcome = keychain.value;
   const wraps: EngagementKeyWraps = {
     formatVersion: KEY_WRAPS_FORMAT_VERSION,
-    ...(keychain.ok ? { keychain: keychain.value } : {}),
+    ...("sealed" in outcome ? { keychain: outcome.sealed } : {}),
     passphrase: {
       argon2id: { ...ARGON2ID_PARAMS },
       salt: salt.toBase64(),
@@ -119,30 +162,46 @@ async function wrapNewDataKey(
   return ok({
     wraps,
     ...(recovery ? { recoveryCode: recovery.value.code } : {}),
-    ...(keychain.ok ? {} : { keychainError: keychain.error }),
+    ...("unavailable" in outcome ? { keychainError: outcome.unavailable } : {}),
     session: openSession(engagementId, root.value),
   });
 }
 
 /**
- * Creates an engagement's data key (DK) and wraps it under the passphrase key (Argon2id at the
- * spec's cost), a recovery key and a keychain KEK (BUILD-SPEC, Key hierarchy). When the keychain
- * cannot be used (headless Linux), the KEK wrap is skipped and `keychainError` says why; the
- * passphrase wrap is always made, so a broken keychain never loses data. DK's bytes are zeroised
- * before this returns; the returned session holds DK only as a non-extractable key.
+ * `createEngagementKeys` with the passphrase KDF given. Internal, for tests only: the package
+ * index does not export it.
  */
-export async function createEngagementKeys(
+export async function createEngagementKeysWith(
   request: NewEngagementKeysRequest,
   deps: KeyHierarchyDeps,
+  kdf: PassphraseKdf,
 ): Promise<Result<NewEngagementKeys>> {
   if (!EngagementId.safeParse(request.engagementId).success) return err(BAD_ENGAGEMENT_ID);
   if ([...request.passphrase.normalize("NFC")].length < MIN_PASSPHRASE_LENGTH) {
     return err(SHORT_PASSPHRASE);
   }
+  const fresh = await refuseExistingKek(request.engagementId, deps.keyStore);
+  if (!fresh.ok) return fresh;
   const dataKey = randomBytes(KEY_BYTES);
   try {
-    return await wrapNewDataKey(request, deps, dataKey);
+    return await wrapNewDataKey(request, deps, kdf, dataKey);
   } finally {
     zeroise(dataKey);
   }
+}
+
+/**
+ * Creates an engagement's data key (DK) and wraps it under the passphrase key (Argon2id at the
+ * spec's cost, always `derivePassphraseKey`), a recovery key and a keychain KEK (BUILD-SPEC, Key
+ * hierarchy). When the keychain cannot be used (headless Linux), the KEK wrap is skipped and
+ * `keychainError` says why; the passphrase wrap is always made, so a broken keychain never loses
+ * data. An id whose KEK is already in the keychain is USER_CONFLICT, so a live engagement's KEK
+ * is never replaced. DK's bytes are zeroised before this returns; the returned session holds DK
+ * only as a non-extractable key. Only `deps.keyStore` is read from `deps`.
+ */
+export function createEngagementKeys(
+  request: NewEngagementKeysRequest,
+  deps: KeyHierarchyDeps,
+): Promise<Result<NewEngagementKeys>> {
+  return createEngagementKeysWith(request, { keyStore: deps.keyStore }, derivePassphraseKey);
 }

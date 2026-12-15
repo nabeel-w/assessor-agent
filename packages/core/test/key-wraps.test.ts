@@ -1,16 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { ARGON2ID_PARAMS } from "#src/kdf-params.ts";
-import { EngagementKeyWraps, KEY_WRAPS_FORMAT_VERSION } from "#src/key-wraps.ts";
+import { ARGON2_SALT_BYTES, ARGON2ID_PARAMS } from "#src/kdf-params.ts";
+import { EngagementKeyWraps, KEY_WRAPS_FORMAT_VERSION, WRAPPED_KEY_BYTES } from "#src/key-wraps.ts";
+
+const bytes = (length: number) => new Uint8Array(length).fill(7).toBase64();
+const WRAP = bytes(WRAPPED_KEY_BYTES);
 
 const valid = {
   formatVersion: KEY_WRAPS_FORMAT_VERSION,
-  keychain: "AQID",
+  keychain: WRAP,
   passphrase: {
     argon2id: { ...ARGON2ID_PARAMS },
-    salt: "AAAAAAAAAAAAAAAAAAAAAA==",
-    sealed: "AQID",
+    salt: bytes(ARGON2_SALT_BYTES),
+    sealed: WRAP,
   },
-  recovery: "AQID",
+  recovery: WRAP,
 };
 
 describe("EngagementKeyWraps", () => {
@@ -23,9 +26,19 @@ describe("EngagementKeyWraps", () => {
   test.each([
     ["no passphrase wrap", { ...valid, passphrase: undefined }],
     ["another format version", { ...valid, formatVersion: 2 }],
-    ["an unknown field", { ...valid, kek: "AQID" }],
+    ["an unknown field", { ...valid, kek: WRAP }],
     ["an empty wrap", { ...valid, recovery: "" }],
     ["a wrap that is not base64", { ...valid, keychain: "a b" }],
+    ["a wrap one byte short", { ...valid, recovery: bytes(WRAPPED_KEY_BYTES - 1) }],
+    ["a wrap one byte long", { ...valid, keychain: bytes(WRAPPED_KEY_BYTES + 1) }],
+    [
+      "a passphrase wrap of the wrong length",
+      { ...valid, passphrase: { ...valid.passphrase, sealed: bytes(48) } },
+    ],
+    [
+      "a salt of the wrong length",
+      { ...valid, passphrase: { ...valid.passphrase, salt: bytes(ARGON2_SALT_BYTES - 1) } },
+    ],
     [
       "Argon2id below the floor",
       {

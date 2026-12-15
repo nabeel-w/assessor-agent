@@ -69,15 +69,32 @@ describe("bunKeyStore", () => {
     }
   });
 
-  test("maps a synchronous throw too", async () => {
+  test("maps a synchronous platform throw too", async () => {
     const secrets: SecretsApi = {
       get: () => {
-        throw new Error("sync");
+        throw Object.assign(new Error("denied"), { code: "ERR_SECRETS_ACCESS_DENIED" });
       },
       set: async () => {},
       delete: async () => false,
     };
     expectErr(await bunKeyStore(undefined, secrets).get(NAME), "INTERNAL_KEYCHAIN_UNAVAILABLE");
+  });
+
+  test.each([
+    ["a TypeError", new TypeError("bad argument")],
+    [
+      "a Node argument error",
+      Object.assign(new TypeError("bad"), { code: "ERR_INVALID_ARG_VALUE" }),
+    ],
+    ["a non-Error value", "boom"],
+  ])("throws %s on instead of calling the keychain unavailable", async (_, thrown) => {
+    const { secrets } = fakeSecrets(() => {
+      throw thrown;
+    });
+    const store = bunKeyStore(undefined, secrets);
+    await expect(store.get(NAME)).rejects.toBe(thrown);
+    await expect(store.set(NAME, "v")).rejects.toBe(thrown);
+    await expect(store.delete(NAME)).rejects.toBe(thrown);
   });
 
   test("checks names and values before calling the keychain", async () => {

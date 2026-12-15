@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { aaError, err, ok, type Result } from "@aa/core";
 import { constantTimeEqual } from "#src/compare.ts";
 import { KEY_BYTES } from "#src/key-material.ts";
@@ -11,17 +10,23 @@ const CODE_HEX = /^[0-9a-f]+$/;
 
 const MISTYPED = aaError("USER_INVALID_ARGUMENT", "Recovery code is mistyped");
 
-const checksum = (key: Uint8Array): Uint8Array<ArrayBuffer> =>
-  new Uint8Array(createHash("sha256").update(key).digest().subarray(0, CHECKSUM_BYTES));
+/** The first two bytes of SHA-256(key), through `Bun.CryptoHasher` (Package decisions). */
+const checksum = (key: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> =>
+  new Uint8Array(new Bun.CryptoHasher("sha256").update(key).digest().subarray(0, CHECKSUM_BYTES));
 
 /**
  * The printable recovery code for a 32-byte recovery key (BUILD-SPEC, Key hierarchy): the key and
  * a 2-byte SHA-256 checksum as uppercase hex in hyphenated groups of four, 17 groups in all. Hex
  * has no look-alike characters to misread on paper. The string cannot be zeroised; show it once.
+ * A key of another length is a programmer error (TypeError), never a short code.
  */
 export function formatRecoveryCode(key: Uint8Array<ArrayBuffer>): string {
+  if (key.byteLength !== KEY_BYTES) throw new TypeError("A recovery key must be 32 bytes");
   const hex = `${key.toHex()}${checksum(key).toHex()}`.toUpperCase();
-  return hex.match(new RegExp(`.{${GROUP}}`, "g"))?.join("-") ?? "";
+  const groups = Array.from({ length: hex.length / GROUP }, (_, i) =>
+    hex.slice(i * GROUP, (i + 1) * GROUP),
+  );
+  return groups.join("-");
 }
 
 /**

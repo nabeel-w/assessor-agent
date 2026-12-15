@@ -5,13 +5,20 @@ import {
   EngagementKeyWraps,
   KEY_WRAPS_FORMAT_VERSION,
   memoryKeyStore,
+  ok,
 } from "@aa/core";
 import fc from "fast-check";
-import { createEngagementKeys, MIN_PASSPHRASE_LENGTH } from "#src/engagement-keys.ts";
-import { importAndWipe } from "#src/key-wrap.ts";
-import { unlockEngagementKeys } from "#src/unlock-keys.ts";
+import { importAeadKey } from "#src/aead.ts";
+import {
+  createEngagementKeys,
+  MIN_PASSPHRASE_LENGTH,
+  type PassphraseKdf,
+} from "#src/engagement-keys.ts";
+import { KEY_BYTES } from "#src/key-material.ts";
+import { importAndWipe, unwrapDataKey } from "#src/key-wrap.ts";
+import { unlockEngagementKeys, unlockWithFallback } from "#src/unlock-keys.ts";
 import { expectErr, unwrap } from "./support/bytes.ts";
-import { newEngagement, PASSPHRASE, sameDataKey } from "./support/engagement.ts";
+import { newEngagement, PASSPHRASE, sameDataKey, unlockKeys } from "./support/engagement.ts";
 
 describe("createEngagementKeys", () => {
   test("wraps DK three ways, with the spec's Argon2id cost and a fresh salt", async () => {
@@ -43,10 +50,7 @@ describe("createEngagementKeys", () => {
     expect(created.wraps.recovery).toBeUndefined();
     expect(created.recoveryCode).toBeUndefined();
     const secret = { kind: "recovery", code: "00" } as const;
-    expectErr(
-      await unlockEngagementKeys(engagementId, created.wraps, secret, deps),
-      "USER_NOT_FOUND",
-    );
+    expectErr(await unlockKeys(engagementId, created.wraps, secret, deps), "USER_NOT_FOUND");
   });
 
   test("refuses a passphrase shorter than the minimum, counted in code points", async () => {
@@ -67,25 +71,41 @@ describe("createEngagementKeys", () => {
     );
   });
 
-  test("with the production Argon2id (no injection), the passphrase alone unlocks", async () => {
-    const keyStore = memoryKeyStore({ available: false });
+  test("the public API always runs the production Argon2id: a passphraseKdf in deps is ignored", async () => {
+    const constantKey = unwrap(await importAeadKey(new Uint8Array(KEY_BYTES)));
+    const fake = { calls: 0 };
+    const passphraseKdf: PassphraseKdf = async () => {
+      fake.calls += 1;
+      return ok(constantKey);
+    };
+    // Not an object literal, so the type system lets the extra field through: only the code can
+    // refuse it.
+    const deps = { keyStore: memoryKeyStore({ available: false }), passphraseKdf };
     const engagementId = EngagementId.generate();
     const created = unwrap(
-      await createEngagementKeys({ engagementId, passphrase: PASSPHRASE }, { keyStore }),
+      await createEngagementKeys({ engagementId, passphrase: PASSPHRASE }, deps),
+    );
+    // The wrap was made under the real Argon2id key, not the constant one.
+    const sealed = Uint8Array.fromBase64(created.wraps.passphrase.sealed);
+    expectErr(
+      await unwrapDataKey(constantKey, sealed, engagementId, "passphrase"),
+      "SECURITY_DECRYPT_FAILED",
     );
     const secret = { kind: "passphrase", passphrase: PASSPHRASE } as const;
-    const session = unwrap(
-      await unlockEngagementKeys(engagementId, created.wraps, secret, { keyStore }),
-    );
+    const session = unwrap(await unlockEngagementKeys(engagementId, created.wraps, secret, deps));
     expect(await sameDataKey(created.session, session)).toBe(true);
-  }, 30_000);
+    const ask = async () => ok(PASSPHRASE);
+    const fallback = unwrap(await unlockWithFallback(engagementId, created.wraps, ask, deps));
+    expect(fallback.via).toBe("passphrase");
+    expect(fake.calls).toBe(0);
+  }, 60_000);
 });
 
 describe("unlockEngagementKeys: each wrap alone opens DK", () => {
   test("keychain", async () => {
     const { created, engagementId, deps, counter } = await newEngagement();
     const secret = { kind: "keychain" } as const;
-    const session = unwrap(await unlockEngagementKeys(engagementId, created.wraps, secret, deps));
+    const session = unwrap(await unlockKeys(engagementId, created.wraps, secret, deps));
     expect(await sameDataKey(created.session, session)).toBe(true);
     expect(counter.calls()).toBe(1);
   });
@@ -94,9 +114,7 @@ describe("unlockEngagementKeys: each wrap alone opens DK", () => {
     const { created, engagementId, deps } = await newEngagement();
     const headless = { ...deps, keyStore: memoryKeyStore({ available: false }) };
     const secret = { kind: "passphrase", passphrase: PASSPHRASE } as const;
-    const session = unwrap(
-      await unlockEngagementKeys(engagementId, created.wraps, secret, headless),
-    );
+    const session = unwrap(await unlockKeys(engagementId, created.wraps, secret, headless));
     expect(await sameDataKey(created.session, session)).toBe(true);
   });
 
@@ -105,9 +123,7 @@ describe("unlockEngagementKeys: each wrap alone opens DK", () => {
     const code = (created.recoveryCode ?? "").toLowerCase().replaceAll("-", " ");
     const headless = { ...deps, keyStore: memoryKeyStore({ available: false }) };
     const secret = { kind: "recovery", code } as const;
-    const session = unwrap(
-      await unlockEngagementKeys(engagementId, created.wraps, secret, headless),
-    );
+    const session = unwrap(await unlockKeys(engagementId, created.wraps, secret, headless));
     expect(await sameDataKey(created.session, session)).toBe(true);
     expect(counter.calls()).toBe(1);
   });
@@ -115,7 +131,7 @@ describe("unlockEngagementKeys: each wrap alone opens DK", () => {
   test("passphrases are NFC-normalised: composed and decomposed forms unlock alike", async () => {
     const { created, engagementId, deps } = await newEngagement({ passphrase: "café au lait!" });
     const secret = { kind: "passphrase", passphrase: "café au lait!" } as const;
-    expect((await unlockEngagementKeys(engagementId, created.wraps, secret, deps)).ok).toBe(true);
+    expect((await unlockKeys(engagementId, created.wraps, secret, deps)).ok).toBe(true);
   });
 
   test("property: the same passphrase unlocks, any other fails", async () => {
@@ -125,12 +141,7 @@ describe("unlockEngagementKeys: each wrap alone opens DK", () => {
         fc.pre(right.normalize("NFC") !== other.normalize("NFC") && other.isWellFormed());
         const { created, engagementId, deps } = await newEngagement({ passphrase: right });
         const unlock = (text: string) =>
-          unlockEngagementKeys(
-            engagementId,
-            created.wraps,
-            { kind: "passphrase", passphrase: text },
-            deps,
-          );
+          unlockKeys(engagementId, created.wraps, { kind: "passphrase", passphrase: text }, deps);
         expect((await unlock(right)).ok).toBe(true);
         expectErr(await unlock(other), "SECURITY_DECRYPT_FAILED");
       }),

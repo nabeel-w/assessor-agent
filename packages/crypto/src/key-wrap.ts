@@ -1,5 +1,5 @@
 import { type EngagementId, KEY_WRAPS_FORMAT_VERSION, map, type Result } from "@aa/core";
-import { type AssociatedData, columnAssociatedData } from "#src/ad.ts";
+import { type AssociatedData, wrapAssociatedData } from "#src/ad.ts";
 import { type AeadKey, open, seal } from "#src/aead.ts";
 import { zeroise } from "#src/zeroise.ts";
 
@@ -7,16 +7,11 @@ import { zeroise } from "#src/zeroise.ts";
 export type WrapKind = "keychain" | "passphrase" | "recovery";
 
 /**
- * Binds a wrap to its engagement and kind, so a wrap moved to another engagement or slot of
- * `engagement.toml` fails to open. Reuses the column encoding, which is injective.
+ * Binds a wrap to its engagement, slot and format version, so a wrap moved to another engagement
+ * or slot of `engagement.toml` fails to open. Its own encoding, apart from column values.
  */
 const wrapAd = (engagementId: EngagementId, kind: WrapKind): AssociatedData =>
-  columnAssociatedData({
-    table: "engagement_keys",
-    column: `dk_${kind}`,
-    rowId: engagementId,
-    schemaVersion: KEY_WRAPS_FORMAT_VERSION,
-  });
+  wrapAssociatedData({ engagementId, slot: kind, formatVersion: KEY_WRAPS_FORMAT_VERSION });
 
 /** DK sealed under `key`, as base64 for `engagement.toml`. */
 export async function wrapDataKey(
