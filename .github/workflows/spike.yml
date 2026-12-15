@@ -133,6 +133,18 @@ jobs:
           bun tools/spike/src/main.ts --mode bun+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-bun.json"
           (cd "$RUNNER_TEMP" && "$BIN" --mode compiled+brew-sqlite --only sqlite-fts5 --out "$RESULTS/brew-sqlite-compiled.json")
 
+      # Diagnosis for a keychain result that differs between the first and a later run on macOS:
+      # the compiled binary runs Bun.secrets again after the source run, and the keychain list is
+      # printed (names only, no item is read).
+      - name: spike (macOS keychain, second compiled run)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        working-directory: ${{ runner.temp }}
+        run: |
+          security list-keychains
+          security default-keychain
+          "$BIN" --mode compiled-second-run --only bun-secrets --out "$RESULTS/keychain-second-run.json"
+
       - name: summary
         if: always()
         working-directory: ${{ runner.temp }}/results

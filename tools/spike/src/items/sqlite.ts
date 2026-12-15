@@ -34,6 +34,7 @@ function contentlessDelete(db: Database): boolean {
   const insert = db.prepare("INSERT INTO tokens(rowid, tok) VALUES (?, ?)");
   insert.run(1, "aaaaaaaaaaaaa bbbbbbbbbbbbb");
   insert.run(2, "bbbbbbbbbbbbb ccccccccccccc");
+  insert.finalize();
   db.run("DELETE FROM tokens WHERE rowid = 1");
   const rows = db.query("SELECT rowid FROM tokens WHERE tokens MATCH 'bbbbbbbbbbbbb'").all();
   return rows.length === 1 && (rows[0] as { rowid: number }).rowid === 2;
@@ -52,28 +53,42 @@ function customLibrary(): string {
   return `custom library ${path}`;
 }
 
+/**
+ * Windows keeps the database, `-wal` and `-shm` files locked while any statement is unfinalized, so
+ * the store must finalize statements and close strictly before a folder can be deleted (`aa
+ * destroy`). The first spike run found this as EBUSY; the folder removal is now its own check.
+ */
+function closeAndRemove(db: Database, dir: string): boolean {
+  db.close(true);
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const sqliteItem: SpikeItem = {
   name: "sqlite-fts5",
   async run() {
     const library = customLibrary();
     const dir = mkdtempSync(join(tmpdir(), "aa-spike-"));
     const db = new Database(join(dir, "spike.sqlite"), { create: true, strict: true });
+    let checks: Record<string, boolean> = {};
+    let context = library;
     try {
       const version = (db.query("SELECT sqlite_version() AS v").get() as { v: string }).v;
       const options = db.query("PRAGMA compile_options").all() as { compile_options: string }[];
       const fts5Compiled = options.some((o) => o.compile_options === "ENABLE_FTS5");
-      const checks = {
+      context = `SQLite ${version} (${library}); ENABLE_FTS5 in compile_options: ${fts5Compiled}`;
+      checks = {
         ...applyPragmas(db),
         "STRICT table": strictTable(db),
         "FTS5 contentless_delete": contentlessDelete(db),
       };
-      return fromChecks(
-        checks,
-        `SQLite ${version} (${library}); ENABLE_FTS5 in compile_options: ${fts5Compiled}`,
-      );
     } finally {
-      db.close();
-      rmSync(dir, { recursive: true, force: true });
+      checks["folder removed after strict close"] = closeAndRemove(db, dir);
     }
+    return fromChecks(checks, context);
   },
 };
