@@ -2,13 +2,23 @@ import { afterAll } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AaErrorCode, EngagementId, memoryKeyStore, type Result } from "@aa/core";
+import {
+  type AaErrorCode,
+  aaError,
+  type BlobId,
+  EngagementId,
+  err,
+  memoryKeyStore,
+  ok,
+  type Result,
+} from "@aa/core";
 import {
   createEngagementKeys,
   type EngagementSession,
   importRootKey,
   KEY_BYTES,
   randomBytes,
+  sha256Of,
 } from "@aa/crypto";
 import type { EngagementStore } from "#src/index.ts";
 import { openStore } from "#src/store.ts";
@@ -40,7 +50,8 @@ export async function newSession(): Promise<EngagementSession> {
 
 /**
  * A session whose DK stays available after its lock listeners run, so a test can see whether a
- * cache was really dropped (a real session cannot be used again once locked).
+ * cache was really dropped (a real session cannot be used again once locked). `setLocked` makes
+ * `rootKey` refuse, or give DK again, without calling the listeners.
  */
 export async function reusableSession() {
   const root = unwrap(await importRootKey(randomBytes(KEY_BYTES)));
@@ -51,9 +62,10 @@ export async function reusableSession() {
     get locked() {
       return locked;
     },
-    rootKey: () => ({ ok: true, value: root }),
+    rootKey: () => (locked ? err(aaError("USER_ENGAGEMENT_LOCKED", "locked")) : ok(root)),
     lock: () => {
       locked = true;
+      return ok(undefined);
     },
     onLock(listener) {
       listeners.add(listener);
@@ -62,6 +74,9 @@ export async function reusableSession() {
   };
   return {
     session,
+    setLocked: (value: boolean) => {
+      locked = value;
+    },
     fireLock: () => {
       for (const listener of listeners) listener();
     },
@@ -95,3 +110,9 @@ export function collectingSink() {
     bytes: () => Buffer.concat(chunks),
   };
 }
+
+/** What `readEvidence` needs of an evidence file: its blob id and the SHA-256 of `content`. */
+export const evidenceRef = (blobId: BlobId, content: Uint8Array = new Uint8Array()) => ({
+  blobId,
+  sha256: sha256Of(content).toHex(),
+});

@@ -8,9 +8,15 @@ import {
   EvidenceFileId,
 } from "@aa/core";
 
-/** Synthetic records only (guardrail 6). `text` lets a test plant a canary in every free-text field. */
-export const engagementRecord = (text = "Synthetic Pty Ltd"): Engagement => ({
-  id: EngagementId.generate(),
+/**
+ * Synthetic records only (guardrail 6). `text` lets a test plant a canary in every free-text field.
+ * A store takes only its own engagement's row, so pass the session's id for a row to insert.
+ */
+export const engagementRecord = (
+  text = "Synthetic Pty Ltd",
+  id: Engagement["id"] = EngagementId.generate(),
+): Engagement => ({
+  id,
   name: text,
   classification: "P",
   ismVersion: "2026.12",

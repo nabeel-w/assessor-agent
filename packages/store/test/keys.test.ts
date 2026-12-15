@@ -71,11 +71,42 @@ describe("store keys", () => {
 
   test("a store refuses rows once its session is locked", async () => {
     const { store, session } = await newStore();
-    unwrap(await store.insert(ENGAGEMENT_TABLE, engagementRecord()));
+    const record = engagementRecord("Synthetic Pty Ltd", session.engagementId);
+    unwrap(await store.insert(ENGAGEMENT_TABLE, record));
     session.lock();
-    const record = engagementRecord();
     expect(errorCode(await store.insert(ENGAGEMENT_TABLE, record))).toBe("USER_ENGAGEMENT_LOCKED");
     expect(errorCode(await store.get(ENGAGEMENT_TABLE, record.id))).toBe("USER_ENGAGEMENT_LOCKED");
+    expect(errorCode(store.remove(ENGAGEMENT_TABLE, record.id))).toBe("USER_ENGAGEMENT_LOCKED");
+    expect(errorCode(store.checkpoint())).toBe("USER_ENGAGEMENT_LOCKED");
+    const blobId = BlobId.generate();
+    expect(errorCode(await store.removeEvidence(blobId))).toBe("USER_ENGAGEMENT_LOCKED");
+    unwrap(await store.close());
+  });
+
+  test("after close every method is INTERNAL_UNEXPECTED, removal and checkpoint included", async () => {
+    const { store, session } = await newStore();
+    const record = engagementRecord("Synthetic Pty Ltd", session.engagementId);
+    unwrap(await store.insert(ENGAGEMENT_TABLE, record));
+    unwrap(await store.close());
+    expect(errorCode(await store.get(ENGAGEMENT_TABLE, record.id))).toBe("INTERNAL_UNEXPECTED");
+    expect(errorCode(store.remove(ENGAGEMENT_TABLE, record.id))).toBe("INTERNAL_UNEXPECTED");
+    expect(errorCode(store.checkpoint())).toBe("INTERNAL_UNEXPECTED");
+    expect(errorCode(await store.removeEvidence(BlobId.generate()))).toBe("INTERNAL_UNEXPECTED");
+    expect(errorCode(await store.writeEvidence(BlobId.generate(), bytesSource()))).toBe(
+      "INTERNAL_UNEXPECTED",
+    );
+  });
+
+  test("a temp file write refused while locked can be tried again once unlocked", async () => {
+    const { session, setLocked } = await reusableSession();
+    const store = unwrap(await openStore(await tempDataRoot(), session));
+    const temp = store.tempFile();
+    const content = new TextEncoder().encode("synthetic scratch");
+    setLocked(true);
+    expect(errorCode(await temp.write(bytesSource(content)))).toBe("USER_ENGAGEMENT_LOCKED");
+    setLocked(false);
+    unwrap(await temp.write(bytesSource(content)));
+    expect(errorCode(await temp.write(bytesSource(content)))).toBe("USER_CONFLICT");
     unwrap(await store.close());
   });
 });

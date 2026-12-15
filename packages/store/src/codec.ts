@@ -8,17 +8,27 @@ import {
   type RecordSchema,
   type Result,
 } from "@aa/core";
-import { type AeadKey, columnAssociatedData, open, seal, zeroise } from "@aa/crypto";
+import { type AeadKey, columnAssociatedData, open, seal, sha256Of, zeroise } from "@aa/crypto";
+import { frameCell, isSizeClass, MIN_PADDED_BYTES, unframeCell } from "#src/cell.ts";
 
 /** A value SQLite stores in one column. */
 export type SqlValue = string | number | Uint8Array | null;
 export type SqlRow = Readonly<Record<string, SqlValue>>;
 
-/** One field of a record and its column: snake case of the field name. */
+/**
+ * One field of a record and its column: snake case of the field name. `padFloor` is the smallest
+ * size class an encrypted value is padded to (cell.ts).
+ */
 export interface Column {
   readonly field: string;
   readonly name: string;
   readonly encrypted: boolean;
+  readonly padFloor: number;
+}
+
+/** Per-field padding floors, for fields whose few values must all seal to one size. */
+export interface TableOptions<S extends RecordSchema> {
+  readonly padFloor?: Partial<Record<keyof S["shape"] & string, number>>;
 }
 
 /**
@@ -42,21 +52,35 @@ const snakeCase = (field: string): string =>
 
 /**
  * Defines a table for `schema`. Throws TypeError (a programmer error) unless the schema has an `id`
- * field kept in clear and every table and column name is lowercase snake case: the names are
- * checked as associated-data parts, which also makes them safe as SQL identifiers.
+ * field kept in clear and at least one encrypted field (which carries the row's clear-column
+ * binding), every padding floor is a size class of an encrypted field, and every table and column
+ * name is lowercase snake case: the names are checked as associated-data parts, which also makes
+ * them safe as SQL identifiers.
  */
 export function defineTable<S extends RecordSchema>(
   table: string,
   version: number,
   schema: S,
+  options: TableOptions<S> = {},
 ): TableCodec<S> {
+  const floors: Readonly<Record<string, number | undefined>> = options.padFloor ?? {};
   const columns = Object.entries(schema.shape).map(([field, fieldSchema]) => ({
     field,
     name: snakeCase(field),
     encrypted: !isStoredInClear(fieldSchema),
+    padFloor: floors[field] ?? MIN_PADDED_BYTES,
   }));
   if (!columns.some((column) => column.name === "id" && !column.encrypted)) {
     throw new TypeError(`${table} needs an id kept in clear`);
+  }
+  if (!columns.some((column) => column.encrypted)) {
+    throw new TypeError(`${table} needs an encrypted field to bind its clear columns`);
+  }
+  for (const [field, floor] of Object.entries(floors)) {
+    const column = columns.find((candidate) => candidate.field === field);
+    if (column?.encrypted !== true || floor === undefined || !isSizeClass(floor)) {
+      throw new TypeError(`${table}.${field} has an invalid padding floor`);
+    }
   }
   for (const { name } of columns) {
     columnAssociatedData({ table, column: name, rowId: "0", schemaVersion: version });
@@ -88,9 +112,32 @@ function plainValue(value: unknown): SqlValue {
   throw new TypeError("A field kept in clear must be a string or a number");
 }
 
+const clearColumns = <S extends RecordSchema>(codec: TableCodec<S>) =>
+  codec.columns.filter((column) => !column.encrypted);
+
+/**
+ * The binding of a row's clear columns: SHA-256 of the JSON list of `[column, value]` pairs, in
+ * schema order. Every encrypted cell of the row seals it (cell.ts), so changing any clear column
+ * on disk (a blob id, a chunk's file id, a classification, a state, a timestamp) makes the row
+ * fail to decode. Null when a clear value is not one SQLite text, integer or null could hold.
+ */
+function clearBinding<S extends RecordSchema>(
+  codec: TableCodec<S>,
+  values: Readonly<Record<string, unknown>>,
+): Uint8Array | null {
+  const pairs: [string, SqlValue][] = [];
+  for (const { name } of clearColumns(codec)) {
+    const value = values[name] ?? null;
+    if (value !== null && typeof value !== "string" && typeof value !== "number") return null;
+    pairs.push([name, value]);
+  }
+  return sha256Of(new TextEncoder().encode(JSON.stringify(pairs)));
+}
+
 /**
  * The SQL row for a record: the record is validated first, fields in clear are stored as they are
- * and every other field is sealed as JSON (`null` when absent) under the table's row key, bound to
+ * and every other field is sealed as padded JSON (`null` when absent), together with the row's
+ * clear-column binding, under the table's row key and bound to
  * `aa1|<table>|<column>|<row-id>|<version>`.
  */
 export async function encodeRow<S extends RecordSchema>(
@@ -104,13 +151,13 @@ export async function encodeRow<S extends RecordSchema>(
   const rowId = rowIdOf(codec, fields.id);
   if (rowId === null) return err(INVALID_ROW);
   const row: Record<string, SqlValue> = {};
-  for (const column of codec.columns) {
-    const value = fields[column.field];
-    if (!column.encrypted) {
-      row[column.name] = plainValue(value);
-      continue;
-    }
-    const plaintext = new TextEncoder().encode(JSON.stringify(value ?? null));
+  for (const column of clearColumns(codec)) row[column.name] = plainValue(fields[column.field]);
+  const binding = clearBinding(codec, row);
+  if (binding === null) return err(INVALID_ROW);
+  for (const column of codec.columns.filter((candidate) => candidate.encrypted)) {
+    const json = new TextEncoder().encode(JSON.stringify(fields[column.field] ?? null));
+    const plaintext = frameCell(binding, json, column.padFloor);
+    zeroise(json);
     const sealed = await seal(key, plaintext, associatedData(codec, column, rowId));
     zeroise(plaintext);
     if (!sealed.ok) return sealed;
@@ -124,20 +171,29 @@ const parseJson = fromThrowable(
   () => TAMPERED,
 );
 
-/** Opens one encrypted column; the decrypted bytes are zeroised once parsed. */
-async function openColumn(key: AeadKey, value: unknown, ad: ReturnType<typeof associatedData>) {
+interface CellPlace {
+  readonly key: AeadKey;
+  readonly ad: ReturnType<typeof associatedData>;
+  readonly binding: Uint8Array;
+  readonly padFloor: number;
+}
+
+/** Opens one encrypted cell of the row `place` binds; the decrypted bytes are zeroised once parsed. */
+async function openColumn(value: unknown, place: CellPlace): Promise<Result<unknown>> {
   if (!(value instanceof Uint8Array)) return err(TAMPERED);
-  const opened = await open(key, new Uint8Array(value), ad);
+  const opened = await open(place.key, new Uint8Array(value), place.ad);
   if (!opened.ok) return opened;
-  const parsed = parseJson(opened.value);
+  const json = unframeCell(opened.value, place.binding, place.padFloor);
+  const parsed = json.ok ? parseJson(json.value) : json;
   zeroise(opened.value);
   return parsed;
 }
 
 /**
  * The record of a SQL row. The row id is validated before any associated data is built, every
- * encrypted column must open under its own place, and the result must match the schema; a row
- * that fails any check is SECURITY_TAMPER_DETECTED or SECURITY_DECRYPT_FAILED, never a throw.
+ * encrypted column must open under its own place and carry this row's clear-column binding with
+ * canonical padding, and the result must match the schema; a row that fails any check is
+ * SECURITY_TAMPER_DETECTED or SECURITY_DECRYPT_FAILED, never a throw.
  */
 export async function decodeRow<S extends RecordSchema>(
   codec: TableCodec<S>,
@@ -146,12 +202,18 @@ export async function decodeRow<S extends RecordSchema>(
 ): Promise<Result<RecordOf<S>>> {
   const rowId = rowIdOf(codec, row.id);
   if (rowId === null) return err(TAMPERED);
+  const binding = clearBinding(codec, row);
+  if (binding === null) return err(TAMPERED);
   const fields: Record<string, unknown> = {};
   for (const column of codec.columns) {
     const stored = row[column.name];
-    const value = column.encrypted
-      ? await openColumn(key, stored, associatedData(codec, column, rowId))
-      : ok(stored);
+    const place = () => ({
+      key,
+      ad: associatedData(codec, column, rowId),
+      binding,
+      padFloor: column.padFloor,
+    });
+    const value = column.encrypted ? await openColumn(stored, place()) : ok(stored);
     if (!value.ok) return value;
     if (value.value !== null && value.value !== undefined) fields[column.field] = value.value;
   }

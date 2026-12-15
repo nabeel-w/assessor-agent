@@ -12,7 +12,7 @@ import { FOLDER_MODE } from "#src/layout.ts";
  * be read after the session locks, the store closes or the process ends.
  */
 export interface TempFile {
-  /** Writes the file's whole content; a second write is refused. */
+  /** Writes the file's whole content; a second write is refused, unless the first got no key. */
   write(source: AsyncIterable<Uint8Array>): Promise<Result<void>>;
   /** Reads it back with the completion rule of `PlaintextSink`. */
   read(sink: PlaintextSink): Promise<Result<void>>;
@@ -30,9 +30,12 @@ export function newTempFile(folder: string, keys: StoreKeys): TempFile {
   return {
     async write(source) {
       if (used) return err(WRITTEN);
-      used = true;
       const key = await keys.tempFileKey(id);
-      return key.ok ? writeEncryptedFile(path, key.value, source) : key;
+      if (!key.ok) return key;
+      // Marked only once the key is in hand, so a write refused while locked can be tried again.
+      if (used) return err(WRITTEN);
+      used = true;
+      return writeEncryptedFile(path, key.value, source);
     },
     async read(sink) {
       const key = await keys.tempFileKey(id);

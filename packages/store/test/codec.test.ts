@@ -31,8 +31,8 @@ describe("table codecs derived from the core schemas", () => {
   test("a field nobody marked is encrypted: the mark fails closed", () => {
     const notes = Engagement.pick({ id: true }).extend({ extraNote: Engagement.shape.name });
     expect(defineTable("notes", 1, notes).columns).toEqual([
-      { field: "id", name: "id", encrypted: false },
-      { field: "extraNote", name: "extra_note", encrypted: true },
+      { field: "id", name: "id", encrypted: false, padFloor: 32 },
+      { field: "extraNote", name: "extra_note", encrypted: true, padFloor: 32 },
     ]);
   });
 
@@ -45,6 +45,23 @@ describe("table codecs derived from the core schemas", () => {
       expect(() => defineTable(name, 1, ok)).toThrow(TypeError);
     }
     expect(() => defineTable("notes", 0, ok)).toThrow(TypeError);
+  });
+
+  test("a table with no encrypted field, or a bad padding floor, throws as a programmer error", () => {
+    const allClear = Engagement.pick({ id: true, classification: true });
+    expect(() => defineTable("notes", 1, allClear)).toThrow(TypeError);
+    for (const floor of [0, 31, 48, 1536.5, 3000]) {
+      expect(() => defineTable("notes", 1, Engagement, { padFloor: { name: floor } })).toThrow(
+        TypeError,
+      );
+    }
+    expect(() => defineTable("notes", 1, Engagement, { padFloor: { id: 64 } })).toThrow(TypeError);
+    expect(defineTable("notes", 1, Engagement, { padFloor: { name: 2048 } }).columns[1]).toEqual({
+      field: "name",
+      name: "name",
+      encrypted: true,
+      padFloor: 2048,
+    });
   });
 
   test("every table round-trips its records, an absent optional field included", async () => {
@@ -60,7 +77,7 @@ describe("table codecs derived from the core schemas", () => {
     }
   });
 
-  test("encrypted columns are sealed blobs, absent values included, so absence does not show", async () => {
+  test("encrypted columns are sealed blobs, absent values included", async () => {
     const evidence = evidenceRecord();
     const { page: _page, lineStart: _start, lineEnd: _end, ...chunk } = chunkRecord(evidence.id);
     const { row } = await roundTrip(CHUNKS_TABLE, chunk);

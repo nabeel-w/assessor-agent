@@ -22,6 +22,8 @@ import {
 const CLOSED = aaError("INTERNAL_UNEXPECTED", "The engagement store is closed");
 
 export interface StoreKeys {
+  /** Ok while the store is open and the session unlocked: the check every store method makes. */
+  usable(): Result<void>;
   rowKey(table: string): Promise<Result<AeadKey>>;
   fileKey(blobId: BlobId): Promise<Result<FileKey>>;
   tempFileKey(tempId: BlobId): Promise<Result<FileKey>>;
@@ -57,6 +59,10 @@ export function storeKeys(session: EngagementSession): StoreKeys {
   };
 
   return {
+    usable() {
+      const dk = root();
+      return dk.ok ? ok(undefined) : dk;
+    },
     async rowKey(table) {
       const dk = root();
       if (!dk.ok) return dk;

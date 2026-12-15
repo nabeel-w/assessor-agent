@@ -1,6 +1,30 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
+/**
+ * How SQLite (or anything else) could store an integer canary in binary: big-endian two's
+ * complement in the record format's 6- and 8-byte integer sizes, little-endian 8 bytes, and an
+ * IEEE 754 double either way round. The scan then finds a number field wrongly kept in clear.
+ */
+function integerForms(canary: string): [string, Buffer][] {
+  if (!/^\d+$/.test(canary)) return [];
+  const value = BigInt(canary);
+  const int64 = (write: (buffer: Buffer) => void) => {
+    const buffer = Buffer.alloc(8);
+    write(buffer);
+    return buffer;
+  };
+  const forms: [string, Buffer][] = [
+    ["int64-be", int64((buffer) => buffer.writeBigInt64BE(value))],
+    ["int64-le", int64((buffer) => buffer.writeBigInt64LE(value))],
+    ["float64-be", int64((buffer) => buffer.writeDoubleBE(Number(value)))],
+    ["float64-le", int64((buffer) => buffer.writeDoubleLE(Number(value)))],
+  ];
+  if (value < 2n ** 47n)
+    forms.push(["int48-be", int64((b) => b.writeBigInt64BE(value)).subarray(2)]);
+  return forms;
+}
+
 /** How a canary could appear on disk if it leaked: each form as bytes to look for. */
 export function canaryForms(canary: string): Map<string, Buffer> {
   const utf8 = Buffer.from(canary, "utf8");
@@ -19,6 +43,7 @@ export function canaryForms(canary: string): Map<string, Buffer> {
     const end = Math.floor(((shift + utf8.length) * 4) / 3);
     forms.set(`base64+${shift}`, Buffer.from(encoded.slice(start, end)));
   }
+  for (const [form, bytes] of integerForms(canary)) forms.set(form, bytes);
   return forms;
 }
 

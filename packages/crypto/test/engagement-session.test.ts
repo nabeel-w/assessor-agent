@@ -13,8 +13,8 @@ describe("EngagementSession.onLock", () => {
     session.onLock(() => seen.push(session.rootKey().ok ? "key still held" : "a"));
     session.onLock(() => seen.push("b"));
     expect(seen).toEqual([]);
-    session.lock();
-    session.lock();
+    expect(session.lock().ok).toBe(true);
+    expect(session.lock().ok).toBe(true);
     expect(seen).toEqual(["a", "b"]);
   });
 
@@ -35,15 +35,19 @@ describe("EngagementSession.onLock", () => {
     expect(calls).toBe(0);
   });
 
-  test("a throwing listener neither keeps DK nor stops the other listeners", async () => {
+  test("a throwing listener neither keeps DK, stops the others nor makes lock() throw", async () => {
     const session = await newSession();
     let later = 0;
+    const failure = new Error("listener failed");
     session.onLock(() => {
-      throw new Error("listener failed");
+      throw failure;
     });
     session.onLock(() => later++);
-    expect(() => session.lock()).toThrow("listener failed");
+    const locked = session.lock();
+    expectErr(locked, "INTERNAL_UNEXPECTED");
     expect(later).toBe(1);
+    expect(locked.ok ? [] : (locked.error.cause as AggregateError).errors).toEqual([failure]);
     expectErr(session.rootKey(), "USER_ENGAGEMENT_LOCKED");
+    expect(session.lock().ok).toBe(true);
   });
 });

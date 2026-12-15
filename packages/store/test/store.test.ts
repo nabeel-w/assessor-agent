@@ -8,8 +8,8 @@ import { errorCode, newSession, newStore, tempDataRoot, unwrap } from "./support
 
 describe("engagement store rows", () => {
   test("insert, get and remove a record", async () => {
-    const { store } = await newStore();
-    const record = engagementRecord();
+    const { store, session } = await newStore();
+    const record = engagementRecord("Synthetic Pty Ltd", session.engagementId);
     unwrap(await store.insert(ENGAGEMENT_TABLE, record));
     expect(unwrap(await store.get(ENGAGEMENT_TABLE, record.id))).toEqual(record);
     expect(unwrap(store.remove(ENGAGEMENT_TABLE, record.id))).toBe(true);
@@ -50,22 +50,30 @@ describe("engagement store rows", () => {
 
   test("a row changed on disk is reported, not thrown", async () => {
     const { store, session } = await newStore();
-    const [a, b] = [engagementRecord(), engagementRecord()];
-    unwrap(await store.insert(ENGAGEMENT_TABLE, a));
-    unwrap(await store.insert(ENGAGEMENT_TABLE, b));
+    const [a, b] = [evidenceRecord("a.docx"), evidenceRecord("b.docx")];
+    unwrap(await store.insert(EVIDENCE_FILES_TABLE, a));
+    unwrap(await store.insert(EVIDENCE_FILES_TABLE, b));
     unwrap(await store.close());
     const db = new Database(store.paths.database);
     db.query(
-      "UPDATE engagement SET name = (SELECT name FROM engagement WHERE id = $b) WHERE id = $a",
-    ).run({
-      $a: a.id,
-      $b: b.id,
-    });
+      "UPDATE evidence_files SET original_path = (SELECT original_path FROM evidence_files WHERE id = $b) WHERE id = $a",
+    ).run({ $a: a.id, $b: b.id });
     db.close();
     const reopened = unwrap(await openStore(dirname(dirname(store.paths.root)), session));
-    expect(errorCode(await reopened.get(ENGAGEMENT_TABLE, a.id))).toBe("SECURITY_DECRYPT_FAILED");
-    expect(unwrap(await reopened.get(ENGAGEMENT_TABLE, b.id))).toEqual(b);
+    expect(errorCode(await reopened.get(EVIDENCE_FILES_TABLE, a.id))).toBe(
+      "SECURITY_DECRYPT_FAILED",
+    );
+    expect(unwrap(await reopened.get(EVIDENCE_FILES_TABLE, b.id))).toEqual(b);
     unwrap(await reopened.close());
+  });
+
+  test("the engagement row is only ever the open engagement's", async () => {
+    const { store, session } = await newStore();
+    expect(errorCode(await store.insert(ENGAGEMENT_TABLE, engagementRecord()))).toBe(
+      "USER_INVALID_ARGUMENT",
+    );
+    unwrap(await store.insert(ENGAGEMENT_TABLE, engagementRecord("Own", session.engagementId)));
+    unwrap(await store.close());
   });
 });
 
@@ -74,13 +82,11 @@ describe("opening and closing", () => {
     const session = await newSession();
     const root = await tempDataRoot();
     const first = unwrap(await openStore(root, session));
-    const record = engagementRecord();
+    const record = engagementRecord("Synthetic Pty Ltd", session.engagementId);
     unwrap(await first.insert(ENGAGEMENT_TABLE, record));
     unwrap(await first.close());
     unwrap(await first.close());
-    expect(errorCode(await first.insert(ENGAGEMENT_TABLE, engagementRecord()))).toBe(
-      "INTERNAL_UNEXPECTED",
-    );
+    expect(errorCode(await first.insert(ENGAGEMENT_TABLE, record))).toBe("INTERNAL_UNEXPECTED");
     const second = unwrap(await openStore(root, session));
     expect(unwrap(await second.get(ENGAGEMENT_TABLE, record.id))).toEqual(record);
     unwrap(await second.close());

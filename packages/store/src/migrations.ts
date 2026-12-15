@@ -2,8 +2,10 @@ import type { Migration } from "#src/migrate.ts";
 
 /**
  * The engagement database's schema history. Never edit a released migration: add the next one.
- * Encrypted columns are `BLOB NOT NULL` (even an absent value is sealed, so absence does not show);
- * plaintext columns are ids, our timestamps and our states (see `plaintextAtRest` in core). The
+ * Encrypted columns are `BLOB NOT NULL`: even an absent value is sealed, padded to the same size
+ * class as a short present value (cell.ts), so absence does not show in the stored length.
+ * Plaintext columns are ids, our timestamps and our states (see `plaintextAtRest` in core); every
+ * encrypted cell seals a binding of them, so they cannot be changed on disk unnoticed. The
  * table codecs (tables.ts) derive the same columns from the core schemas, and a test checks that
  * the two agree.
  */

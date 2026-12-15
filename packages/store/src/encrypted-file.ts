@@ -1,4 +1,5 @@
 import { type FileHandle, open, rename, rm } from "node:fs/promises";
+import { dirname } from "node:path";
 import { err, ok, type Result } from "@aa/core";
 import { decryptFile, encryptFile, type FileKey, zeroise } from "@aa/crypto";
 import { ioError } from "#src/io-error.ts";
@@ -33,10 +34,33 @@ async function writeStream(
   return ok(undefined);
 }
 
+/** Errors that only say a folder cannot be opened or synced on this platform or file system. */
+const NO_FOLDER_SYNC = new Set(["EISDIR", "EINVAL", "ENOTSUP", "EPERM", "EACCES", "EBADF"]);
+
 /**
- * Encrypts `source` into `path` (mode 0600). It is written to `<path>.partial` and renamed into
- * place only once every chunk is on disk, so `path` never holds a truncated file; on any failure
- * the partial file is removed. Plaintext never reaches the disk.
+ * Syncs the folder that holds a renamed file, so the rename itself survives a crash. Windows
+ * cannot open a folder for this and some file systems refuse; there it is skipped.
+ */
+async function syncFolder(path: string): Promise<void> {
+  if (process.platform === "win32") return;
+  let folder: FileHandle | undefined;
+  try {
+    folder = await open(dirname(path), "r");
+    await folder.sync();
+  } catch (cause) {
+    const code = (cause as { code?: unknown } | null)?.code;
+    if (typeof code !== "string" || !NO_FOLDER_SYNC.has(code)) throw cause;
+  } finally {
+    await folder?.close();
+  }
+}
+
+/**
+ * Encrypts `source` into `path` (mode 0600). It is written to `<path>.partial`, synced, renamed
+ * into place only once every chunk is on disk and the folder synced, so `path` never holds a
+ * truncated file and the rename is durable. On failure the partial file is removed, but only if
+ * this call made it: a `.partial` that already existed is another writer's and is left alone.
+ * Plaintext never reaches the disk.
  */
 export async function writeEncryptedFile(
   path: string,
@@ -45,19 +69,25 @@ export async function writeEncryptedFile(
 ): Promise<Result<void>> {
   const partial = `${path}.partial`;
   let written: Result<void> | undefined;
+  let created = false;
   try {
     const handle = await open(partial, "wx", FILE_MODE);
+    created = true;
     try {
       written = await writeStream(handle, key, source);
       if (written.ok) await handle.sync();
     } finally {
       await handle.close();
     }
-    if (written.ok) await rename(partial, path);
+    if (written.ok) {
+      await rename(partial, path);
+      created = false;
+      await syncFolder(path);
+    }
   } catch (cause) {
     written = err(writeFailed(cause));
   }
-  if (!written.ok) await rm(partial, { force: true }).catch(() => undefined);
+  if (!written.ok && created) await rm(partial, { force: true }).catch(() => undefined);
   return written;
 }
 

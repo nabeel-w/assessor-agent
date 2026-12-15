@@ -1,10 +1,12 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { stat } from "node:fs/promises";
+import { chmod, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { BlobId, EngagementId } from "@aa/core";
 import { openDatabase, pragma } from "#src/database.ts";
 import { engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
-import { errorCode, newStore, tempDataRoot, unwrap } from "./support/session.ts";
+import { openStore } from "#src/store.ts";
+import { errorCode, newSession, newStore, tempDataRoot, unwrap } from "./support/session.ts";
 
 const posix = process.platform !== "win32";
 const mode = async (path: string) => (await stat(path)).mode & 0o777;
@@ -76,6 +78,38 @@ describe("database settings", () => {
     const { store } = await newStore();
     const db = store.paths.database;
     for (const path of [db, `${db}-wal`, `${db}-shm`]) expect(await mode(path)).toBe(0o600);
+    unwrap(await store.close());
+  });
+});
+
+describe("modes and checkpoints of an existing engagement", () => {
+  test.if(posix)("a folder and database made wider are made private again on open", async () => {
+    const session = await newSession();
+    const root = await tempDataRoot();
+    const first = unwrap(await openStore(root, session));
+    const { paths } = first;
+    unwrap(await first.close());
+    for (const folder of [paths.root, paths.evidence, paths.temp]) await chmod(folder, 0o755);
+    await chmod(paths.database, 0o644);
+    const reopened = unwrap(await openStore(root, session));
+    for (const folder of [paths.root, paths.evidence, paths.exports, paths.audit, paths.temp]) {
+      expect(await mode(folder)).toBe(0o700);
+    }
+    const db = paths.database;
+    for (const path of [db, `${db}-wal`, `${db}-shm`]) expect(await mode(path)).toBe(0o600);
+    unwrap(await reopened.close());
+  });
+
+  test("a checkpoint blocked by a reader is INTERNAL_IO, and a failed close can be retried", async () => {
+    const { store } = await newStore();
+    const reader = new Database(store.paths.database, { readonly: true });
+    reader.exec("BEGIN");
+    reader.query("SELECT count(*) FROM engagement").get();
+    expect(errorCode(store.checkpoint())).toBe("INTERNAL_IO");
+    expect(errorCode(await store.close())).toBe("INTERNAL_IO");
+    reader.exec("COMMIT");
+    reader.close();
+    unwrap(await store.close());
     unwrap(await store.close());
   });
 });
