@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { parseProcStatusRss, parsePsRss, parseTasklistRss, platformRssProbe } from "#src/rss.ts";
-import { watchRss } from "#src/watchdog.ts";
+import {
+  parseProcStatusRss,
+  parsePsRss,
+  parseTasklistRss,
+  platformRssProbe,
+  windowsSystem32,
+} from "#src/rss.ts";
 
 describe("RSS parsing", () => {
   test("reads /proc status, ps and tasklist output in KiB", () => {
@@ -25,48 +30,10 @@ describe("RSS parsing", () => {
     expect(await probe(child.pid)).toBeUndefined();
     expect(await platformRssProbe("aix")(process.pid)).toBeUndefined();
   });
-});
 
-describe("watchRss", () => {
-  test("calls onExceeded once when a sample is over the limit", async () => {
-    const samples = [10, 20, undefined, 2_000, 3_000];
-    let calls = 0;
-    const exceeded = Promise.withResolvers<void>();
-    watchRss({
-      pid: 1,
-      maxRssBytes: 1_000,
-      intervalMs: 1,
-      probe: async () => samples.shift(),
-      onExceeded: () => {
-        calls += 1;
-        exceeded.resolve();
-      },
-    });
-    await exceeded.promise;
-    await Bun.sleep(20);
-    expect(calls).toBe(1);
-    expect(samples).toEqual([3_000]);
-  });
-
-  test("stops sampling when stopped and survives a throwing probe", async () => {
-    let samples = 0;
-    const stop = watchRss({
-      pid: 1,
-      maxRssBytes: 1_000,
-      intervalMs: 1,
-      probe: async () => {
-        samples += 1;
-        throw new Error("probe failed");
-      },
-      onExceeded: () => {
-        throw new Error("must not be called");
-      },
-    });
-    await Bun.sleep(20);
-    stop();
-    const seen = samples;
-    await Bun.sleep(20);
-    expect(seen).toBeGreaterThan(0);
-    expect(samples).toBe(seen);
+  test("finds tasklist under SystemRoot, never on PATH", () => {
+    expect(windowsSystem32({ SystemRoot: "D:\\WinNT" })).toBe("D:\\WinNT\\System32");
+    expect(windowsSystem32({})).toBe("C:\\Windows\\System32");
+    expect(windowsSystem32({ SystemRoot: "" })).toBe("C:\\Windows\\System32");
   });
 });

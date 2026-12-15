@@ -35,9 +35,13 @@ export function parseTasklistRss(output: string, pid: number): number | undefine
   return kibToBytes(row?.at(-1)?.replace(/\D/g, ""));
 }
 
-async function commandOutput(argv: readonly string[]): Promise<string | undefined> {
+/**
+ * Runs a system tool by its absolute path in a fixed folder, never by a name looked up on PATH or
+ * in the current folder (during ingest that may be a client's evidence folder).
+ */
+async function commandOutput(argv: readonly string[], cwd: string): Promise<string | undefined> {
   try {
-    const child = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    const child = Bun.spawn([...argv], { cwd, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
     const [read, code] = await Promise.all([
       readCapped(child.stdout, MAX_COMMAND_OUTPUT_BYTES),
       child.exited,
@@ -57,13 +61,17 @@ const linuxProbe: RssProbe = async (pid) => {
 };
 
 const darwinProbe: RssProbe = async (pid) =>
-  parsePsRss((await commandOutput(["ps", "-o", "rss=", "-p", String(pid)])) ?? "");
+  parsePsRss((await commandOutput(["/bin/ps", "-o", "rss=", "-p", String(pid)], "/")) ?? "");
 
-const windowsProbe: RssProbe = async (pid) =>
-  parseTasklistRss(
-    (await commandOutput(["tasklist", "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"])) ?? "",
-    pid,
-  );
+/** `%SystemRoot%\System32`, falling back to the usual place when the variable is unset. */
+export const windowsSystem32 = (env: Readonly<Record<string, string | undefined>>): string =>
+  `${env.SystemRoot || "C:\\Windows"}\\System32`;
+
+const windowsProbe: RssProbe = async (pid) => {
+  const system32 = windowsSystem32(process.env);
+  const argv = [`${system32}\\tasklist.exe`, "/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"];
+  return parseTasklistRss((await commandOutput(argv, system32)) ?? "", pid);
+};
 
 const unsupportedProbe: RssProbe = async () => undefined;
 

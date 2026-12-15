@@ -7,6 +7,7 @@ export type SandboxFailure =
   | "input_too_large"
   | "timeout"
   | "memory_limit"
+  | "watchdog_unavailable"
   | "output_limit"
   | "crashed"
   | "malformed_output"
@@ -26,6 +27,10 @@ export const SANDBOX_ERRORS: Readonly<Record<SandboxFailure, AaError>> = Object.
   memory_limit: aaError(
     "SECURITY_LIMIT_EXCEEDED",
     "Parse worker went over its memory limit and was killed",
+  ),
+  watchdog_unavailable: aaError(
+    "SECURITY_LIMIT_EXCEEDED",
+    "Parse sandbox cannot read the worker's memory use, so the parse was refused",
   ),
   output_limit: aaError(
     "SECURITY_LIMIT_EXCEEDED",

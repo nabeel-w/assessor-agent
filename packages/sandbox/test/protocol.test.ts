@@ -11,7 +11,8 @@ import {
   WorkerFailure,
 } from "#src/protocol.ts";
 
-const bytesOf = async (blob: Blob) => new Uint8Array(await blob.arrayBuffer());
+const bytesOf = async (parts: readonly Uint8Array[]) =>
+  new Uint8Array(await new Blob([...parts]).arrayBuffer());
 
 describe("framing", () => {
   test("round-trips any sequence of frames", () => {

@@ -7,6 +7,7 @@ import {
   type DoctorInput,
   hasFailedCheck,
 } from "#src/doctor/report.ts";
+import { checkSandbox } from "#src/doctor/sandbox-check.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 
 const input: DoctorInput = {
@@ -88,5 +89,19 @@ describe("terminal output", () => {
 
   test("colour mode adds escape codes", () => {
     expect(renderDoctorText(computeDoctorReport(input), true)).toContain("\u001b[");
+  });
+});
+
+describe("sandbox check", () => {
+  test("fails when the memory watchdog cannot read memory, without starting the worker", async () => {
+    const check = await checkSandbox({
+      command: ["/nonexistent/aa", "__parse"],
+      rssProbe: async () => undefined,
+    });
+    expect(check).toEqual({
+      name: "sandbox",
+      status: "failed",
+      detail: "memory watchdog cannot read process memory",
+    });
   });
 });

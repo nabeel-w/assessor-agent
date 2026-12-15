@@ -17,6 +17,23 @@ const writeJsonFrame = (value: unknown) =>
 const textResponse = (text: string) =>
   encodeResponse(successResponse({ mediaType: "text/plain", segments: [{ text }] }));
 const hang = () => setInterval(() => undefined, 1_000);
+const [, , modeName = "", kind = "", heartbeatPath = ""] = process.argv;
+
+/**
+ * A grandchild that outlives a plain kill of the worker: it holds the worker's stdout open, may
+ * hold memory, and writes a rising count to `heartbeatPath` every 50 ms for 20 s, so a test can
+ * tell whether it is still running.
+ */
+const heartbeat = () => {
+  const hold = kind === "alloc" ? new Uint8Array(128 * MiB).fill(7) : undefined;
+  (globalThis as { hold?: unknown }).hold = hold;
+  let beats = 0;
+  setInterval(() => {
+    beats += 1;
+    return Bun.write(heartbeatPath, String(beats));
+  }, 50);
+  setTimeout(() => process.exit(0), 20_000);
+};
 
 const echoParser: ParserPort = {
   mediaType: "text/plain",
@@ -32,6 +49,15 @@ const modes: Record<string, () => unknown> = {
     }),
   env: () => write(textResponse(JSON.stringify(Object.keys(process.env).sort()))),
   hang,
+  heartbeat,
+  grandchild: () => {
+    Bun.spawn([process.execPath, import.meta.path, "heartbeat", kind, heartbeatPath], {
+      stdin: "ignore",
+      stdout: "inherit",
+      stderr: "ignore",
+    });
+    hang();
+  },
   busy: () => {
     for (;;) {
       // Spins without yielding, so only a kill from outside can stop it.
@@ -84,6 +110,6 @@ const modes: Record<string, () => unknown> = {
   "two-frames": () => write(new Uint8Array([...textResponse("a"), ...textResponse("b")])),
 };
 
-const mode = modes[process.argv[2] ?? ""];
+const mode = modes[modeName];
 if (mode === undefined) process.exit(64);
 await mode();

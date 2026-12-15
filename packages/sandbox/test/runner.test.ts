@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
 import { DEFAULT_SANDBOX_LIMITS } from "#src/limits.ts";
+import { platformRssProbe, type RssProbe } from "#src/rss.ts";
 import { isParseWorkerEnv, parseInSandbox } from "#src/runner.ts";
-import { runHostile, SAMPLE } from "./run-hostile.ts";
+import { hostileCommand, runHostile, SAMPLE } from "./run-hostile.ts";
 
 const MiB = 1024 * 1024;
 
@@ -40,11 +41,11 @@ describe("parseInSandbox: an honest worker", () => {
 });
 
 describe("parseInSandbox: limits", () => {
-  test("defaults follow the spec: 60 s, 512 MiB RSS, 200 MiB input", () => {
+  test("defaults follow the spec in decimal MB: 60 s, 512 MB RSS, 200 MB input", () => {
     expect(DEFAULT_SANDBOX_LIMITS).toMatchObject({
       timeoutMs: 60_000,
-      maxRssBytes: 512 * MiB,
-      maxInputBytes: 200 * MiB,
+      maxRssBytes: 512_000_000,
+      maxInputBytes: 200_000_000,
     });
   });
 
@@ -74,7 +75,7 @@ describe("parseInSandbox: limits", () => {
     await expectFailure(runHostile("flood", { maxOutputBytes: 8 * MiB }), "output_limit");
   });
 
-  test("kills a worker whose memory passes the default 512 MiB", async () => {
+  test("kills a worker whose memory passes the default 512 MB", async () => {
     await expectFailure(runHostile("alloc", { timeoutMs: 30_000 }), "memory_limit");
   }, 40_000);
 
@@ -83,6 +84,38 @@ describe("parseInSandbox: limits", () => {
       runHostile("alloc", { timeoutMs: 30_000, maxRssBytes: 128 * MiB }),
       "memory_limit",
     );
+  }, 40_000);
+});
+
+describe("parseInSandbox: the memory watchdog fails closed", () => {
+  const job = { mediaType: "text/plain", bytes: SAMPLE } as const;
+
+  test("refuses without spawning when the probe cannot read memory on this platform", async () => {
+    // A command that cannot start would fail as spawn_failed: this one is never tried.
+    const command = ["/nonexistent/aa-parse-worker", "__parse"] as const;
+    const failing: RssProbe = async () => undefined;
+    const throwing: RssProbe = async () => {
+      throw new Error("probe failed");
+    };
+    for (const rssProbe of [failing, throwing, platformRssProbe("aix")]) {
+      const result = await parseInSandbox(job, { command, rssProbe });
+      expect(result).toEqual({ ok: false, error: SANDBOX_ERRORS.watchdog_unavailable });
+    }
+  });
+
+  test("kills a live worker when the probe stops reading its memory", async () => {
+    const started = performance.now();
+    const probe = platformRssProbe();
+    // Reads this process, so the check before spawning passes, but never the child.
+    const childBlind: RssProbe = async (pid) => (pid === process.pid ? probe(pid) : undefined);
+    const result = await parseInSandbox(job, {
+      command: hostileCommand("alloc"),
+      limits: { timeoutMs: 30_000 },
+      rssProbe: childBlind,
+      rssSampleMs: 20,
+    });
+    expect(result).toEqual({ ok: false, error: SANDBOX_ERRORS.watchdog_unavailable });
+    expect(performance.now() - started).toBeLessThan(10_000);
   }, 40_000);
 });
 

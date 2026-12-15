@@ -1,5 +1,11 @@
 const MiB = 1024 * 1024;
 
+/**
+ * The spec writes these limits in decimal megabytes ("200 MB per file", "RSS passes 512 MB") and
+ * spells out binary units where it means them ("64 MiB", "64 KiB"), so MB here is 10^6 bytes.
+ */
+const MB = 1_000_000;
+
 /** Limits the parent enforces on one parse (BUILD-SPEC, Data security, Parser isolation). */
 export interface SandboxLimits {
   /** Wall-clock time from spawn to exit; the child is killed with SIGKILL when it runs over. */
@@ -13,11 +19,11 @@ export interface SandboxLimits {
 }
 
 /** Hard limit on one file's size (Parser isolation: 200 MB per file). */
-export const MAX_INPUT_BYTES = 200 * MiB;
+export const MAX_INPUT_BYTES = 200 * MB;
 
 export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = Object.freeze({
   timeoutMs: 60_000,
-  maxRssBytes: 512 * MiB,
+  maxRssBytes: 512 * MB,
   maxInputBytes: MAX_INPUT_BYTES,
   maxOutputBytes: 256 * MiB,
 });

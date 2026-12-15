@@ -24,7 +24,7 @@ async function runWorker(parsers: ParserPort[], stdin: Blob): Promise<WorkerResp
 }
 
 const job = (mediaType = "text/plain") =>
-  encodeRequest({ mediaType, bytes: new TextEncoder().encode("synthetic") });
+  new Blob([...encodeRequest({ mediaType, bytes: new TextEncoder().encode("synthetic") })]);
 
 describe("runParseWorker", () => {
   test("answers with the parser's output", async () => {

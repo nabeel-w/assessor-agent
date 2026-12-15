@@ -1,6 +1,6 @@
 import { MediaType, ParseOutput } from "@aa/core";
 import { z } from "zod";
-import { decodeFrames, encodeFrame, framePrefix } from "#src/framing.ts";
+import { decodeFrames, encodeFrame, FRAME_PREFIX_BYTES, framePrefix } from "#src/framing.ts";
 import { MAX_INPUT_BYTES } from "#src/limits.ts";
 
 /**
@@ -12,9 +12,10 @@ import { MAX_INPUT_BYTES } from "#src/limits.ts";
 
 const PROTOCOL_VERSION = 1;
 
-/** Room for the request header and both length prefixes on top of the file itself. */
-const MAX_HEADER_BYTES = 64 * 1024;
-export const MAX_REQUEST_BYTES = MAX_INPUT_BYTES + MAX_HEADER_BYTES;
+/** Cap on the request header frame alone; a real header is under 100 bytes. */
+const MAX_HEADER_BYTES = 4 * 1024;
+/** The header, the file and both length prefixes. */
+export const MAX_REQUEST_BYTES = MAX_INPUT_BYTES + MAX_HEADER_BYTES + 2 * FRAME_PREFIX_BYTES;
 
 export const ParseRequestHeader = z.strictObject({
   v: z.literal(PROTOCOL_VERSION),
@@ -56,20 +57,23 @@ function decodeJson<T>(bytes: Uint8Array, schema: z.ZodType<T>): T | undefined {
   }
 }
 
-/** The child's stdin for one job, as a Blob so the file's bytes are not copied into one buffer. */
-export function encodeRequest(job: ParseJob): Blob {
+/**
+ * The child's stdin for one job, as the parts to write in order. The file's bytes are passed as
+ * they are, never copied into a combined buffer.
+ */
+export function encodeRequest(job: ParseJob): readonly Uint8Array[] {
   const header: ParseRequestHeader = {
     v: PROTOCOL_VERSION,
     mediaType: job.mediaType,
     sizeBytes: job.bytes.byteLength,
   };
   const headerBytes = encoder.encode(JSON.stringify(header));
-  return new Blob([
+  return [
     framePrefix(headerBytes.byteLength),
     headerBytes,
     framePrefix(job.bytes.byteLength),
     job.bytes,
-  ]);
+  ];
 }
 
 /** Decodes the child's whole stdin; undefined if anything about it is off. */
@@ -77,6 +81,7 @@ export function decodeRequest(buffer: Uint8Array): ParseJob | undefined {
   const frames = decodeFrames(buffer, 2);
   if (frames === undefined) return undefined;
   const [headerBytes, bytes] = frames as [Uint8Array, Uint8Array];
+  if (headerBytes.byteLength > MAX_HEADER_BYTES) return undefined;
   const header = decodeJson(headerBytes, ParseRequestHeader);
   if (header === undefined || header.sizeBytes !== bytes.byteLength) return undefined;
   return { mediaType: header.mediaType, bytes };
