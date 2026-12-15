@@ -99,6 +99,9 @@
     "packages/core": {
       "name": "@aa/core",
       "version": "0.0.0",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/crypto": {
       "name": "@aa/crypto",
