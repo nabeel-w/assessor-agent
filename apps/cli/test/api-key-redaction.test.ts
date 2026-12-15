@@ -95,7 +95,8 @@ describe("a planted API key", () => {
     const write = spyOn(process.stdout, "write").mockImplementation(
       (chunk: unknown) => stdout.push(String(chunk)) > 0,
     );
-    const saved = process.exitCode;
+    // Assigning undefined does not clear an exit code, so restore 0 rather than undefined.
+    const saved = process.exitCode ?? 0;
     try {
       writeResult(bad, { json: true }, () => "");
     } finally {
