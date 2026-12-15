@@ -244,6 +244,10 @@
       "name": "@aa/tools-build",
       "version": "0.0.0",
     },
+    "tools/checks": {
+      "name": "@aa/tools-checks",
+      "version": "0.0.0",
+    },
   },
   "packages": {
     "@aa/agent": ["@aa/agent@workspace:packages/agent"],
@@ -283,6 +287,8 @@
     "@aa/store": ["@aa/store@workspace:packages/store"],
 
     "@aa/tools-build": ["@aa/tools-build@workspace:tools/build"],
+
+    "@aa/tools-checks": ["@aa/tools-checks@workspace:tools/checks"],
 
     "@aa/ui": ["@aa/ui@workspace:packages/ui"],
 

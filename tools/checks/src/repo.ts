@@ -1,0 +1,68 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, posix } from "node:path";
+
+/**
+ * Read-only view of a repository. Paths are relative to the repo root and use `/`.
+ * Checks only see the repo through this interface, so tests can run them on an in-memory repo.
+ */
+export interface Repo {
+  /** File contents, or undefined if there is no such file. */
+  readText(path: string): string | undefined;
+  /** Names of the entries in a directory, or an empty list if it does not exist. */
+  listDir(path: string): readonly string[];
+  isDir(path: string): boolean;
+}
+
+/** Directory names that no check descends into: installed packages, git data and build output. */
+export const BUILD_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git", "dist"]);
+
+/**
+ * Directory names the source scanners skip: build output only. Code under fixtures/ is scanned
+ * too, because product code can import it; it counts as test code (see sources.ts).
+ */
+export const SOURCE_SKIPPED: ReadonlySet<string> = BUILD_DIRS;
+
+/** Every file under `dir`, recursively, skipping directories whose name is in `skip`. */
+export function walkFiles(
+  repo: Repo,
+  dir: string,
+  skip: ReadonlySet<string> = SOURCE_SKIPPED,
+): string[] {
+  const out: string[] = [];
+  for (const name of [...repo.listDir(dir)].sort()) {
+    if (skip.has(name)) continue;
+    const path = dir === "" ? name : posix.join(dir, name);
+    if (repo.isDir(path)) out.push(...walkFiles(repo, path, skip));
+    else out.push(path);
+  }
+  return out;
+}
+
+/** A repo backed by the file system at `root`. */
+export function diskRepo(root: string): Repo {
+  const stat = (path: string) => statSync(join(root, path), { throwIfNoEntry: false });
+  return {
+    readText: (path) => (stat(path)?.isFile() ? readFileSync(join(root, path), "utf8") : undefined),
+    listDir: (path) => (stat(path)?.isDirectory() ? readdirSync(join(root, path)) : []),
+    isDir: (path) => stat(path)?.isDirectory() ?? false,
+  };
+}
+
+/** A repo held in memory: a map from file path to contents. Directories are implied by paths. */
+export function memoryRepo(files: Readonly<Record<string, string>>): Repo {
+  const prefix = (path: string) => (path === "" ? "" : `${path}/`);
+  const children = (path: string) => {
+    const names = new Set<string>();
+    for (const file of Object.keys(files)) {
+      if (!file.startsWith(prefix(path))) continue;
+      const first = file.slice(prefix(path).length).split("/")[0];
+      if (first) names.add(first);
+    }
+    return [...names];
+  };
+  return {
+    readText: (path) => files[path],
+    listDir: children,
+    isDir: (path) => files[path] === undefined && children(path).length > 0,
+  };
+}
