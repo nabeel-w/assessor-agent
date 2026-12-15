@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildProgram } from "../src/program.ts";
-import { VERSION } from "../src/version.ts";
+import { buildProgram } from "#src/program.ts";
+import { VERSION } from "#src/version.ts";
 
 describe("aa --version", () => {
   test("prints the root package version", async () => {

@@ -26,5 +26,8 @@
     "@aa/store": "workspace:*",
     "@aa/ui": "workspace:*",
     "@aa/vector": "workspace:*"
+  },
+  "imports": {
+    "#src/*": "./src/*"
   }
 }
