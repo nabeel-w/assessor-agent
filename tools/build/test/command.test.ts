@@ -19,6 +19,12 @@ describe("buildArgs", () => {
       expect(args[1]).toBe(ENTRY);
     }
   });
+
+  test("builds into another output folder when one is given", () => {
+    expect(buildArgs("bun-windows-arm64", "dist/release").at(-1)).toBe(
+      "dist/release/bun-windows-arm64/aa",
+    );
+  });
 });
 
 describe("targets", () => {

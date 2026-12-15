@@ -47,6 +47,25 @@ function formatSummary(
   ].join("\n");
 }
 
+/** A locked package's licence, read from its installed package.json. */
+export interface InstalledLicence {
+  /** Path of the installed package.json. */
+  readonly path: string;
+  /** The SPDX expression evaluated (declared, or its reviewed override); undefined if none. */
+  readonly licence: string | undefined;
+  /** True if the licence satisfies the allow-list. */
+  readonly allowed: boolean;
+}
+
+/** The licence of a locked package, or undefined if the package is not installed here. */
+export function installedLicence(repo: Repo, pkg: LockedPackage): InstalledLicence | undefined {
+  const path = installedManifestPath(repo, pkg);
+  if (path === undefined) return undefined;
+  const licence = effectiveLicence(pkg, declaredLicence(readJson(repo, path)));
+  const allowed = licence !== undefined && satisfies(licence, ALLOWED_LICENCES);
+  return { path, licence, allowed };
+}
+
 /** check:licence — every package installed from bun.lock has an allowed licence. */
 export function checkLicence(repo: Repo): CheckReport {
   const locked = readLockedPackages(repo);
@@ -59,8 +78,8 @@ export function checkLicence(repo: Repo): CheckReport {
   let skipped = 0;
   for (const pkg of locked) {
     const id = `${pkg.name}@${pkg.version}`;
-    const path = installedManifestPath(repo, pkg);
-    if (path === undefined) {
+    const found = installedLicence(repo, pkg);
+    if (found === undefined) {
       if (pkg.platformSpecific) skipped++;
       else {
         const message = `${id} is in bun.lock but not installed; run bun install --frozen-lockfile`;
@@ -68,14 +87,14 @@ export function checkLicence(repo: Repo): CheckReport {
       }
       continue;
     }
-    const licence = effectiveLicence(pkg, declaredLicence(readJson(repo, path)));
-    counts.set(licence ?? "(none)", (counts.get(licence ?? "(none)") ?? 0) + 1);
-    if (licence === undefined || !satisfies(licence, ALLOWED_LICENCES)) {
+    const label = found.licence ?? "(none)";
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    if (!found.allowed) {
       violations.push({
-        file: path,
+        file: found.path,
         line: 0,
         rule: "licence/not-allowed",
-        message: `${id} is licensed "${licence ?? "(none)"}", which is not on the allow-list`,
+        message: `${id} is licensed "${label}", which is not on the allow-list`,
       });
     }
   }

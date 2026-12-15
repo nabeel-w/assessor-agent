@@ -1,0 +1,218 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-15T00:00:00Z",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "name": "@aa/tools-release"
+        }
+      ]
+    },
+    "component": {
+      "type": "application",
+      "bom-ref": "assessor-agent@1.2.3",
+      "name": "assessor-agent",
+      "version": "1.2.3"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40scope/lint-native@3.0.0",
+      "group": "@scope",
+      "name": "lint-native",
+      "version": "3.0.0",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "08080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808080808"
+        }
+      ],
+      "purl": "pkg:npm/%40scope/lint-native@3.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/alpha@1.0.0",
+      "name": "alpha",
+      "version": "1.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "01010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101010101"
+        }
+      ],
+      "purl": "pkg:npm/alpha@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/beta@1.0.0",
+      "name": "beta",
+      "version": "1.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "ISC"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "04040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404040404"
+        }
+      ],
+      "purl": "pkg:npm/beta@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/beta@2.0.0",
+      "name": "beta",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "02020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202020202"
+        }
+      ],
+      "purl": "pkg:npm/beta@2.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dup@1.0.0",
+      "name": "dup",
+      "version": "1.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "03030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303030303"
+        }
+      ],
+      "purl": "pkg:npm/dup@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/gamma@1.0.0",
+      "name": "gamma",
+      "version": "1.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "(MIT OR GPL-3.0-only)"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "05050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505050505"
+        }
+      ],
+      "purl": "pkg:npm/gamma@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/lint@3.0.0",
+      "name": "lint",
+      "version": "3.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "07070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707"
+        }
+      ],
+      "purl": "pkg:npm/lint@3.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/maybe@1.0.0",
+      "name": "maybe",
+      "version": "1.0.0",
+      "scope": "excluded",
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "06060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606060606"
+        }
+      ],
+      "purl": "pkg:npm/maybe@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ocr@2.0.0",
+      "name": "ocr",
+      "version": "2.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "purl": "pkg:npm/ocr@2.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/toolonly@1.0.0",
+      "name": "toolonly",
+      "version": "1.0.0",
+      "scope": "excluded",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+        }
+      ],
+      "purl": "pkg:npm/toolonly@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/zed@1.0.0",
+      "name": "zed",
+      "version": "1.0.0",
+      "scope": "required",
+      "licenses": [
+        {
+          "expression": "GPL-3.0-only"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "09090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909090909"
+        }
+      ],
+      "purl": "pkg:npm/zed@1.0.0"
+    }
+  ]
+}

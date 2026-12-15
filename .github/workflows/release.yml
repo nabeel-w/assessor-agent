@@ -1,0 +1,342 @@
+# Release pipeline (task P7-T1; BUILD-SPEC principle P8 "Verifiable", Package decisions "Supply
+# chain", Testing, evaluation and release). Owner steps and secrets: docs/release.md.
+#
+#   verify        `bun run verify`; on a tag, the tag must match apps/cli/package.json
+#   build (a, b)  two clean builds of every target on separate fresh runners, with no cache and a
+#                 fixed SOURCE_DATE_EPOCH (the commit time), each with SBOM, licence report and
+#                 SHA256SUMS
+#   reproducible  fails unless both builds have identical SHA-256 for every file
+#   sign-macos    codesign and notarise the darwin binaries (only with the secrets, never on PRs)
+#   sign-windows  Authenticode-sign the Windows binaries (only with the secrets, never on PRs)
+#   draft         assembles the draft release, final SHA256SUMS and its minisign signature
+#
+# Publishes nothing: the draft release is a workflow artefact. Creating the GitHub release from it
+# is a manual owner step. Pull requests that touch the pipeline run it without signing.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    branches: [staging, main]
+    paths:
+      - tools/release/**
+      - tools/build/**
+      - tools/checks/**
+      - bun.lock
+      - .github/workflows/release.yml
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege (principle P3): the pipeline only reads the repo and uploads artefacts.
+permissions:
+  contents: read
+
+env:
+  # minisign (Package decisions, Supply chain, CI only), pinned by version and SHA-256 of the
+  # release tarball from github.com/jedisct1/minisign. It is never a project dependency.
+  MINISIGN_VERSION: "0.12"
+  MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+  # Signing runs only for a tag push or a manual run, never for pull-request code.
+  SIGNING_EVENT: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+      - name: release version matches the tag
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then bun run release version --tag "$TAG"; else bun run release version; fi
+
+  # Acceptance criterion (P7-T1): two clean builds produce identical hashes. Each build runs on its
+  # own fresh runner with no cache, so the two share nothing but the commit and the lockfile.
+  build:
+    name: clean build (${{ matrix.build }})
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - name: SOURCE_DATE_EPOCH is the commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - run: bun run release build --out dist/release
+      - run: bun run release sbom --out dist/release
+      - run: bun run release licences --out dist/release
+      - run: bun run release checksums --out dist/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-build-${{ matrix.build }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  reproducible:
+    name: reproducible (compare SHA-256)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/a
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-b
+          path: dist/b
+      - name: every file listed matches its checksum
+        run: |
+          (cd dist/a && sha256sum --check --strict SHA256SUMS)
+          (cd dist/b && sha256sum --check --strict SHA256SUMS)
+      - name: both builds are identical
+        run: bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
+
+  sign-macos:
+    name: sign and notarise (macOS)
+    needs: reproducible
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release/macos
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/release
+      - run: chmod +x dist/release/bun-darwin-*/aa
+      - name: notice when signing is skipped
+        if: env.SIGNING_EVENT != 'true' || env.HAS_CERTIFICATE != 'true'
+        run: echo "::notice title=macOS signing skipped::No signing on pull requests, or the MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD and MACOS_SIGNING_IDENTITY secrets are not set; the darwin binaries stay unsigned. See docs/release.md."
+      - name: import the Developer ID certificate into a temporary keychain
+        if: env.SIGNING_EVENT == 'true' && env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          umask 077
+          KEYCHAIN="$RUNNER_TEMP/release-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          keychain_password="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security create-keychain -p "$keychain_password" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certificate.p12"
+      - name: codesign with the hardened runtime and the JIT entitlements
+        if: env.SIGNING_EVENT == 'true' && env.HAS_CERTIFICATE == 'true'
+        env:
+          SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          for binary in dist/release/bun-darwin-*/aa; do
+            codesign --force --timestamp --options runtime \
+              --entitlements tools/release/macos/entitlements.plist \
+              --keychain "$KEYCHAIN" --sign "$SIGNING_IDENTITY" "$binary"
+            codesign --verify --strict --verbose=2 "$binary"
+          done
+      - name: notice when notarisation is skipped
+        if: env.SIGNING_EVENT == 'true' && env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY != 'true'
+        run: echo "::notice title=macOS notarisation skipped::The APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD secrets are not set; the binaries are signed but not notarised. See docs/release.md."
+      - name: notarise
+        if: env.SIGNING_EVENT == 'true' && env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          # A bare Mach-O binary cannot be stapled; Gatekeeper checks its ticket online.
+          for dir in dist/release/bun-darwin-*; do
+            zip="$RUNNER_TEMP/$(basename "$dir").zip"
+            ditto -c -k --keepParent "$dir/aa" "$zip"
+            result="$(xcrun notarytool submit "$zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
+            echo "$result"
+            [ "$(jq -r .status <<<"$result")" = "Accepted" ]
+            rm -f "$zip"
+          done
+      - name: the signed arm64 binary still runs
+        run: dist/release/bun-darwin-arm64/aa --version
+      - name: remove the temporary keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-darwin
+          path: |
+            dist/release/bun-darwin-x64/
+            dist/release/bun-darwin-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+  sign-windows:
+    name: sign (Windows Authenticode)
+    needs: reproducible
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      TIMESTAMP_URL: ${{ vars.AUTHENTICODE_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/release
+      - name: notice when signing is skipped
+        if: env.SIGNING_EVENT != 'true' || env.HAS_CERTIFICATE != 'true'
+        run: echo "::notice title=Windows signing skipped::No signing on pull requests, or the WINDOWS_CERTIFICATE_PFX and WINDOWS_CERTIFICATE_PASSWORD secrets are not set; the Windows binaries stay unsigned. See docs/release.md."
+      - name: Authenticode-sign with a time stamp
+        if: env.SIGNING_EVENT == 'true' && env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE_PFX))
+            foreach ($exe in Get-ChildItem dist/release/bun-windows-*/aa.exe) {
+              & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $env:TIMESTAMP_URL /f $pfx /p $env:CERTIFICATE_PASSWORD $exe.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $exe" }
+              & $signtool.FullName verify /pa /v $exe.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $exe" }
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
+          }
+      - name: the x64 binary still runs
+        run: "& ./dist/release/bun-windows-x64/aa.exe --version"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            dist/release/bun-windows-x64/
+            dist/release/bun-windows-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: draft release (artefact only)
+    needs: [reproducible, sign-macos, sign-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HAS_MINISIGN: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
+      MINISIGN_PUBLIC_KEY: ${{ vars.MINISIGN_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/draft
+      # The unsigned build's checksums stay in the draft, so anyone can rebuild the commit and
+      # compare (signatures change the macOS and Windows files, nothing else).
+      - run: |
+          mv dist/draft/SHA256SUMS dist/draft/SHA256SUMS.reproducible
+          rm -rf dist/draft/bun-darwin-* dist/draft/bun-windows-*
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-darwin
+          path: dist/draft
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-windows
+          path: dist/draft
+      - run: bun run release checksums --out dist/draft
+      - name: notice when the minisign signature is skipped
+        if: env.SIGNING_EVENT != 'true' || env.HAS_MINISIGN != 'true'
+        run: echo "::notice title=minisign signature skipped::No signing on pull requests, or the MINISIGN_SECRET_KEY secret is not set; SHA256SUMS is unsigned. See docs/release.md."
+      - name: sign SHA256SUMS with minisign
+        if: env.SIGNING_EVENT == 'true' && env.HAS_MINISIGN == 'true'
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/minisign"
+          mkdir -p "$tools"
+          curl -fsSL -o "$tools/minisign.tar.gz" \
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz"
+          echo "${MINISIGN_SHA256}  $tools/minisign.tar.gz" | sha256sum --check --strict
+          tar -xzf "$tools/minisign.tar.gz" -C "$tools" minisign-linux/x86_64/minisign
+          minisign="$tools/minisign-linux/x86_64/minisign"
+          umask 077
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/minisign.key"
+          version="$(bun tools/release/src/cli.ts version)"
+          trap 'rm -f "$RUNNER_TEMP/minisign.key"' EXIT
+          printf '%s\n' "$MINISIGN_PASSWORD" | "$minisign" -S -s "$RUNNER_TEMP/minisign.key" \
+            -m dist/draft/SHA256SUMS -t "assessor-agent ${version} ${GITHUB_SHA}"
+          if [ -n "$MINISIGN_PUBLIC_KEY" ]; then
+            "$minisign" -V -P "$MINISIGN_PUBLIC_KEY" -m dist/draft/SHA256SUMS
+          else
+            echo "::notice title=minisign verification skipped::Set the MINISIGN_PUBLIC_KEY repository variable to verify the signature here."
+          fi
+      - name: draft name
+        id: name
+        run: echo "name=assessor-agent-$(bun tools/release/src/cli.ts version)-draft" >> "$GITHUB_OUTPUT"
+      - name: summary
+        run: |
+          {
+            echo "## ${{ steps.name.outputs.name }}"
+            echo
+            echo "Draft only: nothing was published. Files and SHA-256:"
+            echo
+            echo '```'
+            cat dist/draft/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: dist/draft/
+          if-no-files-found: error
+          retention-days: 30

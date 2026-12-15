@@ -1,0 +1,92 @@
+import { parseArgs as parseTargets } from "@aa/tools-build/cli-args";
+import type { Target } from "@aa/tools-build/targets";
+import { isSafeRelativePath } from "#src/checksums.ts";
+
+/** Default release folder, relative to the repo root. */
+export const RELEASE_DIR = "dist/release";
+
+export type Command =
+  | { readonly name: "build"; readonly outDir: string; readonly targets: readonly Target[] }
+  | { readonly name: "reproduce"; readonly targets: readonly Target[] }
+  | { readonly name: "sbom" | "licences" | "checksums"; readonly outDir: string }
+  | { readonly name: "compare"; readonly first: string; readonly second: string }
+  | { readonly name: "version"; readonly tag: string | undefined };
+
+export type ParsedCommand =
+  | { readonly ok: true; readonly command: Command }
+  | { readonly ok: false; readonly message: string };
+
+export const USAGE = `usage: bun tools/release/src/cli.ts <command>
+  build [--out <dir>] [--all | --target <target>...]  reproducible build of every (or the given) target
+  reproduce [--all | --target <target>...]            build twice from clean folders and compare SHA-256
+  sbom [--out <dir>]                                  write the CycloneDX SBOM
+  licences [--out <dir>]                              write the licence report; fails on a disallowed licence
+  checksums [--out <dir>]                             write <dir>/SHA256SUMS over every file in <dir>
+  compare <SHA256SUMS> <SHA256SUMS>                   fail unless the two checksum files list the same files and hashes
+  version [--tag <vX.Y.Z>]                            print the release version; fail if the tag does not match
+<dir> is a folder under dist/ (default ${RELEASE_DIR}).`;
+
+/** A release folder must be under the repo's dist/, so a clean build can delete it safely. */
+export function isReleaseDir(dir: string): boolean {
+  return dir.startsWith("dist/") && isSafeRelativePath(dir);
+}
+
+const fail = (message = ""): ParsedCommand => ({
+  ok: false,
+  message: message === "" ? USAGE : `${message}\n${USAGE}`,
+});
+
+/** Splits an optional `--<flag> <value>` off the front of the arguments. */
+function takeOption(args: readonly string[], flag: string): [string | undefined, string[]] {
+  if (args[0] !== flag) return [undefined, [...args]];
+  return [args[1], args.slice(2)];
+}
+
+function withOutDir(args: readonly string[]): { outDir: string; rest: string[] } | string {
+  const [outDir = RELEASE_DIR, rest] = takeOption(args, "--out");
+  return isReleaseDir(outDir) ? { outDir, rest } : `not a folder under dist/: ${outDir}`;
+}
+
+function targetsOf(args: readonly string[]): readonly Target[] | string {
+  const parsed = parseTargets(args.length === 0 ? ["--all"] : args);
+  return parsed.ok ? parsed.targets : parsed.message;
+}
+
+/** Parses the release tool's command line. */
+export function parseCommand(argv: readonly string[]): ParsedCommand {
+  const [name, ...args] = argv;
+  switch (name) {
+    case "build": {
+      const out = withOutDir(args);
+      if (typeof out === "string") return fail(out);
+      const targets = targetsOf(out.rest);
+      if (typeof targets === "string") return { ok: false, message: targets };
+      return { ok: true, command: { name, outDir: out.outDir, targets } };
+    }
+    case "reproduce": {
+      const targets = targetsOf(args);
+      if (typeof targets === "string") return { ok: false, message: targets };
+      return { ok: true, command: { name, targets } };
+    }
+    case "sbom":
+    case "licences":
+    case "checksums": {
+      const out = withOutDir(args);
+      if (typeof out === "string") return fail(out);
+      if (out.rest.length > 0) return fail(`unexpected argument: ${out.rest[0]}`);
+      return { ok: true, command: { name, outDir: out.outDir } };
+    }
+    case "compare": {
+      const [first, second, ...extra] = args;
+      if (first === undefined || second === undefined || extra.length > 0) return fail();
+      return { ok: true, command: { name, first, second } };
+    }
+    case "version": {
+      const [tag, rest] = takeOption(args, "--tag");
+      if (rest.length > 0 || (args[0] === "--tag" && tag === undefined)) return fail();
+      return { ok: true, command: { name, tag } };
+    }
+    default:
+      return fail(name === undefined ? "" : `unknown command: ${name}`);
+  }
+}

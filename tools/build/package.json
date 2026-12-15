@@ -5,7 +5,9 @@
   "type": "module",
   "description": "Cross-compiles the aa binary for every target in the platform matrix",
   "exports": {
-    "./targets": "./src/targets.ts"
+    "./targets": "./src/targets.ts",
+    "./cli-args": "./src/cli-args.ts",
+    "./run": "./src/run.ts"
   },
   "imports": {
     "#src/*": "./src/*"
