@@ -22,5 +22,8 @@ export const Argon2idParams = z.strictObject({
 });
 export type Argon2idParams = z.infer<typeof Argon2idParams>;
 
+/** The passphrase salt is 16 random bytes (BUILD-SPEC, Key hierarchy). */
+export const ARGON2_SALT_BYTES = 16;
+
 /** The parameters every new engagement uses. */
 export const ARGON2ID_PARAMS: Argon2idParams = Object.freeze({ ...ARGON2ID_FLOOR });
