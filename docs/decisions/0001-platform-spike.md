@@ -64,7 +64,7 @@ Item × platform, every mode that ran. Generated with `bun tools/spike/src/repor
 | win32-x64 | 172 / 175 | 178 / 172 |
 | win32-arm64 | 143 / 131 | 133 / 129 |
 
-Shared CI runners are noisy (runs on darwin-x64 ranged from 252 to 521 ms); treat these as order of magnitude. Every target unlocks well under a second. `Bun.password` returns a PHC string, not a raw key, so it cannot replace `argon2Sync` for deriving the passphrase key; it was timed only for comparison.
+Shared CI runners are noisy: darwin-x64 ranged from 252 to 521 ms in the recorded run, and the later run on the head commit showed an 838 ms median with one run at 1,074 ms. Treat these as order of magnitude. Every target unlocks in about a second or less; slow Intel Macs are the worst case. `Bun.password` returns a PHC string, not a raw key, so it cannot replace `argon2Sync` for deriving the passphrase key; it was timed only for comparison.
 
 ## Other findings
 

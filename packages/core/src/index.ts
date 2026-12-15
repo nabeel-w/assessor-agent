@@ -1,2 +1,7 @@
 /** @aa/core: zod schemas, branded ids, error types, result type, constants, ports (interfaces). */
-export const PACKAGE = "@aa/core";
+export * from "#src/constants.ts";
+export * from "#src/errors.ts";
+export * from "#src/ids.ts";
+export * from "#src/log-fields.ts";
+export * from "#src/ports/index.ts";
+export * from "#src/result.ts";

@@ -1,5 +1,5 @@
 import { join, resolve } from "node:path";
-import { binaryName, TARGETS, type Target } from "@aa/tools-build/src/targets.ts";
+import { binaryName, TARGETS, type Target } from "@aa/tools-build/targets";
 import { TESSERACT_WORKER_ENTRY } from "#src/items/tesseract.ts";
 import { errorMessage } from "#src/result.ts";
 

@@ -99,6 +99,9 @@
     "packages/core": {
       "name": "@aa/core",
       "version": "0.0.0",
+      "dependencies": {
+        "zod": "4.6.7",
+      },
     },
     "packages/crypto": {
       "name": "@aa/crypto",
@@ -241,6 +244,10 @@
       "name": "@aa/tools-build",
       "version": "0.0.0",
     },
+    "tools/checks": {
+      "name": "@aa/tools-checks",
+      "version": "0.0.0",
+    },
     "tools/spike": {
       "name": "@aa/tools-spike",
       "version": "0.0.0",
@@ -287,6 +294,8 @@
     "@aa/store": ["@aa/store@workspace:packages/store"],
 
     "@aa/tools-build": ["@aa/tools-build@workspace:tools/build"],
+
+    "@aa/tools-checks": ["@aa/tools-checks@workspace:tools/checks"],
 
     "@aa/tools-spike": ["@aa/tools-spike@workspace:tools/spike"],
 

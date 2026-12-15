@@ -1,4 +1,4 @@
-import { version } from "../../../package.json" with { type: "json" };
+import { version } from "../package.json" with { type: "json" };
 
-/** Product version, taken from the root package.json at build time. */
+/** Product version, from this app's package.json (the single source of the release version). */
 export const VERSION: string = version;

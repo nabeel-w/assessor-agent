@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "#src/cli-args.ts";
 import { ITEMS } from "#src/items/index.ts";
-import { runItem, type SpikeResult } from "#src/result.ts";
+import { errorMessage, runItem, type SpikeResult } from "#src/result.ts";
 
 /** Exit codes follow the CLI contract: 1 for a usage error, 3 for an internal error. A `fail` item is
  * a finding, not an error: it is reported in the results and the run still exits 0. */
@@ -35,9 +35,7 @@ main(process.argv.slice(2)).then(
     process.exitCode = code;
   },
   (err: unknown) => {
-    process.stderr.write(
-      `spike: internal error (${err instanceof Error ? err.message : "unknown"})\n`,
-    );
+    process.stderr.write(`spike: internal error (${errorMessage(err)})\n`);
     process.exitCode = EXIT_INTERNAL;
   },
 );

@@ -38,18 +38,18 @@ jobs:
             bun-windows-arm64,
           ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
           restore-keys: bun-build-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun tools/spike/src/build.ts ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: spike-${{ matrix.target }}
           path: dist/spike/${{ matrix.target }}/
@@ -82,7 +82,7 @@ jobs:
           echo "RESULTS=$RUNNER_TEMP/results" >> "$GITHUB_ENV"
       # The compiled binary runs first, before any checkout or install, so nothing it needs can come
       # from a node_modules folder on disk.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: spike-${{ matrix.target }}
           path: ${{ runner.temp }}/spike-bin
@@ -93,11 +93,11 @@ jobs:
           chmod +x "$BIN"
           "$BIN" --mode compiled --out "$RESULTS/compiled.json"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-install-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
@@ -151,7 +151,7 @@ jobs:
         if: always()
         working-directory: ${{ runner.temp }}/results
         run: bun "$GITHUB_WORKSPACE/tools/spike/src/report.ts" *.json >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: spike-results-${{ matrix.target }}

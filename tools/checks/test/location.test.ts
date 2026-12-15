@@ -1,0 +1,151 @@
+import { describe, expect, test } from "bun:test";
+import { checkLocation } from "#src/checks/location.ts";
+import { memoryRepo } from "#src/repo.ts";
+import { cleanFiles, repoWith, rulesOf } from "./support.ts";
+
+const plantedIn = (workspace: string, code: string) =>
+  checkLocation(repoWith({ [`${workspace}/src/planted.ts`]: code }));
+
+describe("check:location", () => {
+  test("passes on a clean repo", () => {
+    expect(checkLocation(memoryRepo(cleanFiles())).violations).toEqual([]);
+  });
+
+  test.each([
+    ["const k = await crypto.subtle.generateKey(a, true, u);", "location/crypto"],
+    ["const k = globalThis.crypto.subtle;", "location/crypto"],
+    ['import { argon2Sync } from "node:crypto";', "location/crypto"],
+    ['import { createHash } from "crypto";', "location/crypto"],
+    ['await Bun.secrets.get({ service: "aa", name: "k" });', "location/crypto"],
+    ['const h = new Bun.CryptoHasher("sha256");', "location/crypto"],
+    ["await Bun.password.hash(p);", "location/crypto"],
+    ['import { Database } from "bun:sqlite";', "location/sql"],
+    ['import { CryptoHasher, password, secrets } from "bun";', "location/crypto"],
+    ['import * as B from "bun"; const h = new B.CryptoHasher("sha256");', "location/crypto"],
+    ['const s = Bun["secrets"];', "location/crypto"],
+    ["const { password } = Bun;", "location/crypto"],
+    ["const { subtle } = crypto;", "location/crypto"],
+    ["const { subtle } = globalThis.crypto;", "location/crypto"],
+    ['const s = crypto["subtle"];', "location/crypto"],
+    ["function f(k: SubtleCrypto) {}", "location/crypto"],
+  ])("fails outside the owning package on %s", (code, rule) => {
+    expect([...new Set(rulesOf(plantedIn("packages/search", code)))]).toEqual([rule]);
+  });
+
+  test.each([
+    ['import { SQL } from "bun"; new SQL("sqlite://x.db");'],
+    ['import { sql } from "bun";'],
+    ['const db = new Bun.SQL(":memory:", { adapter: "sqlite" });'],
+    ["await Bun.sql`select 1`;"],
+  ])("fails on Bun's SQL client outside packages/store: %s", (code) => {
+    expect(rulesOf(checkLocation(repoWith({ "packages/search/src/db.ts": code })))).toContain(
+      "location/sql",
+    );
+    expect(checkLocation(repoWith({ "packages/store/src/db.ts": code })).violations).toEqual([]);
+  });
+
+  test("allows crypto in packages/crypto and bun:sqlite in packages/store", () => {
+    const crypto =
+      'import "node:crypto";\nconst k = crypto.subtle;\nconst h = new Bun.CryptoHasher("sha256");\n';
+    expect(plantedIn("packages/crypto", crypto).violations).toEqual([]);
+    expect(
+      plantedIn("packages/store", 'import { Database } from "bun:sqlite";\n').violations,
+    ).toEqual([]);
+    expect(rulesOf(plantedIn("packages/store", "const k = crypto.subtle;\n"))).toEqual([
+      "location/crypto",
+    ]);
+    expect(rulesOf(plantedIn("packages/crypto", 'import "bun:sqlite";\n'))).toEqual([
+      "location/sql",
+    ]);
+  });
+
+  test.each([
+    ["eval(code);", "location/eval"],
+    ['const f = new Function("return 1");', "location/eval"],
+    ['import { dlopen } from "bun:ffi";', "location/native"],
+    ['const addon = require("./addon.node");', "location/native"],
+    ['import addon from "./build/addon.node";', "location/native"],
+    ["const m = await import(modulePath);", "location/computed-import"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the string is source code under test
+    ["const m = await import(`./plugins/${name}.ts`);", "location/computed-import"],
+    ["const m = require(name);", "location/computed-import"],
+    ['const b = process.binding("fs");', "location/process-binding"],
+    ["globalThis.eval(x);", "location/eval"],
+    ["(0, eval)(x);", "location/eval"],
+    ["const e = eval;", "location/eval"],
+    ['const f = Function("return this")();', "location/eval"],
+    ['const f = new globalThis.Function("return 1");', "location/eval"],
+    ['const f = Reflect.construct(Function, ["return 1"]);', "location/eval"],
+    ['const f = globalThis["Function"]("x");', "location/eval"],
+    ['process.dlopen(m, "./x.node");', "location/native"],
+    ['import { createRequire } from "node:module";', "location/require"],
+    ["const r = createRequire(import.meta.url);", "location/require"],
+    ['const n = module.require("node:path");', "location/require"],
+  ])("fails anywhere in product code on %s", (code, rule) => {
+    for (const workspace of ["packages/crypto", "packages/store", "packages/llm", "apps/cli"]) {
+      expect(rulesOf(plantedIn(workspace, code))).toEqual([rule]);
+    }
+  });
+
+  test("applies crypto and SQL location rules to tests, fixtures and every folder", () => {
+    const report = checkLocation(
+      repoWith({
+        "packages/search/test/db.test.ts": 'import "bun:sqlite";\n',
+        "packages/search/test/hash.test.ts": 'import { createHash } from "node:crypto";\n',
+        "packages/search/lib/keys.ts": "const k = crypto.subtle;\n",
+        "packages/search/index.ts": 'import { Database } from "bun:sqlite";\n',
+        "packages/search/test/fixtures/hostile.ts": "const k = crypto.subtle; eval(x);\n",
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`).sort()).toEqual([
+      "packages/search/index.ts location/sql",
+      "packages/search/lib/keys.ts location/crypto",
+      "packages/search/test/db.test.ts location/sql",
+      "packages/search/test/fixtures/hostile.ts location/crypto",
+      "packages/search/test/hash.test.ts location/crypto",
+    ]);
+  });
+
+  test("does not flag a property or variable merely named subtle", () => {
+    const code =
+      "const theme = { subtle: 1 };\nconst c = theme.subtle;\nconst s = palette?.subtle;\n";
+    expect(plantedIn("apps/cli", code).violations).toEqual([]);
+  });
+
+  test("treats only the top-level test folder and fixtures as test code", () => {
+    const report = checkLocation(repoWith({ "packages/search/src/test/run.ts": "eval(code);\n" }));
+    expect(rulesOf(report)).toEqual(["location/eval"]);
+  });
+
+  test("applies product-code rules outside test folders only", () => {
+    const report = checkLocation(
+      repoWith({
+        "packages/search/lib/run.ts": "eval(code);\n",
+        "packages/search/scripts/load.mjs": "const m = await import(name);\n",
+        "packages/search/test/dyn.test.ts": "const m = await import(name);\neval(x);\n",
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`).sort()).toEqual([
+      "packages/search/lib/run.ts location/eval",
+      "packages/search/scripts/load.mjs location/computed-import",
+    ]);
+  });
+
+  test("ignores banned words in comments, strings and members, and literal dynamic imports", () => {
+    const report = checkLocation(
+      repoWith({
+        "packages/search/src/ok.ts": [
+          "// never use crypto.subtle or eval( here",
+          'const note = "new Function and bun:sqlite are banned";',
+          'const lazy = await import("@aa/core");',
+          "const value = model.evaluate(x);",
+          "const r = model.eval(x);",
+          "const opts = { eval: false, subtle: 1 };",
+          'const words = ["subtle", "eval"];',
+          'const ok = typeof x === "function";',
+        ].join("\n"),
+      }),
+    );
+    expect(report.violations).toEqual([]);
+  });
+});
