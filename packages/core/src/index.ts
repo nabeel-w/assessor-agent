@@ -7,3 +7,4 @@ export * from "#src/log-fields.ts";
 export * from "#src/parse.ts";
 export * from "#src/ports/index.ts";
 export * from "#src/result.ts";
+export * from "#src/search-index.ts";

@@ -1,4 +1,4 @@
-import { aaError, BlobId, fromPromise, map, type Result } from "@aa/core";
+import { aaError, fromPromise, map, type Result } from "@aa/core";
 import { IDENTIFIER, requireMatch } from "#src/ad.ts";
 import type { AeadKey } from "#src/aead.ts";
 import type { Branded } from "#src/brand.ts";
@@ -10,22 +10,23 @@ export type RootKey = Branded<CryptoKey, "RootKey">;
 /** The `info` label that makes each subkey of DK distinct (BUILD-SPEC, Key hierarchy). */
 export type HkdfLabel = Branded<string, "HkdfLabel">;
 
-/** The blob id, checked at run time: a cast can forge the brand, and the label must not vary. */
-function requireBlobId(blobId: BlobId): BlobId {
-  if (!BlobId.safeParse(blobId).success) throw new TypeError("blobId has an invalid format");
-  return blobId;
-}
-
 /**
- * Labels of the AEAD subkeys of DK. Every part is validated at run time; an invalid one throws
- * TypeError, as a programmer error. The index token key (`index/tokens`) is an HMAC key and is
- * added with token blinding (P1-T3).
+ * Labels of the AEAD subkeys of DK that `seal` and `open` use. Every part is validated at run
+ * time; an invalid one throws TypeError, as a programmer error. File keys (`file/<blob-id>`,
+ * file-key.ts) and the index token key (`index/tokens`, blind.ts) have their own key types and
+ * derivations, so neither can be used with `seal`.
  */
 export const aeadKeyLabel = {
   row: (table: string): HkdfLabel => `row/${requireMatch(table, IDENTIFIER, "table")}` as HkdfLabel,
-  file: (blobId: BlobId): HkdfLabel => `file/${requireBlobId(blobId)}` as HkdfLabel,
   vectors: "index/vectors" as HkdfLabel,
 } as const;
+
+/** The algorithms a subkey of DK can take. */
+export const AES_256_GCM = { name: "AES-GCM", length: 256 } as const;
+export const HMAC_SHA256 = { name: "HMAC", hash: "SHA-256", length: 256 } as const;
+type SubkeyAlgorithm = typeof AES_256_GCM | typeof HMAC_SHA256;
+type SubkeyUsage = "encrypt" | "decrypt" | "sign";
+export const AEAD_USAGES: SubkeyUsage[] = ["encrypt", "decrypt"];
 
 /** DK is uniformly random, so no salt is needed (RFC 5869, section 3.1): HKDF uses zeros. */
 const NO_SALT = new Uint8Array(0);
@@ -38,23 +39,38 @@ export async function importRootKey(bytes: Uint8Array<ArrayBuffer>): Promise<Res
 }
 
 /**
- * HKDF-SHA256(root, salt, info) expanded to a non-extractable AES-256-GCM key: the first 32
- * bytes of the RFC 5869 output. The key bytes never enter JavaScript memory.
+ * HKDF-SHA256(root, salt, info) expanded to a non-extractable 256-bit key of `algorithm`: the
+ * first 32 bytes of the RFC 5869 output. The key bytes never enter JavaScript memory.
  */
-export function hkdfAeadKey(
+function hkdfKey(
+  root: RootKey,
+  salt: Uint8Array<ArrayBuffer>,
+  info: Uint8Array<ArrayBuffer>,
+  algorithm: SubkeyAlgorithm,
+  usages: SubkeyUsage[],
+): Promise<Result<CryptoKey>> {
+  const params = { name: "HKDF", hash: "SHA-256", salt, info };
+  return fromPromise(subtle.deriveKey(params, root, algorithm, false, usages), () => DERIVE_FAILED);
+}
+
+/** HKDF-SHA256(root, salt, info) as a non-extractable AES-256-GCM key. */
+export async function hkdfAeadKey(
   root: RootKey,
   salt: Uint8Array<ArrayBuffer>,
   info: Uint8Array<ArrayBuffer>,
 ): Promise<Result<AeadKey>> {
-  const params = { name: "HKDF", hash: "SHA-256", salt, info };
-  const derived = subtle.deriveKey(params, root, { name: "AES-GCM", length: 256 }, false, [
-    "encrypt",
-    "decrypt",
-  ]);
-  return fromPromise(
-    derived.then((key) => key as AeadKey),
-    () => DERIVE_FAILED,
-  );
+  const key = await hkdfKey(root, salt, info, AES_256_GCM, AEAD_USAGES);
+  return map(key, (cryptoKey) => cryptoKey as AeadKey);
+}
+
+/** The subkey of DK for a label, as a key of `algorithm`. Callers brand the result. */
+export function deriveSubkey(
+  root: RootKey,
+  label: string,
+  algorithm: SubkeyAlgorithm,
+  usages: SubkeyUsage[],
+): Promise<Result<CryptoKey>> {
+  return hkdfKey(root, NO_SALT, new TextEncoder().encode(label), algorithm, usages);
 }
 
 /** The AEAD subkey of DK for `label`. */
