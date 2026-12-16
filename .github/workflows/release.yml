@@ -3,8 +3,9 @@
 #
 # verify -> two clean builds -> reproducible (identical SHA-256) -> hardened-runtime (no secrets)
 # -> on a pushed v* tag only, in the `release` environment: sign (release-sign.yml: sign-macos,
-# signed-macos, sign-windows) -> draft (no secrets) -> sign-sums (minisign). Publishes nothing:
-# the draft release is a workflow artefact.
+# signed-macos, sign-windows) -> draft (no secrets; the offline bundle, P7-T2) -> offline install
+# check on six platforms with networking blocked -> sign-sums (minisign). Publishes nothing: the
+# draft release is a workflow artefact.
 # Pull requests, manual runs and the nightly run never sign.
 name: Release
 
@@ -25,6 +26,8 @@ on:
       - bun.lock
       - .github/workflows/release.yml
       - .github/workflows/release-sign.yml
+      - docs/offline-install.md
+      - docs/model-setup.md
 
 concurrency:
   group: release-${{ github.ref }}
@@ -259,6 +262,9 @@ jobs:
         with:
           name: release-windows
           path: dist/draft
+      # The offline bundle (P7-T2): the install and model setup guides join the binaries, SBOM,
+      # licence texts and notices, so the final SHA256SUMS and its signature cover them too.
+      - run: bun run release bundle --out dist/draft
       - run: bun run release checksums --out dist/draft
       - name: summary
         env:
@@ -280,11 +286,93 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # P7-T2 acceptance criterion: the bundle installs and verifies on all six platforms with
+  # networking off. Each runner follows INSTALL.md: check its folder against SHA256SUMS with the
+  # platform's own tools, then run aa with networking blocked; `aa doctor --offline` must report
+  # the bundle, sandbox and OCR checks ok. No checkout and no Bun: only the bundle runs here.
+  bundle-check:
+    name: offline install (${{ matrix.target }})
+    needs: draft
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64, binary: aa }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64, binary: aa }
+          - { runner: macos-15-intel, target: bun-darwin-x64, binary: aa }
+          - { runner: macos-15, target: bun-darwin-arm64, binary: aa }
+          - { runner: windows-latest, target: bun-windows-x64, binary: aa.exe }
+          - { runner: windows-11-arm, target: bun-windows-arm64, binary: aa.exe }
+    defaults:
+      run:
+        shell: bash
+        working-directory: bundle
+    env:
+      TARGET: ${{ matrix.target }}
+      AA: ${{ matrix.target }}/${{ matrix.binary }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.draft.outputs.name }}
+          path: bundle
+      - name: check the platform's files against SHA256SUMS (INSTALL.md, step 2)
+        if: runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Linux ]; then
+            grep " $TARGET/" SHA256SUMS | sha256sum --check --strict
+          else
+            grep " $TARGET/" SHA256SUMS | shasum -a 256 --check
+          fi
+      - name: check the platform's files against SHA256SUMS (INSTALL.md, step 2, PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $target = $env:TARGET
+          foreach ($line in Get-Content SHA256SUMS) {
+            $hash, $path = $line -split "  ", 2
+            if (-not $path.StartsWith("$target/")) { continue }
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+            if ($actual -ne $hash) { throw "checksum mismatch: $path" }
+            "OK  $path"
+          }
+      # Artefacts drop the executable bit; release archives keep it (INSTALL.md, step 3).
+      - if: runner.os != 'Windows'
+        run: chmod 755 "$AA"
+      - name: block outbound networking for aa (Windows firewall)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $program = (Resolve-Path $env:AA).Path
+          New-NetFirewallRule -DisplayName "aa offline check" -Direction Outbound -Action Block -Program $program | Out-Null
+          Get-NetFirewallRule -DisplayName "aa offline check" | Format-List DisplayName, Enabled, Action
+      - name: aa --version and aa doctor --offline with networking blocked
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) offline=(sudo unshare --net) ;;
+            macOS) offline=(sandbox-exec -p '(version 1) (allow default) (deny network*)') ;;
+            Windows) offline=() ;;
+          esac
+          "${offline[@]}" "$AA" --version
+          "${offline[@]}" "$AA" doctor --offline
+          out="$("${offline[@]}" "$AA" doctor --offline --json)"
+          echo "$out"
+          for check in bundle sandbox ocr; do
+            if ! grep -A1 "\"name\": \"$check\"" <<<"$out" | grep -q '"status": "ok"'; then
+              echo "::error title=Offline install::$check is not ok on $TARGET"
+              exit 1
+            fi
+          done
+
   # The minisign signature over the final SHA256SUMS. No checkout and no Bun: the only programs
-  # that run here are minisign and the shell, and only the signing step sees the key.
+  # that run here are minisign and the shell, and only the signing step sees the key. It waits
+  # for the offline install check, so only a bundle that installed on all six platforms is signed.
   sign-sums:
     name: sign SHA256SUMS (minisign)
-    needs: [verify, draft]
+    needs: [verify, draft, bundle-check]
     if: needs.verify.outputs.signing == 'true'
     environment: release
     runs-on: ubuntu-24.04

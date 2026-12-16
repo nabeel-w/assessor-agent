@@ -13,5 +13,7 @@
   "imports": {
     "#src/*": "./src/*"
   },
-  "dependencies": {}
+  "dependencies": {
+    "@aa/core": "workspace:*"
+  }
 }

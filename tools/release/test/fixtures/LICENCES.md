@@ -39,3 +39,25 @@ does not check it. Bun is MIT licensed and statically links JavaScriptCore and W
 | ocr | 2.0.0 | Apache-2.0 | shipped | yes |
 | toolonly | 1.0.0 | (none) | dev only | **no** |
 | zed | 1.0.0 | GPL-3.0-only | shipped | **no** |
+
+## Licence texts
+
+The full text of each of these licences ships next to this report.
+
+| Licence | Text | Shipped packages | Embedded data |
+|---|---|---|---|
+| Apache-2.0 | LICENCE-Apache-2.0.txt | beta 2.0.0, ocr 2.0.0 | none |
+
+## Notices
+
+Each shipped package's own licence and notice files, with its copyright lines, are copied
+unchanged under third-party/ (third-party/<name>@<version>/).
+
+| Package | Version | Licence | Files |
+|---|---|---|---|
+| alpha | 1.0.0 | MIT | third-party/alpha@1.0.0/LICENSE, third-party/alpha@1.0.0/NOTICE |
+| beta | 2.0.0 | Apache-2.0 | (none in the package) |
+| dup | 1.0.0 | MIT | (none in the package) |
+| gamma | 1.0.0 | (MIT OR GPL-3.0-only) | (none in the package) |
+| ocr | 2.0.0 | Apache-2.0 | third-party/ocr@2.0.0/license.md |
+| zed | 1.0.0 | GPL-3.0-only | (none in the package) |

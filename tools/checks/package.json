@@ -9,7 +9,8 @@
     "./licence": "./src/checks/licence.ts",
     "./lockfile": "./src/lockfile.ts",
     "./repo": "./src/repo.ts",
-    "./sources": "./src/sources.ts"
+    "./sources": "./src/sources.ts",
+    "./spdx": "./src/spdx.ts"
   },
   "imports": {
     "#src/*": "./src/*"

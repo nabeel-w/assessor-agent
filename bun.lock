@@ -259,6 +259,9 @@
     "tools/build": {
       "name": "@aa/tools-build",
       "version": "0.0.0",
+      "dependencies": {
+        "@aa/core": "workspace:*",
+      },
     },
     "tools/checks": {
       "name": "@aa/tools-checks",
@@ -268,6 +271,7 @@
       "name": "@aa/tools-release",
       "version": "0.0.0",
       "dependencies": {
+        "@aa/core": "workspace:*",
         "@aa/tools-build": "workspace:*",
         "@aa/tools-checks": "workspace:*",
       },

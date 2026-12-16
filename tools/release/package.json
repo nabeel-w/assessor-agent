@@ -8,6 +8,7 @@
     "#src/*": "./src/*"
   },
   "dependencies": {
+    "@aa/core": "workspace:*",
     "@aa/tools-build": "workspace:*",
     "@aa/tools-checks": "workspace:*"
   }

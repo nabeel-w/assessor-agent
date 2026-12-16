@@ -29,12 +29,12 @@ describe("parseCommand", () => {
     expect(parsed.ok ? "" : parsed.message).toStartWith("--out needs a folder under dist/\n");
   });
 
-  test("reproduce, sbom, licences, checksums, compare and version", () => {
+  test("reproduce, sbom, licences, bundle, checksums, compare and version", () => {
     expect(parseCommand(["reproduce", "--target", "bun-darwin-arm64"])).toEqual({
       ok: true,
       command: { name: "reproduce", targets: ["bun-darwin-arm64"] },
     });
-    for (const name of ["sbom", "licences", "checksums"] as const) {
+    for (const name of ["sbom", "licences", "bundle", "checksums"] as const) {
       expect(parseCommand([name, "--out", "dist/x"])).toEqual({
         ok: true,
         command: { name, outDir: "dist/x" },
@@ -58,6 +58,7 @@ describe("parseCommand", () => {
     [["build", "--target", "bun-freebsd-x64"]],
     [["sbom", "extra"]],
     [["sbom", "--out"]],
+    [["bundle", "--out", "/tmp/bundle"]],
     [["build", "--out", "dist/a", "--out", "dist/b"]],
     [["compare", "a"]],
     [["version", "--tag"]],

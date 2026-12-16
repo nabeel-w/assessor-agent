@@ -16,6 +16,8 @@ export interface PackageRecord extends PackageId {
   readonly integrity: string;
   /** True if it is in the run-time closure of the shipped workspaces. */
   readonly shipped: boolean;
+  /** Path of the installed package.json in the repo, or undefined if it is not installed. */
+  readonly manifest: string | undefined;
   /** SPDX expression from the installed package.json (or its reviewed override). */
   readonly licence: string | undefined;
   /** The verdict of the tools/checks licence gate on this package. */
@@ -51,6 +53,7 @@ function first(repo: Repo, pkg: LockedPackage): PackageRecord {
     version: pkg.version,
     integrity: pkg.integrity,
     shipped: false,
+    manifest: found?.path,
     licence: found?.licence,
     verdict: gateVerdict(pkg, found),
     dependsOn: [],

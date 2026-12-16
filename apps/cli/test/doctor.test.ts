@@ -23,6 +23,7 @@ const input: DoctorInput = {
   homedir: "/home/alex",
   sandbox: { name: "sandbox", status: "ok", detail: "parse worker answered" },
   ocr: { name: "ocr", status: "ok", detail: "self-test image read" },
+  bundle: { name: "bundle", status: "skipped", detail: "not run from an offline bundle" },
 };
 
 describe("computeDoctorReport", () => {
@@ -44,6 +45,7 @@ describe("computeDoctorReport", () => {
   test("includes the parse sandbox check and flags a failed check", () => {
     const report = computeDoctorReport(input);
     expect(report.checks.map((c) => c.name)).toEqual([
+      "bundle",
       "keychain",
       "sqlite",
       "sandbox",
@@ -55,6 +57,8 @@ describe("computeDoctorReport", () => {
     expect(hasFailedCheck(computeDoctorReport({ ...input, sandbox: failed }))).toBe(true);
     const ocr: DoctorCheck = { name: "ocr", status: "failed", detail: "wrong text" };
     expect(hasFailedCheck(computeDoctorReport({ ...input, ocr }))).toBe(true);
+    const bundle: DoctorCheck = { name: "bundle", status: "failed", detail: "does not match" };
+    expect(hasFailedCheck(computeDoctorReport({ ...input, bundle }))).toBe(true);
   });
 
   test("skips the endpoint check offline and defers it online", () => {

@@ -84,3 +84,20 @@ export function satisfies(expression: string, allowed: ReadonlySet<string>): boo
     return false;
   }
 }
+
+/**
+ * Every licence id an expression names, exceptions after `WITH` left out, each once and sorted;
+ * empty if it cannot be parsed. The release uses it to ship the full text of each licence.
+ */
+export function licenceIds(expression: string): string[] {
+  const ids = new Set<string>();
+  try {
+    new Parser(tokenize(expression), (id) => {
+      ids.add(id);
+      return true;
+    }).parse();
+  } catch {
+    return [];
+  }
+  return [...ids].sort();
+}

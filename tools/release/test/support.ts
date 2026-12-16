@@ -54,6 +54,16 @@ const INSTALLED: Record<string, unknown> = {
   toolonly: undefined,
 };
 
+/** Licence and notice files some installed packages carry, and files that are neither. */
+const PACKAGE_FILES: Record<string, string> = {
+  "node_modules/alpha/LICENSE": "MIT License\nCopyright (c) 2026 Alpha Authors\n",
+  "node_modules/alpha/NOTICE": "Alpha notice\n",
+  "node_modules/alpha/LICENSE.d/extra.txt": "a folder named like a licence is not copied\n",
+  "node_modules/alpha/README.md": "not a licence\n",
+  "node_modules/ocr/license.md": "Apache License 2.0 (synthetic)\n",
+  "node_modules/lint/LICENSE": "dev only, never shipped\n",
+};
+
 /** The text of a bun.lock in Bun's format (JSONC with trailing commas). */
 export function lockText(): string {
   const body = JSON.stringify({ lockfileVersion: 1, workspaces: WORKSPACES, packages: PACKAGES });
@@ -65,7 +75,7 @@ export function lockText(): string {
  * one hoisted at `without`, if given.
  */
 export function fixtureRepo(options: { without?: string } = {}): Repo {
-  const files: Record<string, string> = { "bun.lock": lockText() };
+  const files: Record<string, string> = { "bun.lock": lockText(), ...PACKAGE_FILES };
   for (const [path, license] of Object.entries(INSTALLED)) {
     if (path === options.without) continue;
     const name = path.split("/node_modules/").at(-1);

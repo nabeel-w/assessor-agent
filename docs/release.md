@@ -15,7 +15,7 @@ publishes anything: creating the GitHub release is a manual step for the owner.
 | Trigger | What happens |
 |---|---|
 | Push of a tag `v*` (for example `v0.1.0`) | The only run that signs. The tag must equal `v` + the version in `apps/cli/package.json`, and the tagged commit must be reachable from `main`, or the run fails before anything is signed. The signing jobs then wait for a reviewer of the `release` environment. |
-| Manual run (Actions, Release, Run workflow) | Unsigned dry run on whatever ref it is started on: build twice, compare, hardened-runtime check, unsigned draft artefact. |
+| Manual run (Actions, Release, Run workflow) | Unsigned dry run on whatever ref it is started on: build twice, compare, hardened-runtime check, unsigned draft artefact (the offline bundle) and its offline install check on six platforms. |
 | Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. No draft artefact. |
 | Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Unsigned dry run, as for a manual run. |
 
@@ -63,13 +63,22 @@ What stops an unreviewed commit from being signed:
 6. **sign-windows** (in `release-sign.yml`) (`windows-2025`, tag only, `release` environment): Authenticode-signs both
    Windows binaries with an RFC 3161 time stamp, when its secrets exist; otherwise a notice.
 7. **draft** (no secrets): assembles the release folder, keeps the unsigned build's checksums as
-   `SHA256SUMS.reproducible`, writes the final `SHA256SUMS`, and uploads everything as the
-   artefact `assessor-agent-<version>-draft` (kept 30 days). Outside a tag run the macOS and
+   `SHA256SUMS.reproducible`, adds the offline bundle's guides (`bun run release bundle`, which
+   fails unless every target's binary, the SBOM and the licence report are there), writes the
+   final `SHA256SUMS`, and uploads everything as the artefact `assessor-agent-<version>-draft`
+   (kept 30 days). The draft is the offline bundle (P7-T2). Outside a tag run the macOS and
    Windows binaries in it are unsigned; the darwin-x64 one still carries Bun's own signature,
    which no longer matches, so re-sign it ad hoc (`codesign --force --sign -`) before it uses
    the keychain (#77 item 4).
-8. **sign-sums** (tag only, `release` environment): downloads minisign (pinned by SHA-256), signs
-   `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
+8. **bundle-check** (every run that makes a draft, no secrets, six native runners): follows the
+   bundle's `INSTALL.md` on each platform. It checks that platform's files against `SHA256SUMS`
+   with the platform's own tools (`sha256sum`, `shasum`, PowerShell `Get-FileHash`), then runs
+   `aa --version` and `aa doctor --offline` with networking blocked (`sudo unshare --net` on
+   Linux, a `sandbox-exec` profile that denies networking on macOS, an outbound firewall rule for
+   the binary on Windows). The `bundle`, `sandbox` and `ocr` checks must be `ok`. This is the
+   P7-T2 acceptance criterion "installs and verifies on all six platforms with networking off".
+9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign
+   (pinned by SHA-256), signs `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
    in this job; only the signing step sees the key, which is removed by a trap set before it is
    written.
 
@@ -79,8 +88,11 @@ What stops an unreviewed commit from being signed:
 |---|---|
 | `bun-<target>/aa` or `aa.exe`, `aa.map` | The binary and its linked source map, for each of the eight targets |
 | `sbom.cdx.json` | CycloneDX 1.6 SBOM: the embedded Bun runtime (`required`, version from `.bun-version`), and every package in `bun.lock`, `scope: required` for the run-time closure of the shipped workspaces, `excluded` for build and test tooling; licence and SHA-512 from the lockfile; a `dependencies` graph from the product to the runtime and its direct packages and from each package to what it requires |
-| `LICENCES.md` | Licence report: the runtime, totals and every package, with the verdict of the licence gate of `tools/checks` (a package that is missing but not platform-specific fails, as in the gate) |
-| `LICENCE-Apache-2.0.txt` | Full text of each licence the embedded data is under (the OCR pack's `eng` data is Apache-2.0, though its npm package declares MIT); listed in `LICENCES.md` under Embedded data |
+| `INSTALL.md` | The offline install guide ([`docs/offline-install.md`](offline-install.md)): checking the bundle, installing on each platform, verifying with `aa doctor --offline` |
+| `MODEL-SETUP.md` | The model server guide ([`docs/model-setup.md`](model-setup.md)): llama.cpp `llama-server` (default) and Ollama, set up offline |
+| `LICENCES.md` | Licence report: the runtime, totals and every package, with the verdict of the licence gate of `tools/checks` (a package that is missing but not platform-specific fails, as in the gate); then the embedded data, the licence texts shipped and each shipped package's notice files |
+| `LICENCE-Apache-2.0.txt` | Full text of each licence in `LICENCE_TEXTS` that the embedded data is under (the OCR pack's `eng` data is Apache-2.0, though its npm package declares MIT) or that a shipped package names (tesseract.js, tesseract.js-core, msgreader, openai and others are Apache-2.0); listed in `LICENCES.md` under Licence texts |
+| `third-party/<name>@<version>/` | Each shipped package's own `LICENSE`, `LICENCE`, `COPYING` and `NOTICE` files, copied unchanged, so their copyright lines ship; `LICENCES.md` names the packages that carry none |
 | `SHA256SUMS.reproducible` | Checksums of the unsigned, reproducible build |
 | `SHA256SUMS` | Checksums of every file in the draft, signed binaries included |
 | `SHA256SUMS.minisig` | minisign signature of `SHA256SUMS` (only when the key is set) |
@@ -185,7 +197,7 @@ Needs an Apple Developer Program membership.
 
 Signing needs the first three; notarisation needs all six. A standalone binary cannot be stapled,
 so macOS checks the notarisation ticket online the first time it runs; on a machine with no
-network, users clear the quarantine attribute instead (P7-T2 documents this for the offline bundle).
+network, users clear the quarantine attribute instead ([`docs/offline-install.md`](offline-install.md), macOS).
 
 ### Windows Authenticode
 
@@ -213,10 +225,14 @@ for it rather than weakening the key storage.
      `verify` job's own check for this;
    - checks that **verify**, **reproducible** and **hardened-runtime** passed;
    - after the run, reads the notices: any skipped signing step is listed there.
-4. Download the `assessor-agent-<version>-draft` artefact and check it:
-   `sha256sum --check SHA256SUMS` and, with the public key,
-   `minisign -Vm SHA256SUMS -P <public key>`.
-5. Create the GitHub release by hand as a draft, attach the files, review, then publish.
+4. Check that **bundle-check** passed on all six platforms. Download the
+   `assessor-agent-<version>-draft` artefact and check it: `sha256sum --check SHA256SUMS` and,
+   with the public key, `minisign -Vm SHA256SUMS -P <public key>`.
+5. Create the GitHub release by hand as a draft, attach the files, review, then publish. Attach
+   the bundle as one archive per platform plus the shared files, or as the whole folder; either
+   way keep each `bun-<target>/` folder and `SHA256SUMS` side by side (the layout `aa doctor`
+   checks) and pack it with the executable bits set (`chmod 755 bun-*/aa` before `tar`), since
+   the artefact download drops them.
 
 ## Running it locally
 
@@ -226,6 +242,7 @@ bun run release reproduce --target bun-linux-x64 --target bun-darwin-arm64   # -
 bun run release build --out dist/release            # all eight targets; --out may come before or after the targets
 bun run release sbom --out dist/release
 bun run release licences --out dist/release         # fails on a disallowed licence or a missing package
+bun run release bundle --out dist/release           # adds INSTALL.md and MODEL-SETUP.md; needs all eight targets
 bun run release checksums --out dist/release
 bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
 bun run release version --tag v0.1.0
