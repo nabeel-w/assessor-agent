@@ -13,6 +13,7 @@ export function throwingLlm(): LlmPort & { readonly calls: () => number } {
   return {
     chat: refuse,
     stream: refuse,
+    embed: refuse,
     calls: () => calls,
   };
 }

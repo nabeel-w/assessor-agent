@@ -1,7 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssetReader, type AssetTable, createAssetReader } from "@aa/assets";
-import { aaError, err, ok } from "@aa/core";
+import {
+  aaError,
+  Classification,
+  type Control,
+  err,
+  type IsmId,
+  type IsmVersion,
+  ok,
+} from "@aa/core";
+import type { IsmSnapshot } from "#src/snapshot.ts";
 
 /**
  * Synthetic ISM snapshots in the same OSCAL shape as ASD's release; no ASD data. Exported to other
@@ -60,4 +69,48 @@ export function profileIdCount(texts: Readonly<Record<string, string>>, key: str
       imported["include-controls"].flatMap((include) => include["with-ids"]),
   );
   return new Set(ids).size;
+}
+
+/**
+ * An in-memory ISM release of synthetic controls, consistent as `loadSnapshot` checks it: each
+ * baseline is the controls whose applicability names it. A control applies to every
+ * classification, at revision 1, unless `control` says otherwise.
+ */
+export function syntheticSnapshot(
+  version: IsmVersion,
+  controls: readonly (Partial<Control> & { readonly ismId: IsmId })[],
+): IsmSnapshot {
+  const full: Control[] = controls
+    .map((control) => ({
+      revision: 1,
+      updated: "Jan-00",
+      statement: `Synthetic statement for ${control.ismId}.`,
+      guidance: "",
+      applicability: [...Classification.options],
+      essentialEight: [],
+      family: "Synthetic guideline",
+      topic: `Synthetic topic ${control.ismId}`,
+      ...control,
+    }))
+    .sort((a, b) => (a.ismId < b.ismId ? -1 : 1));
+  const baselines: Partial<Record<Classification, IsmId[]>> = {};
+  const files: Partial<Record<Classification, string>> = {};
+  for (const classification of Classification.options) {
+    baselines[classification] = full
+      .filter((control) => control.applicability.includes(classification))
+      .map((control) => control.ismId);
+    files[classification] = `${classification}.json`;
+  }
+  return {
+    manifest: {
+      version,
+      title: `Synthetic ISM ${version}`,
+      source: "synthetic test data",
+      licence: "none",
+      catalog: "catalog.json",
+      baselines: files as IsmSnapshot["manifest"]["baselines"],
+    },
+    controls: full,
+    baselines: baselines as IsmSnapshot["baselines"],
+  };
 }

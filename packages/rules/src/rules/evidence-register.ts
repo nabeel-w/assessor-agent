@@ -1,6 +1,7 @@
 import { definedFields, type EvidenceRegisterRow, ok } from "@aa/core";
 import { ownLines, type RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata } from "#src/metadata.ts";
+import { inOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 
 /**
@@ -14,12 +15,6 @@ type Kind = (typeof KINDS)[number];
 
 /** Text shorter than this is too little to call two files the same document. */
 const MIN_SAME_TEXT = 200;
-
-/** Code-unit order, the same on every machine and locale. */
-const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
-/** Which of two same files is the original: the shorter path (a copy is usually the longer name). */
-const originalFirst = (a: string, b: string) => a.length - b.length || inOrder(a, b);
 
 const pathOf = (document: RuleDocument) => document.file.originalPath;
 
