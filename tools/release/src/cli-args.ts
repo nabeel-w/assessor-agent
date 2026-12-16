@@ -1,6 +1,6 @@
 import { USAGE as BUILD_USAGE, parseArgs as parseTargets } from "@aa/tools-build/cli-args";
+import { isDistSubfolder } from "@aa/tools-build/paths";
 import { isTarget, TARGETS, type Target } from "@aa/tools-build/targets";
-import { isSafeRelativePath } from "#src/checksums.ts";
 
 /** Default release folder, relative to the repo root. */
 export const RELEASE_DIR = "dist/release";
@@ -29,11 +29,6 @@ export const USAGE = `usage: bun tools/release/src/cli.ts <command>
   --target bun-linux-x64 --target bun-darwin-arm64
 targets: ${TARGETS.join(", ")}`;
 
-/** A release folder must be under the repo's dist/, so a clean build can delete it safely. */
-export function isReleaseDir(dir: string): boolean {
-  return dir.startsWith("dist/") && isSafeRelativePath(dir);
-}
-
 const fail = (message = ""): ParsedCommand => ({
   ok: false,
   message: message === "" ? USAGE : `${message}\n${USAGE}`,
@@ -60,7 +55,7 @@ function withOutDir(args: readonly string[]): { outDir: string; rest: string[] }
   const { present, value, rest } = takeOption(args, "--out");
   if (present && value === undefined) return "--out needs a folder under dist/";
   const outDir = value ?? RELEASE_DIR;
-  return isReleaseDir(outDir) ? { outDir, rest } : `not a folder under dist/: ${outDir}`;
+  return isDistSubfolder(outDir) ? { outDir, rest } : `not a folder under dist/: ${outDir}`;
 }
 
 /** The targets, or an error message (tools/build's own usage text replaced by ours). */

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { isSafeRelativePath } from "@aa/tools-build/paths";
 import fc from "fast-check";
 import {
   compareSums,
@@ -6,7 +7,6 @@ import {
   type FileDigest,
   formatSums,
   isIdentical,
-  isSafeRelativePath,
   parseSums,
 } from "#src/checksums.ts";
 

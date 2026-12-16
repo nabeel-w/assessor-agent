@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { OUT_DIR_OPTION } from "#src/cli-args.ts";
 import { buildConfig, DIST, outfile } from "#src/command.ts";
 import type { BuildTarget } from "#src/targets.ts";
 
@@ -7,9 +8,6 @@ export const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
 
 /** This tool's command-line script, which `runBuild` starts for each build. */
 const BUILD_SCRIPT = resolve(import.meta.dir, "build.ts");
-
-/** The option of build.ts that names the output folder (relative to the repo root). */
-export const OUT_DIR_OPTION = "--out-dir";
 
 /**
  * The one build runner: `Bun.build` with `buildConfig`, in this process. Returns false if the
