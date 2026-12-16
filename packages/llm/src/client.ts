@@ -35,6 +35,7 @@ import { REPLY_INVALID } from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
 import { providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
+import { unfenced } from "#src/structured.ts";
 import { chatParams, chatReply, serverReport, WireReply } from "#src/wire.ts";
 
 export interface LlmClientOptions {
@@ -67,7 +68,7 @@ const UNREPRESENTABLE = aaError(
 /** The content parsed with `schema`, or the issue to send back in the repair turn. */
 function checkOutput(schema: z.ZodType | undefined, content: string | null) {
   if (schema === undefined) return { output: undefined, issue: null };
-  const parsed = parseJson(schema, content ?? "", (cause) =>
+  const parsed = parseJson(schema, unfenced(content ?? ""), (cause) =>
     aaError(REPLY_INVALID.code, "", cause),
   );
   if (parsed.ok) return { output: parsed.value, issue: null };
@@ -115,9 +116,10 @@ const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
 
 /**
  * The `LlmPort` adapter over the openai client (chat completions only). Every call passes the
- * endpoint allow-list, is retried by our own policy and is audited; structured output is checked
- * with its zod schema and repaired once. Requests take the shape the endpoint's provider row in
- * `PROVIDER_REGISTRY` gives. The endpoint is copied and frozen here, so a caller that changes its
+ * endpoint allow-list, is retried by our own policy and is audited; structured output is asked for
+ * as `json_schema` or, where the provider does not honour it, by a JSON-only instruction (A1-T3),
+ * and either way checked with its zod schema and repaired once. Requests take the shape the
+ * endpoint's provider row in `PROVIDER_REGISTRY` gives. The endpoint is copied and frozen here, so a caller that changes its
  * own object mid-call changes neither the request nor its audit entry. Nothing is thrown across
  * the port. Refused here: an endpoint `ModelEndpoint` does not accept, a retry policy outside 1
  * to `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record them) and a timeout
