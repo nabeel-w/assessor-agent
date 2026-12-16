@@ -1,0 +1,248 @@
+# Model providers: local servers and hosted API keys
+
+Each engagement has two models, configured separately: a **chat** model (proposals, `aa ask`)
+and an **embeddings** model (search). By default both are a model server you run yourself.
+Hosted providers (OpenAI, Anthropic, Google Gemini, OpenRouter and other OpenAI-compatible
+services) are an opt-in trial mode for **non-classified (NC) engagements only**
+([Amendment A1](BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers),
+[decision 0002](decisions/0002-hosted-model-providers.md)).
+
+| Command | What it does |
+|---|---|
+| `aa model set --engagement <id> --provider <id> [--role chat\|embeddings] [--model] [--base-url] [--key-env] [--allow-hosted]` | Sets the model for one role (default `chat`) |
+| `aa model list --engagement <id>` | Shows both roles: provider, model, base URL, where the key is found (never the key) |
+| `aa model test --engagement <id>` | Sends one tiny synthetic prompt to the chat model and prints the latency and the model id the server reported |
+
+Each of them unlocks the engagement for that one command. The configuration is recorded as a
+`model.configured` entry in the engagement's sealed audit log; it is not written to
+`engagement.toml`. `aa init` takes the same `--provider`, `--model`, `--base-url`, `--key-env` and
+`--allow-hosted` options for the chat model.
+
+All providers are reached through the same OpenAI-compatible client in `packages/llm`; the
+provider registry (`PROVIDER_REGISTRY` in `packages/llm/src/provider-registry.ts`) is the one
+table that says how each is called:
+
+| Provider id | Base URL | Usual key variable | Embeddings | `json_schema` sent | `seed` sent |
+|---|---|---|---|---|---|
+| `llama-cpp` | `http://127.0.0.1:8080/v1` (default, changeable) | none | yes | yes | yes |
+| `ollama` | `http://127.0.0.1:11434/v1` (default, changeable) | none | yes | yes | yes |
+| `vllm` | `http://127.0.0.1:8000/v1` (default, changeable) | none | yes | yes | yes |
+| `openai` | `https://api.openai.com/v1/` (fixed) | `OPENAI_API_KEY` | yes | yes | yes |
+| `anthropic` | `https://api.anthropic.com/v1/` (fixed) | `ANTHROPIC_API_KEY` | no | no | no |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/` (fixed) | `GEMINI_API_KEY` | yes | yes | no |
+| `openrouter` | `https://openrouter.ai/api/v1/` (fixed) | `OPENROUTER_API_KEY` | no | no | no |
+| `openai-compatible` | yours, given with `--base-url` | none (name one with `--key-env`) | if the server offers it | no | no |
+
+"Fixed" means the provider id is served only from that base URL: `aa model set --provider openai
+--base-url https://example.com/v1` is refused (exit 2). For any other host, use
+`openai-compatible`. Every provider gets the key as `Authorization: Bearer <key>`.
+
+## 1. Local servers (the default)
+
+Installing and starting a server (llama.cpp `llama-server`, Ollama or vLLM), choosing models and
+carrying files to an offline machine are covered in [the model setup guide](model-setup.md). This
+section covers pointing `aa` at it.
+
+`aa init --endpoint <url>` (default `http://127.0.0.1:8080/v1`) puts both roles on that server, as
+`llama-cpp` with the model name `default`, until you run `aa model set`. llama.cpp's
+`llama-server` answers whatever model name is asked, so that works as is. Ollama and vLLM need the
+real model name, and the embeddings usually run on a second llama.cpp server:
+
+```sh
+# llama.cpp: chat on port 8080, embeddings on a second server on port 8081
+aa model set --engagement <id> --provider llama-cpp --model default
+aa model set --engagement <id> --provider llama-cpp --role embeddings \
+  --base-url http://127.0.0.1:8081/v1 --model default
+
+# Ollama: one server for both roles
+aa model set --engagement <id> --provider ollama --model <chat model tag>
+aa model set --engagement <id> --provider ollama --role embeddings --model qwen3-embedding:0.6b
+```
+
+A local server needs no key. If yours asks for one (for example vLLM started with `--api-key`),
+pass `--key-env <VAR>` and keep the key in that variable.
+
+**What counts as local.** Whether an endpoint is local or hosted is decided by its host, never by
+the provider id. Local means one of:
+
+- the exact name `localhost`, or a loopback address (`127.0.0.0/8`, `::1`);
+- a private address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`);
+- a link-local address (`169.254.0.0/16`, `fe80::/10`).
+
+Every other host is hosted, **including a host name on your own network** such as
+`gpu.firm.internal`: `aa` does not resolve names, so it cannot tell where they point. Give a LAN
+model server by its IP address (`https://10.0.4.20:8000/v1`), or it is treated as a hosted
+provider and refused on OS, P, S and TS engagements.
+
+**Transport rules for local endpoints**, checked at `aa model set` and before every call:
+
+- Plain `http` is accepted for loopback. For a LAN address it needs `--insecure-lan`, given at
+  `aa init` (it prints a warning and is audited); otherwise use `https`.
+- An API key is never sent over plain `http` to a LAN address, even with `--insecure-lan`.
+- If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` (any case) is set, a local endpoint is refused,
+  because the proxy would carry the request off the machine, unless `NO_PROXY` lists the
+  endpoint's exact address (or `*`).
+
+## 2. Hosted providers (NC only, opt-in)
+
+### The rules
+
+- **NC engagements only.** `aa` refuses a hosted endpoint for an engagement classified OS
+  (OFFICIAL: Sensitive), P (PROTECTED), S (SECRET) or TS (TOP SECRET) with exit code 2 (security
+  refusal), whatever options are given. This is checked when the model is set (`aa init`,
+  `aa model set`) and again before every model call. It follows Australian Government guidance
+  that security-classified and OFFICIAL: Sensitive information must not be entered into public
+  generative AI services. Use only synthetic or non-classified material.
+- **Opt in each time.** Setting a hosted endpoint for a role needs `--allow-hosted` on that
+  command; without it, `aa` exits 2 with "A hosted model provider needs --allow-hosted". With it,
+  `aa` prints a warning that the evidence chunks sent go to that service over the internet, and
+  the choice is recorded in the audit log. Moving every role back to a local server clears the
+  allowance.
+- **https only**, to the provider's own base URL; redirects are refused.
+- **What is sent.** Only the chunks a command selects. Every call is audited with the provider,
+  host, model, the model id the server reported, the chunk ids, the request size and the token
+  counts.
+- **You choose the model.** Pass `--model` as the provider spells it (for example
+  `gpt-4.1-mini`, or `anthropic/claude-sonnet-4` on OpenRouter). `aa` does not pick one.
+- Chat and embeddings are separate, so a hosted chat model can pair with local embeddings.
+  `anthropic` and `openrouter` have no embeddings endpoint and are refused for that role (exit 1).
+
+### Where the API key is kept
+
+`aa` never takes the key as a command-line option, so it does not end up in shell history. It is
+read from one of two places:
+
+1. **An environment variable named at run time.** `--key-env <VAR>` names it. Without
+   `--key-env`, a fixed provider uses its usual variable from the table above. The variable is
+   read only when a call is made, so it must be set in the shell that runs `aa model test`,
+   `aa ask` and so on. Its name must be capital letters, digits and `_`, not starting with a
+   digit, and must not start with `AA_` (those are `aa`'s own settings).
+2. **The OS keychain** (macOS Keychain, Windows Credential Manager, libsecret on Linux). At a
+   terminal, `aa model set` asks "Where is the API key?"; choose the keychain and type the key
+   (masked, never echoed). It is stored only after the whole configuration passes its checks,
+   under the service `com.assessor-agent`, in an entry bound to the provider id and the
+   endpoint's origin, so it is never sent to another host. There is no `aa` command to remove it
+   yet; delete it with your OS keychain tool. A headless Linux server usually has no keychain;
+   use an environment variable there.
+
+The key is never written to the configuration, `engagement.toml`, logs, the audit log or the
+terminal. `aa model list` shows only where it is found (`key from $GEMINI_API_KEY` or `key in the
+OS keychain`); the variable's name is recorded with the configuration, the key never is.
+
+With no terminal (scripts, CI), `aa model set` asks nothing: a fixed provider uses its usual
+variable unless `--key-env` names another, and `openai-compatible` uses no key unless `--key-env`
+is given.
+
+### OpenAI
+
+Create a key on the API keys page of the OpenAI platform, as the
+[OpenAI developer quickstart](https://developers.openai.com/api/docs/quickstart) describes.
+
+```sh
+export OPENAI_API_KEY=...        # or choose the keychain at the prompt
+aa model set --engagement <id> --provider openai --model <model> --allow-hosted
+```
+
+`aa` sends `max_completion_tokens` (OpenAI's reasoning models refuse `max_tokens`), `seed` and
+`json_schema` structured output. OpenAI also serves embeddings (`--role embeddings`).
+
+### Anthropic (Claude)
+
+Create a key in the Claude Console, as
+[Anthropic's OpenAI SDK compatibility page](https://platform.claude.com/docs/en/api/openai-sdk)
+describes; `aa` uses that OpenAI-compatible endpoint.
+
+```sh
+export ANTHROPIC_API_KEY=...
+aa model set --engagement <id> --provider anthropic --model <model> --allow-hosted
+```
+
+`aa` does not send `seed` or `response_format` to Anthropic; structured output uses the JSON-only
+instruction described below. Anthropic has no embeddings endpoint, so keep embeddings on a local
+server or another provider. `aa` sends no headers other than the key, so use a key that works
+without Anthropic's workspace header.
+
+### Google Gemini
+
+Create a key in Google AI Studio, as
+[Using Gemini API keys](https://ai.google.dev/gemini-api/docs/api-key) describes. `aa` uses
+Gemini's [OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai) endpoint.
+
+```sh
+export GEMINI_API_KEY=...
+aa model set --engagement <id> --provider gemini --model <model> --allow-hosted
+```
+
+`aa` sends `json_schema` structured output but not `seed`. Gemini also serves embeddings.
+
+### OpenRouter
+
+Create a key as [OpenRouter's API keys page](https://openrouter.ai/docs/api-keys) describes.
+
+```sh
+export OPENROUTER_API_KEY=...
+aa model set --engagement <id> --provider openrouter --model <vendor>/<model> --allow-hosted
+```
+
+OpenRouter routes to many models whose support differs, so `aa` sends neither `seed` nor
+`json_schema`. It has no embeddings endpoint.
+
+### Other OpenAI-compatible services
+
+Groq, Mistral, Together, Azure OpenAI and others serve an OpenAI-compatible API. Use
+`openai-compatible` with the service's base URL from its own documentation, and name the
+variable that holds its key. For example, with the base URL from
+[Groq's OpenAI compatibility page](https://console.groq.com/docs/openai):
+
+```sh
+export GROQ_API_KEY=...
+aa model set --engagement <id> --provider openai-compatible \
+  --base-url https://api.groq.com/openai/v1 --model <model> --key-env GROQ_API_KEY --allow-hosted
+```
+
+`aa` assumes only the common core of the API: it sends neither `seed` nor `json_schema`, and uses
+embeddings only if the server offers them. The same id also fits a model server of your own at an
+address that is not local; it is then hosted, with all the rules above.
+
+## Structured output
+
+Where a provider honours `response_format: { type: "json_schema" }` (local servers, `openai`,
+`gemini`), `aa` sends the schema that way. For the others (`anthropic`, `openrouter`,
+`openai-compatible`) it adds a JSON-only instruction carrying the same schema to the system
+message instead. Either way, one Markdown code fence around the reply is removed if the model
+added one, and the reply is parsed with the same schema; a reply that does not parse gets one
+repair turn, then the call is recorded as a failure.
+
+## Checking the configuration
+
+```sh
+aa model list --engagement <id>
+aa model test --engagement <id>
+```
+
+`aa model test` runs the same checks as every call, then sends the chat model one synthetic
+prompt ("Reply with the single word OK.", at most 16 tokens, no evidence, one try). The call is
+audited like any other. It prints the provider, host, latency in milliseconds and the model id
+the server reported.
+
+Common refusals:
+
+| Message | Exit | What to do |
+|---|---|---|
+| Hosted model providers are refused for OS, P, S and TS engagements | 2 | Use a local server; hosted providers are for NC engagements only |
+| A hosted model provider needs --allow-hosted | 2 | Add `--allow-hosted`, or, for a LAN server given by name, give its IP address |
+| This provider is served only from its registered https base URL; use openai-compatible for another host | 2 | Drop `--base-url`, or use `openai-compatible` |
+| Plain http to a LAN model server needs --insecure-lan at aa init; use https or a loopback address | 2 | Serve the endpoint over https |
+| This provider has no embeddings endpoint; use a local server or another provider for embeddings | 1 | Set embeddings to a local server, `openai` or `gemini` |
+| The named environment variable holds no API key | 1 | Set the variable in the shell that runs `aa` |
+| No API key is stored in the OS keychain for this provider and endpoint | 1 | Run `aa model set` again at a terminal and choose the keychain |
+| The OS keychain is not available; name an environment variable that holds the API key instead | 3 | Use `--key-env` |
+| Could not connect to the model server | 3 | Start the server, or check the base URL |
+
+## Subscription logins are not supported
+
+Consumer chat subscriptions, such as ChatGPT Plus or Pro and Google Antigravity, cannot be used
+with `aa`. Those plans offer no API for other applications, and reusing their sign-in tokens would
+likely breach the providers' terms. `aa` has no sign-in flow for them and will not get one. If you
+have such a plan, create an API key with the same provider (above) and use that; API usage is
+usually billed separately from the subscription.

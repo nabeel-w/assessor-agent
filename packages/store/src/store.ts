@@ -10,6 +10,7 @@ import {
   type RecordOf,
   type RecordSchema,
   type Result,
+  type SearchBackend,
 } from "@aa/core";
 import type { EngagementSession } from "@aa/crypto";
 import {
@@ -30,6 +31,8 @@ import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
 import { insertSql, run, selectSealedRows } from "#src/rows.ts";
 import { readSealFile, writeSealFile } from "#src/seal-file.ts";
+import { prepareSearchIndex } from "#src/search-backend.ts";
+import { type SearchIndexStore, searchIndexStore } from "#src/search-index.ts";
 import { ENGAGEMENT_TABLE, isOwnTable, NOT_OUR_TABLE } from "#src/tables.ts";
 import { clearTempFolder, newTempFile, type TempFile } from "#src/temp-file.ts";
 
@@ -48,6 +51,8 @@ export const tableRecord = <S extends RecordSchema>(
 export interface EngagementStore {
   readonly engagementId: EngagementId;
   readonly paths: EngagementPaths;
+  /** The keyword index of blinded tokens (P3-T1); `@aa/search` fills and queries it. */
+  readonly searchIndex: SearchIndexStore;
   /** Validates, seals and inserts a record; returns the row as stored. */
   insert<S extends RecordSchema>(
     table: TableCodec<S>,
@@ -147,6 +152,7 @@ function engagementStore(
   paths: EngagementPaths,
   keys: StoreKeys,
   engagementId: EngagementId,
+  backend: SearchBackend,
 ): EngagementStore {
   let closing: Promise<Result<void>> | undefined;
   let dbClosed = false;
@@ -199,6 +205,7 @@ function engagementStore(
   const store: EngagementStore = {
     engagementId,
     paths,
+    searchIndex: searchIndexStore(db, backend, () => keys.usable()),
     async insert(table, record) {
       const row = await sealRow(table, record);
       if (!row.ok) return row;
@@ -307,15 +314,22 @@ function engagementStore(
   return store;
 }
 
+/** How to open a store; every field has a default for the product. */
+export interface StoreOptions {
+  /** The keyword index's backend; by default FTS5 when SQLite has it (search-backend.ts). */
+  readonly searchBackend?: SearchBackend | undefined;
+}
+
 /**
  * Opens the store of the engagement `session` unlocked, under `dataRoot`: creates any missing
  * folder of the layout and makes every folder private to the user, empties `tmp/`, opens the
- * database (made private too, with its side files) with the required settings and migrates it to
- * the newest schema.
+ * database (made private too, with its side files) with the required settings, migrates it to
+ * the newest schema and sets up the keyword index (the FTS5 check).
  */
 export async function openStore(
   dataRoot: string,
   session: EngagementSession,
+  options: StoreOptions = {},
 ): Promise<Result<EngagementStore>> {
   const unlocked = session.rootKey();
   if (!unlocked.ok) return unlocked;
@@ -328,10 +342,11 @@ export async function openStore(
   const db = openDatabase(paths.value.database);
   if (!db.ok) return db;
   const migrated = migrate(db.value, MIGRATIONS);
-  if (!migrated.ok) {
+  const backend = migrated.ok ? prepareSearchIndex(db.value, options.searchBackend) : migrated;
+  if (!backend.ok) {
     db.value.close();
-    return migrated;
+    return backend;
   }
   const keys = storeKeys(session);
-  return ok(engagementStore(db.value, paths.value, keys, session.engagementId));
+  return ok(engagementStore(db.value, paths.value, keys, session.engagementId, backend.value));
 }

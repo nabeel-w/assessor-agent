@@ -51,7 +51,7 @@ One binary per target, built with `bun build --compile`: Linux x64 and arm64 (pl
 
 Assessor Agent does not bundle a model. It talks to an OpenAI-compatible server you trust, such as [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (default), Ollama, or vLLM on a GPU server. Embeddings use Qwen3-Embedding-0.6B through the same server.
 
-**Trying it with a hosted model.** For a quick trial on non-classified work, `aa` will also accept an API key for OpenAI, Anthropic (Claude), Google Gemini, OpenRouter or another OpenAI-compatible service. This is off by default, needs `--allow-hosted`, and is refused for any engagement classified OFFICIAL: Sensitive or above. Keys stay in your OS keychain, or in an environment variable you name when you run `aa`. See [Amendment A1](docs/BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers) and [decision 0002](docs/decisions/0002-hosted-model-providers.md). Consumer subscriptions such as ChatGPT Plus or Google Antigravity can't be used, because they offer no API for other apps; an API key from the same provider works instead.
+**Trying it with a hosted model.** For a quick trial on non-classified work, `aa` will also accept an API key for OpenAI, Anthropic (Claude), Google Gemini, OpenRouter or another OpenAI-compatible service. This is off by default, needs `--allow-hosted`, and is refused for any engagement classified OFFICIAL: Sensitive or above. Keys stay in your OS keychain, or in an environment variable you name when you run `aa`. The [provider setup guide](docs/providers.md) covers local servers and each hosted provider: API keys, where they are kept and the NC-only rule. See also [Amendment A1](docs/BUILD-SPEC.md#amendment-a1-15-december-2026-code-style-and-hosted-model-providers) and [decision 0002](docs/decisions/0002-hosted-model-providers.md). Consumer subscriptions such as ChatGPT Plus or Google Antigravity can't be used, because they offer no API for other apps; an API key from the same provider works instead.
 
 ## Development
 
@@ -95,6 +95,8 @@ docs/                build spec, PRD, implementation plan, decision records
 - [Build specification](docs/BUILD-SPEC.md): the single source of truth for how this repo is built.
 - [Product requirements](docs/PRD.md): what the product must do (FR- and SR- ids).
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md): why TypeScript on Bun, and the milestones.
+- [Model providers](docs/providers.md): pointing `aa` at a local model server, or at a hosted provider by API key (NC engagements only).
+- [Model server setup](docs/model-setup.md): installing a local model server offline.
 - [Getting help during the pilot](docs/pilot-support.md) and the [pilot checklist](docs/pilot-checklist.md).
 - [Decision records](docs/decisions/).
 

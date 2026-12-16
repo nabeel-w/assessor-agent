@@ -1,0 +1,195 @@
+import {
+  aaError,
+  type Chunk,
+  type ChunkId,
+  type EvidenceFileId,
+  err,
+  MAX_SEARCH_HITS,
+  ok,
+  type Result,
+  type SearchBackend,
+  type SearchMatch,
+  type TextSpan,
+} from "@aa/core";
+import {
+  type BlindedToken,
+  blindToken,
+  deriveIndexKey,
+  type EngagementSession,
+  type IndexKey,
+} from "@aa/crypto";
+import { CHUNKS_TABLE, type EngagementStore, type IndexEntry, MAX_QUERY_LIMIT } from "@aa/store";
+import { type KeywordQuery, queryTokens } from "#src/query.ts";
+import { matchText } from "#src/spans.ts";
+import { tokenise } from "#src/tokenise.ts";
+
+/** One keyword hit: the chunk (its text decrypted), its bm25 score and the matched spans. */
+export interface KeywordHit {
+  readonly chunk: Chunk;
+  readonly score: number;
+  readonly spans: readonly TextSpan[];
+}
+
+export interface KeywordSearchOptions {
+  /** How many hits: 1 to `MAX_SEARCH_HITS`, 10 by default. */
+  readonly limit?: number | undefined;
+  /** `all` (default) or `any` of the query's terms and phrases. */
+  readonly match?: SearchMatch | undefined;
+  /** Only chunks of these evidence files. */
+  readonly fileIds?: readonly EvidenceFileId[] | undefined;
+}
+
+export interface SyncOptions {
+  /** Chunks decrypted and indexed per transaction; 64 by default (BUILD-SPEC batch size). */
+  readonly batchSize?: number | undefined;
+}
+
+/**
+ * The keyword leg of search over one unlocked engagement (P3-T1). Holds the engagement's index
+ * key, HKDF(DK, `index/tokens`); use it only while the session that opened it is unlocked (the
+ * store refuses every call once it locks).
+ */
+export interface KeywordIndex {
+  readonly backend: SearchBackend;
+  /**
+   * Indexes every chunk not yet in the index (ingested since the last sync, or all of them after
+   * the backend changed), a batch at a time: each chunk is decrypted, tokenised and its tokens
+   * blinded, and only the blinded tokens are stored. Returns how many chunks it indexed.
+   */
+  sync(options?: SyncOptions): Promise<Result<number>>;
+  /**
+   * The best chunks for `query`, by bm25, with the matched spans in each. Phrases are checked in
+   * the decrypted text (the index keeps no positions), reading further down the ranking until
+   * `limit` hits are found or `MAX_QUERY_LIMIT` candidates were read.
+   */
+  search(query: KeywordQuery, options?: KeywordSearchOptions): Promise<Result<KeywordHit[]>>;
+}
+
+const DEFAULT_LIMIT = 10;
+const DEFAULT_BATCH = 64;
+/** Candidates read per page when phrases must be checked in the text (the spec's top 100). */
+const PHRASE_PAGE = 100;
+/** Blinded tokens kept per sync, so a word is blinded once; cleared when full. */
+const BLIND_CACHE_SIZE = 65_536;
+
+const BAD_LIMIT = aaError(
+  "USER_INVALID_ARGUMENT",
+  `The number of hits must be 1 to ${MAX_SEARCH_HITS}`,
+);
+const BAD_BATCH = aaError("USER_INVALID_ARGUMENT", "The batch size must be a positive integer");
+
+/** Blinds tokens with `key`, remembering each word's blinded form. */
+function blinder(key: IndexKey) {
+  const cache = new Map<string, BlindedToken>();
+  return async (token: string): Promise<Result<BlindedToken>> => {
+    const cached = cache.get(token);
+    if (cached !== undefined) return ok(cached);
+    const blinded = await blindToken(key, token);
+    if (!blinded.ok) return blinded;
+    if (cache.size >= BLIND_CACHE_SIZE) cache.clear();
+    cache.set(token, blinded.value);
+    return blinded;
+  };
+}
+
+async function blindAll(
+  blind: ReturnType<typeof blinder>,
+  tokens: readonly string[],
+): Promise<Result<BlindedToken[]>> {
+  const out: BlindedToken[] = [];
+  for (const token of tokens) {
+    const blinded = await blind(token);
+    if (!blinded.ok) return blinded;
+    out.push(blinded.value);
+  }
+  return ok(out);
+}
+
+async function indexBatch(
+  store: EngagementStore,
+  blind: ReturnType<typeof blinder>,
+  ids: readonly ChunkId[],
+): Promise<Result<number>> {
+  const entries: IndexEntry[] = [];
+  for (const id of ids) {
+    const chunk = await store.get(CHUNKS_TABLE, id);
+    if (!chunk.ok) return chunk;
+    if (chunk.value === null) continue;
+    const tokens = await blindAll(
+      blind,
+      tokenise(chunk.value.text).map((token) => token.text),
+    );
+    if (!tokens.ok) return tokens;
+    entries.push({ chunkId: id, tokens: tokens.value });
+  }
+  const added = store.searchIndex.add(entries);
+  return added.ok ? ok(entries.length) : added;
+}
+
+async function sync(store: EngagementStore, key: IndexKey, options: SyncOptions = {}) {
+  const batch = options.batchSize ?? DEFAULT_BATCH;
+  if (!Number.isSafeInteger(batch) || batch < 1) return err(BAD_BATCH);
+  const blind = blinder(key);
+  let after: ChunkId | null = null;
+  let indexed = 0;
+  for (;;) {
+    const ids = store.searchIndex.unindexedChunks(after, batch);
+    if (!ids.ok) return ids;
+    if (ids.value.length === 0) return ok(indexed);
+    const added = await indexBatch(store, blind, ids.value);
+    if (!added.ok) return added;
+    indexed += added.value;
+    after = ids.value.at(-1) ?? null;
+  }
+}
+
+async function search(
+  store: EngagementStore,
+  key: IndexKey,
+  query: KeywordQuery,
+  options: KeywordSearchOptions = {},
+): Promise<Result<KeywordHit[]>> {
+  const limit = options.limit ?? DEFAULT_LIMIT;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SEARCH_HITS) return err(BAD_LIMIT);
+  const match = options.match ?? "all";
+  const tokens = await blindAll(blinder(key), queryTokens(query));
+  if (!tokens.ok) return tokens;
+  const page = query.phrases.length > 0 ? Math.max(limit, PHRASE_PAGE) : limit;
+  const hits: KeywordHit[] = [];
+  for (let offset = 0; offset < MAX_QUERY_LIMIT && hits.length < limit; offset += page) {
+    const ranked = store.searchIndex.query({
+      tokens: tokens.value,
+      match,
+      limit: page,
+      offset,
+      fileIds: options.fileIds,
+    });
+    if (!ranked.ok) return ranked;
+    for (const { chunkId, score } of ranked.value) {
+      const chunk = await store.get(CHUNKS_TABLE, chunkId);
+      if (!chunk.ok) return chunk;
+      if (chunk.value === null) continue;
+      const found = matchText(chunk.value.text, query, match);
+      if (found.hit) hits.push({ chunk: chunk.value, score, spans: found.spans });
+      if (hits.length === limit) break;
+    }
+    if (ranked.value.length < page) break;
+  }
+  return ok(hits);
+}
+
+/** The keyword index of `store`, whose engagement `session` has unlocked. */
+export async function openKeywordIndex(
+  store: EngagementStore,
+  session: EngagementSession,
+): Promise<Result<KeywordIndex>> {
+  const root = session.rootKey();
+  if (!root.ok) return root;
+  const key = await deriveIndexKey(root.value);
+  if (!key.ok) return key;
+  return ok({
+    backend: store.searchIndex.backend,
+    sync: (options) => sync(store, key.value, options),
+    search: (query, options) => search(store, key.value, query, options),
+  });
+}

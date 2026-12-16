@@ -5,6 +5,8 @@ import { Database } from "bun:sqlite";
  * dependency check refuses it in product code). SQL stays in this package, so a test elsewhere
  * that edits a database the way an attacker with file access would goes through `rawSql`.
  */
+export { type CanaryHit, canaryForms, scanForCanaries } from "./canary.ts";
+export { chunkRecord, engagementRecord, evidenceRecord } from "./records.ts";
 export { errorCode, newSession, tempDataRoot, unwrap } from "./session.ts";
 
 /** One statement and its named parameters (`$name`). */
