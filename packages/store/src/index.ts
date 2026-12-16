@@ -10,6 +10,7 @@ export {
   readManifest,
   removeDestructionRecord,
   removeEngagementFolder,
+  setAsideManifest,
   shredManifest,
   writeDestructionRecord,
   writeManifest,

@@ -11,11 +11,14 @@ export interface TomlTable {
 
 const BARE_KEY = /^[A-Za-z0-9_-]+$/;
 
-/** A string as a TOML basic string: JSON's escapes are a subset of TOML's, for well-formed text. */
+/**
+ * A string as a TOML basic string. JSON's escapes are a subset of TOML's for well-formed text,
+ * but JSON leaves DEL (U+007F) raw, and TOML requires it escaped, so it is escaped here too.
+ */
 function scalar(value: string | number | boolean): string {
   if (typeof value === "string") {
     if (!value.isWellFormed()) throw new TypeError("TOML text must be well-formed Unicode");
-    return JSON.stringify(value);
+    return JSON.stringify(value).replaceAll("\u007f", "\\u007F");
   }
   if (typeof value === "number" && !Number.isSafeInteger(value)) {
     throw new TypeError("Only safe integers are written to TOML");

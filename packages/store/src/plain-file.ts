@@ -57,9 +57,10 @@ async function overwrite(path: string): Promise<boolean> {
 /**
  * Overwrites a file with zeros, syncs it and removes it; a missing file is ok. Best effort beyond
  * the unlink: on SSDs and copy-on-write or journalling file systems the old blocks may survive,
- * which is why the spec's erase is cryptographic (the wrapped keys go first) and this only stops
- * the plain file from being undeleted. A symlink or anything else that is not a regular file is
- * refused, not followed.
+ * and nothing here reaches a backup, snapshot or sync copy. For `engagement.toml`, whose wraps
+ * open the data key with the passphrase or the recovery code, such a remnant still opens any
+ * surviving copy of the engagement's encrypted files: the erase is cryptographic only on this
+ * device. A symlink or anything else that is not a regular file is refused, not followed.
  */
 export function shredFile(path: string): Promise<Result<void>> {
   return fromPromise(

@@ -70,6 +70,7 @@ describe("aa destroy (SR-13)", () => {
     const prompter = scriptedPrompter([report.recoveryCode ?? ""]);
     const result = await destroy(["--yes", "--recovery"], { prompter, env: {} });
     expect(result.code).toBe(0);
+    expect(result.stderr).not.toContain("aa: warning: the audit log");
     expect(prompter.asked).toEqual(["Recovery code"]);
     expect(await engagementFolders(world.dataRoot)).toEqual([]);
   });
@@ -130,7 +131,7 @@ describe("aa destroy (SR-13)", () => {
     expect(jsonErrorCode(again)).toBe("SECURITY_TAMPER_DETECTED");
   });
 
-  test("a tampered audit log is destroyed all the same, and the record says so", async () => {
+  test("a tampered audit log is destroyed all the same, the record says so, and stderr warns", async () => {
     const { report, destroy } = await created();
     rawSql(
       join(report.path, "db.sqlite"),
@@ -141,5 +142,6 @@ describe("aa destroy (SR-13)", () => {
     expect(result.code).toBe(0);
     const { record } = DestroyReport.parse(JSON.parse(result.stdout));
     expect(record).toMatchObject({ auditStatus: "tampered", auditEntries: 2 });
+    expect(result.stderr).toContain("aa: warning: the audit log was tampered");
   });
 });

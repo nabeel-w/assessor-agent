@@ -4,6 +4,7 @@ import { Base64Bytes } from "#src/base64.ts";
 import { AuditEntryId, BlobId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
+import { ModelEndpointUrl } from "#src/schemas/model-provider.ts";
 import { Engagement, EVIDENCE_FILE_FIELDS, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
@@ -39,13 +40,19 @@ export type LockReason = z.infer<typeof LockReason>;
 
 /** Every event the audit log takes, discriminated by its action. */
 export const AuditEvent = z.discriminatedUnion("action", [
-  /** `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed. */
+  /**
+   * `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed.
+   * The endpoint is here so the one in `engagement.toml` is checked against it at every unlock,
+   * and `insecureLan` records the choice to allow plain http to a LAN host (BUILD-SPEC, `--insecure-lan`).
+   */
   event(
     "engagement.created",
     z.strictObject({
       name: Engagement.shape.name,
       classification: Classification,
       ismVersion: IsmVersion,
+      endpoint: ModelEndpointUrl,
+      insecureLan: z.boolean(),
     }),
   ),
   event("engagement.unlocked", z.strictObject({ via: UnlockMethod })),

@@ -48,10 +48,15 @@ export function renderUnlockText(report: UnlockReport): string {
 export const renderLockText = (report: LockReport): string =>
   `Engagement ${report.engagementId} is locked: no aa process holds its keys once its command ends.\n`;
 
-/** `aa destroy`. */
+/**
+ * `aa destroy`: what was erased, and what it cannot reach. The wraps of the data key lived in
+ * `engagement.toml`, so a copy of that file elsewhere still opens copies of the data.
+ */
 export const renderDestroyText = (report: DestroyReport): string =>
   [
-    `Engagement ${report.record.engagementId} destroyed: its keys were erased, then its files.\n`,
+    `Engagement ${report.record.engagementId} destroyed on this device: its keys were erased, then its files.\n`,
     row("record", report.recordPath),
     row("audit log", `${report.record.auditStatus}, ${report.record.auditEntries} entries`),
+    "  Copies of engagement.toml in backups, snapshots or sync folders, or left on an SSD, can\n",
+    "  still open copies of its data with the passphrase or the recovery code: remove those too.\n",
   ].join("");

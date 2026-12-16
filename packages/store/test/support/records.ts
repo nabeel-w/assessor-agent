@@ -58,5 +58,11 @@ export const auditRecord = (text = "Synthetic Pty Ltd"): AuditEntry => ({
   at: "2026-12-15T01:02:03.456Z",
   actor: "assessor",
   action: "engagement.created",
-  payload: { name: text, classification: "P", ismVersion: "2026.12" },
+  payload: {
+    name: text,
+    classification: "P",
+    ismVersion: "2026.12",
+    endpoint: "http://127.0.0.1:8080/v1",
+    insecureLan: false,
+  },
 });

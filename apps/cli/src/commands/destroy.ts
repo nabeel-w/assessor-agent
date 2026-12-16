@@ -38,7 +38,7 @@ async function confirmDestroy(
 export function registerDestroy(program: Command, deps: CommandDeps): void {
   program
     .command("destroy")
-    .description("crypto-shred an engagement and keep a signed destruction record")
+    .description("erase an engagement's keys and files on this device; keep a signed record")
     .requiredOption("--engagement <id>", ENGAGEMENT_HELP)
     .option("--yes", "do not ask to confirm (needed when there is no terminal)")
     .option("--recovery", "unlock with the recovery code instead of the passphrase")

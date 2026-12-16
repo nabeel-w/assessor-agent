@@ -20,7 +20,13 @@ const header = {
 
 const created = {
   action: "engagement.created",
-  payload: { name: "Synthetic Pty Ltd", classification: "P", ismVersion: "2026.12" },
+  payload: {
+    name: "Synthetic Pty Ltd",
+    classification: "P",
+    ismVersion: "2026.12",
+    endpoint: "http://127.0.0.1:8080/v1",
+    insecureLan: false,
+  },
 } as const;
 
 describe("audit events", () => {

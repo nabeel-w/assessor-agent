@@ -1,6 +1,7 @@
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import { aaError, fromPromise, ok, type Result } from "@aa/core";
+import { syncFolder } from "#src/atomic-file.ts";
 import { ioError } from "#src/io-error.ts";
 import { destructionRecordPath, type EngagementPaths, FOLDER_MODE } from "#src/layout.ts";
 import { readPlainFile, shredFile, writePlainFile } from "#src/plain-file.ts";
@@ -34,12 +35,33 @@ export const readManifest = (paths: EngagementPaths): Promise<Result<string | nu
 export const writeManifest = (paths: EngagementPaths, text: string): Promise<Result<void>> =>
   writePlainFile(paths.manifest, text, writeManifestFailed);
 
+const setAsideFailed = ioError("Setting engagement.toml aside failed");
+
 /**
- * Crypto-shredding (`aa destroy`): overwrites and removes the manifest, which holds every wrap
- * of the data key and the sealed audit signing key, so nothing left in the folder can be opened.
+ * `aa destroy`'s point of no return: renames the manifest to `engagement.toml.destroying` in one
+ * atomic step. An error means the manifest is untouched; once it succeeds, the engagement no
+ * longer loads, and a re-run finds the destruction record and finishes. Syncing the folder is
+ * best effort: a crash that loses the rename brings back the intact manifest, which a re-run
+ * destroys again from the start.
  */
-export const shredManifest = (paths: EngagementPaths): Promise<Result<void>> =>
-  shredFile(paths.manifest);
+export async function setAsideManifest(paths: EngagementPaths): Promise<Result<void>> {
+  const moved = await fromPromise(rename(paths.manifest, paths.destroying), setAsideFailed);
+  if (moved.ok) await syncFolder(paths.destroying).catch(() => undefined);
+  return moved;
+}
+
+/**
+ * Overwrites and removes the manifest set aside by `aa destroy`, and one still at its usual name
+ * (a destroy from before the set-aside step, or a manifest that no longer parses); missing is ok.
+ * The manifest holds the passphrase and recovery wraps of the data key and the sealed audit
+ * signing key, so this erases those wraps on this device. It cannot reach a copy made earlier (a
+ * backup, a snapshot, a sync copy, an old block on an SSD): such a copy, with the passphrase or
+ * the recovery code, still opens any surviving copy of the engagement's encrypted files.
+ */
+export async function shredManifest(paths: EngagementPaths): Promise<Result<void>> {
+  const setAside = await shredFile(paths.destroying);
+  return setAside.ok ? shredFile(paths.manifest) : setAside;
+}
 
 /** Removes the engagement folder and everything in it; a missing folder is ok. */
 export const removeEngagementFolder = (paths: EngagementPaths): Promise<Result<void>> =>

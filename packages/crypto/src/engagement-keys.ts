@@ -6,6 +6,7 @@ import {
   EngagementId,
   type EngagementKeyWraps,
   err,
+  isKeychainUnavailable,
   KEY_WRAPS_FORMAT_VERSION,
   type KeyStorePort,
   map,
@@ -78,8 +79,6 @@ async function recoveryWrap(dataKey: Uint8Array<ArrayBuffer>, engagementId: Enga
   return map(wrapped, (sealed) => ({ code, sealed }));
 }
 
-const isUnavailable = (error: AaError): boolean => error.code === "INTERNAL_KEYCHAIN_UNAVAILABLE";
-
 /** The keychain wrap, or why there is none (the keychain is unavailable: headless Linux). */
 type KeychainOutcome = { readonly sealed: string } | { readonly unavailable: AaError };
 
@@ -104,7 +103,7 @@ async function keychainWrap(
   let keep = false;
   try {
     const stored = await keyStore.set(kekEntryName(engagementId), kek.toBase64());
-    if (!stored.ok && isUnavailable(stored.error)) {
+    if (!stored.ok && isKeychainUnavailable(stored.error)) {
       keep = true;
       return ok({ unavailable: stored.error });
     }
@@ -125,7 +124,7 @@ async function refuseExistingKek(
   keyStore: KeyStorePort,
 ): Promise<Result<void>> {
   const existing = await keyStore.get(kekEntryName(engagementId));
-  if (!existing.ok) return isUnavailable(existing.error) ? ok(undefined) : existing;
+  if (!existing.ok) return isKeychainUnavailable(existing.error) ? ok(undefined) : existing;
   return existing.value === null ? ok(undefined) : err(KEK_EXISTS);
 }
 

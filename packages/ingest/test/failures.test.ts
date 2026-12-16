@@ -25,6 +25,7 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
     const engagement = await ingestEngagement();
     let appends = 0;
     const log: AuditLog = {
+      created: engagement.log.created,
       append: (actor, event) =>
         ++appends === 2 ? Promise.resolve(err(BROKEN)) : engagement.log.append(actor, event),
     };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmod, mkdir, symlink } from "node:fs/promises";
+import { chmod, chown, mkdir, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { tempDataRoot } from "@aa/store/testing";
 import { PASSPHRASE_FILE_WARNING, readPassphrase } from "#src/engagement/secrets.ts";
@@ -21,15 +21,16 @@ async function read(path: string | undefined, answers: readonly string[] = []) {
 }
 
 describe("the passphrase (AA_PASSPHRASE_FILE, or the terminal)", () => {
-  test("a private file is read with one line break removed, and a warning", async () => {
+  test("a private file is read with every trailing line break removed, and a warning", async () => {
     const folder = await tempDataRoot();
-    for (const text of [`${PASSPHRASE}\n`, `${PASSPHRASE}\r\n`, PASSPHRASE]) {
-      const { result, warnings } = await read(await privateFile(folder, text));
+    const endings = ["\n", "\r\n", "", "\n\n", "\r\n\r\n", "\r", "\n\r\n\r"];
+    for (const ending of endings) {
+      const { result, warnings } = await read(await privateFile(folder, `${PASSPHRASE}${ending}`));
       expect(result).toEqual({ ok: true, value: PASSPHRASE });
       expect(warnings).toEqual([PASSPHRASE_FILE_WARNING]);
     }
-    const twoBreaks = await read(await privateFile(folder, `${PASSPHRASE}\n\n`));
-    expect(twoBreaks.result).toEqual({ ok: true, value: `${PASSPHRASE}\n` });
+    const inside = await read(await privateFile(folder, `${PASSPHRASE}\n${PASSPHRASE}\n`));
+    expect(inside.result).toEqual({ ok: true, value: `${PASSPHRASE}\n${PASSPHRASE}` });
   });
 
   test.skipIf(!POSIX)("a file others can read is refused", async () => {
@@ -58,6 +59,25 @@ describe("the passphrase (AA_PASSPHRASE_FILE, or the terminal)", () => {
     await symlink(target, link);
     expect(await codeOf(link)).toBe("USER_INVALID_ARGUMENT");
   });
+
+  test.skipIf(!POSIX)("a FIFO is refused at once, never waited on", async () => {
+    const fifo = join(await tempDataRoot(), "a-fifo");
+    expect(Bun.spawnSync(["mkfifo", "-m", "600", fifo]).exitCode).toBe(0);
+    const { result } = await read(fifo);
+    expect(!result.ok && result.error.code).toBe("USER_INVALID_ARGUMENT");
+  });
+
+  test.skipIf(!POSIX || process.getuid?.() !== 0)(
+    "a file owned by another user is refused, even private (as root, which can chown)",
+    async () => {
+      const path = await privateFile(await tempDataRoot(), PASSPHRASE);
+      await chown(path, 4242, 4242);
+      const { result } = await read(path);
+      expect(!result.ok && result.error.message).toBe(
+        "AA_PASSPHRASE_FILE must belong to the user running aa",
+      );
+    },
+  );
 
   test("an empty AA_PASSPHRASE_FILE is unset: the terminal is asked, twice for a new one", async () => {
     const prompter = scriptedPrompter([PASSPHRASE, PASSPHRASE]);

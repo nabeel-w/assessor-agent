@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { fixtureAssets } from "@aa/controls/testing";
-import { InitReport } from "@aa/core";
+import { InitReport, systemClock } from "@aa/core";
 import { parseManifest } from "#src/engagement/manifest.ts";
+import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
 import { DEFAULT_ENDPOINT } from "#src/engagement/wizard.ts";
+import { nonInteractivePrompter } from "#src/prompt/prompter.ts";
 import {
   engagementFolders,
   jsonErrorCode,
@@ -108,6 +110,56 @@ describe("the aa init wizard (FR-1)", () => {
     expect((await manifestAt(InitReport.parse(JSON.parse(asked.stdout)))).ismVersion).toBe(
       "2001.02",
     );
+  });
+
+  test("plain http to a LAN host needs --insecure-lan, which warns and is audited", async () => {
+    const world = await newWorld();
+    const lan = "http://10.0.0.5:8080/v1";
+    const refused = await world.run([
+      "init",
+      "--name",
+      NAME,
+      "--class",
+      "S",
+      "--endpoint",
+      lan,
+      "--json",
+    ]);
+    expect(refused.code).toBe(2);
+    expect(jsonErrorCode(refused)).toBe("SECURITY_ENDPOINT_NOT_ALLOWED");
+    expect(await engagementFolders(world.dataRoot)).toEqual([]);
+    const created = async (endpoint: string, ...extra: string[]) => {
+      const report = await world.init("--endpoint", endpoint, ...extra);
+      const deps = {
+        ...world,
+        clock: systemClock,
+        prompter: nonInteractivePrompter,
+        warn: () => undefined,
+      };
+      const opened = await openEngagement(world.dataRoot, report.engagementId, "any", deps);
+      if (!opened.ok) throw new Error(opened.error.code);
+      const { created: payload } = opened.value.log;
+      expect(await closeEngagement(opened.value, "exit")).toMatchObject({ ok: true });
+      return payload;
+    };
+    expect(await created("https://10.0.0.5/v1")).toMatchObject({ insecureLan: false });
+    expect(await created(lan, "--insecure-lan")).toMatchObject({
+      endpoint: lan,
+      insecureLan: true,
+    });
+    expect(await created(DEFAULT_ENDPOINT)).toMatchObject({ insecureLan: false });
+    const warned = await world.run([
+      "init",
+      "--name",
+      NAME,
+      "--class",
+      "S",
+      "--endpoint",
+      lan,
+      "--insecure-lan",
+    ]);
+    expect(warned.code).toBe(0);
+    expect(warned.stderr).toContain("aa: warning: --insecure-lan");
   });
 
   test("bad answers are refused before anything is made", async () => {

@@ -119,6 +119,7 @@ export async function copyOf(engagement: IngestEngagement, file: EvidenceFile) {
 export function recording(engagement: IngestEngagement) {
   const events: { actor: AuditActor; event: AuditEvent }[] = [];
   const log: AuditLog = {
+    created: engagement.log.created,
     append: async (actor, event) => {
       const appended = await engagement.log.append(actor, event);
       if (appended.ok) events.push({ actor, event });
