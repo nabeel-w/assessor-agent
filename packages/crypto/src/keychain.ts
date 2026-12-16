@@ -62,3 +62,10 @@ export function bunKeyStore(
 /** The keychain entry that holds an engagement's KEK. */
 export const kekEntryName = (engagementId: EngagementId): KeyStoreEntryName =>
   KeyStoreEntryName.parse(`engagement/${engagementId}/kek`);
+
+/**
+ * The keychain entry that pins an engagement's audit public key (base64) for `aa audit verify`:
+ * a copy outside the data folder, which someone who can rewrite the folder cannot change.
+ */
+export const auditKeyPinEntryName = (engagementId: EngagementId): KeyStoreEntryName =>
+  KeyStoreEntryName.parse(`engagement/${engagementId}/audit-public-key`);

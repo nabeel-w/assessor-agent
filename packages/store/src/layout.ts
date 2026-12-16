@@ -68,6 +68,15 @@ export function engagementPaths(dataRoot: string, engagementId: string): Result<
   });
 }
 
+/**
+ * `<data-root>/destroyed/<engagement-id>.json`: the signed record `aa destroy` keeps, outside the
+ * engagement folder (BUILD-SPEC, Runtime rules).
+ */
+export function destructionRecordPath(dataRoot: string, engagementId: string): Result<string> {
+  if (!EngagementId.safeParse(engagementId).success) return err(BAD_ENGAGEMENT_ID);
+  return ok(join(dataRoot, "destroyed", `${engagementId}.json`));
+}
+
 /** `evidence/<blob-id>.enc`; the blob id is checked before it becomes a path or a key label. */
 export function evidencePath(paths: EngagementPaths, blobId: string): Result<string> {
   if (!BlobId.safeParse(blobId).success) return err(BAD_BLOB_ID);

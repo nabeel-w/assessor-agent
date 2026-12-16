@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { posix, win32 } from "node:path";
 
 export type Env = Readonly<Record<string, string | undefined>>;
@@ -49,3 +50,10 @@ export function resolveDataRoot({ platform, env, homedir }: DataRootInput): Data
   }
   return { path: path.join(homedir, ".local", "share", "assessor-agent"), source: "default" };
 }
+
+/** Help text of every command's `--data-dir` option. */
+export const DATA_DIR_HELP = "data root (default: AA_DATA_DIR or the platform default)";
+
+/** The data root a command uses: `--data-dir` when given, else `resolveDataRoot` for this host. */
+export const dataRootFrom = (option: string | undefined, env: Env): string =>
+  option ?? resolveDataRoot({ platform: process.platform, env, homedir: homedir() }).path;

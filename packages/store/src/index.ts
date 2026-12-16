@@ -5,7 +5,22 @@
  */
 export type { Column, SealedRow, TableCodec } from "#src/codec.ts";
 export type { PlaintextSink } from "#src/encrypted-file.ts";
-export { type EngagementPaths, engagementPaths, FILE_MODE, FOLDER_MODE } from "#src/layout.ts";
+export {
+  readDestructionRecord,
+  readManifest,
+  removeDestructionRecord,
+  removeEngagementFolder,
+  shredManifest,
+  writeDestructionRecord,
+  writeManifest,
+} from "#src/engagement-files.ts";
+export {
+  destructionRecordPath,
+  type EngagementPaths,
+  engagementPaths,
+  FILE_MODE,
+  FOLDER_MODE,
+} from "#src/layout.ts";
 export { MIGRATIONS } from "#src/migrations.ts";
 export { openSealedReader, type SealedReader } from "#src/sealed-reader.ts";
 export { type EngagementStore, openStore } from "#src/store.ts";

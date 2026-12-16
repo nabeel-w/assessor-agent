@@ -1,4 +1,8 @@
-import { CliCommand, isCompiledEntryPath } from "@aa/core";
+import { bundledAssets } from "@aa/assets";
+import { CliCommand, isCompiledEntryPath, systemClock } from "@aa/core";
+import { bunKeyStore } from "@aa/crypto";
+import type { ProgramDeps } from "#src/program.ts";
+import { clackPrompter } from "#src/prompt/clack.ts";
 
 /** The hidden subcommand the parse sandbox starts (BUILD-SPEC, Parser isolation). */
 export const PARSE_WORKER_COMMAND = CliCommand.enum.__parse;
@@ -27,3 +31,17 @@ export function parseWorkerCommand(input: SelfCommandInput): [string, ...string[
 /** The worker command for this process. */
 export const selfParseWorkerCommand = (): [string, ...string[]] =>
   parseWorkerCommand({ execPath: process.execPath, entryPath: Bun.main });
+
+/**
+ * The real adapters (BUILD-SPEC, Ports and adapters: product code imports an adapter only here):
+ * the bundled assets, the OS keychain, clack prompts when stdin and stderr are terminals, the
+ * process environment and the system clock. Made lazily, per program, so tests that swap every
+ * one of them never touch the keychain or the terminal.
+ */
+export const productionDeps = (): ProgramDeps => ({
+  assets: bundledAssets,
+  keyStore: bunKeyStore(),
+  prompter: clackPrompter(process.stdin.isTTY === true && process.stderr.isTTY === true),
+  env: process.env,
+  clock: systemClock,
+});

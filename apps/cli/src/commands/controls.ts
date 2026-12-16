@@ -1,15 +1,10 @@
 import type { AssetReader } from "@aa/assets";
 import { listControls } from "@aa/controls";
-import { Classification, IsmVersion } from "@aa/core";
-import { type Command, InvalidArgumentError, Option } from "@commander-js/extra-typings";
+import { Classification } from "@aa/core";
+import { type Command, Option } from "@commander-js/extra-typings";
 import { renderControlsText } from "#src/controls/render.ts";
+import { parseIsmVersion } from "#src/options.ts";
 import { writeResult } from "#src/output.ts";
-
-function parseIsmVersion(value: string): IsmVersion {
-  const parsed = IsmVersion.safeParse(value);
-  if (!parsed.success) throw new InvalidArgumentError("expected YYYY.MM or YYYY.MM.DD");
-  return parsed.data;
-}
 
 /**
  * `aa controls list --class <C> [--ism <version>] [--json]`: controls in scope; needs no model.

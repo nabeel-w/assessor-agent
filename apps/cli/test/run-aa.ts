@@ -11,13 +11,12 @@ export interface AaRun {
 
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
 
-/** Runs `aa` end to end in a child process, exactly as a user would, with the bundled assets. */
-export async function runAa(args: string[], env: Record<string, string> = {}): Promise<AaRun> {
-  const child = Bun.spawn([process.execPath, MAIN, ...args], {
-    env: { ...process.env, ...env },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
+/** Runs `argv` in a child process with exactly `env`, and collects what it printed. */
+export async function runCommand(
+  argv: string[],
+  env: Record<string, string | undefined>,
+): Promise<AaRun> {
+  const child = Bun.spawn(argv, { env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -26,11 +25,15 @@ export async function runAa(args: string[], env: Record<string, string> = {}): P
   return { code, stdout, stderr };
 }
 
+/** Runs `aa` end to end in a child process, exactly as a user would, with the bundled assets. */
+export const runAa = (args: string[], env: Record<string, string> = {}): Promise<AaRun> =>
+  runCommand([process.execPath, MAIN, ...args], { ...process.env, ...env });
+
 /**
  * Runs the `aa` command tree in this process with injected dependencies, from argument parsing
  * to printed output and exit code, for paths the bundled assets cannot reach yet.
  */
-export async function runProgram(deps: ProgramDeps, args: string[]): Promise<AaRun> {
+export async function runProgram(deps: Partial<ProgramDeps>, args: string[]): Promise<AaRun> {
   const out: string[] = [];
   const errs: string[] = [];
   const capture = (sink: string[]) => (chunk: unknown) => sink.push(String(chunk)) > 0;
