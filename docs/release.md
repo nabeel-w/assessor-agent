@@ -65,7 +65,9 @@ What stops an unreviewed commit from being signed:
 7. **draft** (no secrets): assembles the release folder, keeps the unsigned build's checksums as
    `SHA256SUMS.reproducible`, writes the final `SHA256SUMS`, and uploads everything as the
    artefact `assessor-agent-<version>-draft` (kept 30 days). Outside a tag run the macOS and
-   Windows binaries in it are unsigned.
+   Windows binaries in it are unsigned; the darwin-x64 one still carries Bun's own signature,
+   which no longer matches, so re-sign it ad hoc (`codesign --force --sign -`) before it uses
+   the keychain (#77 item 4).
 8. **sign-sums** (tag only, `release` environment): downloads minisign (pinned by SHA-256), signs
    `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
    in this job; only the signing step sees the key, which is removed by a trap set before it is
