@@ -3,7 +3,6 @@
 import "#src/parse-child-offline.ts";
 import { buildProgram } from "./program.ts";
 
-// No top-level await: `--bytecode` builds need a module without it.
 buildProgram()
   .parseAsync(process.argv)
   .catch((err: unknown) => {

@@ -23,3 +23,29 @@ export const inlineTesseractWasm: Bun.BunPlugin = {
     }));
   },
 };
+
+/** The optional peer that Ink imports only for React DevTools (`DEV=true`), never installed. */
+export const DEVTOOLS_MODULE = "react-devtools-core";
+
+/** The namespace the stand-in module lives in, as source maps name it (`aa-stub:<module>`). */
+export const STUB_NAMESPACE = "aa-stub";
+
+/**
+ * Ink 8 imports `react-devtools-core`, an optional peer that is not installed, from a module that
+ * only runs with `DEV=true` (platform spike, #77 item 2). The bundler still has to resolve it,
+ * and `--external` would make the binary fail at start, so it compiles in as an empty module:
+ * none of React DevTools, and no way to reach it, is in the binary.
+ */
+export const stubReactDevtools: Bun.BunPlugin = {
+  name: "stub-react-devtools-core",
+  setup(build) {
+    build.onResolve({ filter: /^react-devtools-core$/ }, () => ({
+      path: DEVTOOLS_MODULE,
+      namespace: STUB_NAMESPACE,
+    }));
+    build.onLoad({ filter: /.*/, namespace: STUB_NAMESPACE }, () => ({
+      contents: "export default {};",
+      loader: "js",
+    }));
+  },
+};
