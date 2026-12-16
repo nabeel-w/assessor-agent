@@ -1,7 +1,7 @@
 import { definedFields, type EvidenceRegisterRow, ok } from "@aa/core";
 import { ownLines, type RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata } from "#src/metadata.ts";
-import { inOrder, inPathOrder, originalFirst } from "#src/order.ts";
+import { inPathOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 import { evenText } from "#src/text.ts";
 
