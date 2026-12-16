@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { allowEndpoint } from "#src/allow-list.ts";
 import { guardedFetch, MAX_RESPONSE_BYTES, newMeter } from "#src/transport.ts";
 import { otherServer, setup, USER } from "./client-fixture.ts";
-import { completion, status } from "./mock-server.ts";
+import { completion, localEndpoint, status } from "./mock-server.ts";
+import { selfSignedServer } from "./tls-server.ts";
 
 const POLICY = { classification: "P", allowHosted: false, insecureLan: false } as const;
 
@@ -50,6 +51,31 @@ describe("guardedFetch", () => {
   });
 });
 
+describe("TLS", () => {
+  test("certificates are checked even with NODE_TLS_REJECT_UNAUTHORIZED=0", async () => {
+    const server = selfSignedServer();
+    const saved = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
+    try {
+      // The variable is in effect: a plain fetch now accepts the self-signed certificate.
+      expect((await fetch(`${server.baseUrl}/models`)).status).toBe(200);
+      const before = server.requests();
+      const { fetch: guardedCall } = guarded(server.baseUrl);
+      const url = `${server.baseUrl}/chat/completions`;
+      await expect(guardedCall(url, { method: "POST", body: "{}" })).rejects.toThrow();
+      const { client, outcomes } = setup({ endpoint: localEndpoint(server.baseUrl) });
+      const reply = await client.chat({ messages: USER });
+      expect(reply).toMatchObject({ ok: false, error: { code: "INTERNAL_MODEL_UNAVAILABLE" } });
+      expect(outcomes()).toEqual(["connection_error"]);
+      expect(server.requests()).toBe(before);
+    } finally {
+      if (saved === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = saved;
+      server.stop();
+    }
+  });
+});
+
 describe("through the client", () => {
   test.each([301, 302, 307, 308])("a %d redirect is refused, never followed", async (code) => {
     const { server, client, outcomes } = setup();
@@ -83,5 +109,18 @@ describe("through the client", () => {
     const reply = await client.chat({ messages: USER });
     expect(reply).toMatchObject({ ok: false, error: { code: "SECURITY_LIMIT_EXCEEDED" } });
     expect(outcomes()).toEqual(["refused"]);
+  });
+
+  test("the size limit is per reply: retries do not add up against it", async () => {
+    const { server, client, audit } = setup();
+    const large = Math.ceil(MAX_RESPONSE_BYTES * 0.6);
+    server.script(
+      () => new Response("x".repeat(large), { status: 503 }),
+      completion("y".repeat(large)),
+    );
+    expect((await client.chat({ messages: USER })).ok).toBe(true);
+    const payload = audit.events[0]?.payload as { responseBytes: number; attempts: number };
+    expect(payload.attempts).toBe(2);
+    expect(payload.responseBytes).toBeGreaterThan(MAX_RESPONSE_BYTES);
   });
 });

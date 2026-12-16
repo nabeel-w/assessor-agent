@@ -1,6 +1,7 @@
 import {
   type ApiKey,
-  type AuditEvent,
+  AuditEvent,
+  aaError,
   err,
   type LlmAuditSink,
   type LlmCallContext,
@@ -13,7 +14,7 @@ import {
 import { OpenAI } from "openai/client";
 import { type AllowedEndpoint, allowEndpoint, type EndpointPolicy } from "#src/allow-list.ts";
 import type { Environment } from "#src/api-key-lookup.ts";
-import { type CallFailure, classify, failure } from "#src/failure.ts";
+import { CANCELLED, type CallFailure, classify, failure } from "#src/failure.ts";
 import type { Limiter } from "#src/limiter.ts";
 import { type CallMeter, guardedFetch, newMeter } from "#src/transport.ts";
 import type { ServerReport } from "#src/wire.ts";
@@ -22,14 +23,29 @@ import type { ServerReport } from "#src/wire.ts";
 export interface RetryPolicy {
   readonly tries: number;
   readonly baseDelayMs: number;
-  readonly sleep: (ms: number) => Promise<void>;
+  /** Waits `ms`, or less: it must resolve as soon as `signal` (the caller's cancel) aborts. */
+  readonly sleep: (ms: number, signal: AbortSignal | undefined) => Promise<void>;
   readonly random: () => number;
+}
+
+/** A wait that ends early, without throwing, when `signal` aborts. */
+export function cancellableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted === true) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 export const DEFAULT_RETRY: RetryPolicy = {
   tries: 3,
   baseDelayMs: 500,
-  sleep: (ms) => Bun.sleep(ms),
+  sleep: cancellableSleep,
   random: Math.random,
 };
 
@@ -123,7 +139,8 @@ async function attemptAll<T>(
   meter: CallMeter,
   attempt: Attempt<T>,
 ): Promise<Settled<T>> {
-  const allowed = allowEndpoint(settings.policy, settings.endpoint, settings.env);
+  const carriesKey = settings.apiKey !== null;
+  const allowed = allowEndpoint(settings.policy, settings.endpoint, settings.env, carriesKey);
   if (!allowed.ok) return { result: err(failure(allowed.error, "refused")), attempts: 0 };
   const client = openaiClient(allowed.value, settings, meter);
   const { tries, baseDelayMs, sleep, random } = settings.retry;
@@ -131,7 +148,8 @@ async function attemptAll<T>(
     const result = await once(client, settings, spec.signal, meter, attempt);
     const again = !result.ok && result.error.retryable && attempts < tries && !spec.signal?.aborted;
     if (!again) return { result, attempts };
-    await sleep(random() * baseDelayMs * 2 ** (attempts - 1));
+    await sleep(random() * baseDelayMs * 2 ** (attempts - 1), spec.signal);
+    if (spec.signal?.aborted) return { result: err(failure(CANCELLED, "cancelled")), attempts };
   }
 }
 
@@ -172,23 +190,51 @@ function callEvent<T extends Observed>(
   };
 }
 
+const UNAUDITABLE = aaError(
+  "USER_INVALID_ARGUMENT",
+  "The model call's audit entry would not match its schema (prompt version, chunk ids or endpoint), so the call was not sent",
+);
+const AUDIT_FAILED = aaError("INTERNAL_IO", "The model call could not be written to the audit log");
+
 /**
- * Runs one model call: the allow-list, then up to `tries` attempts, then its audit entry (by
- * size, chunk ids and token counts, never content). The entry is written whatever the outcome,
- * refusals included, and a failed append fails the call, so no reply is used unaudited. Calls
- * wait their turn in the limiter (SR-9).
+ * Checks, before anything is sent, every part of the call's audit entry that is fixed before the
+ * request: the entry as it would be with the most attempts, placeholder sizes and a placeholder
+ * outcome must parse with the `model.called` schema. Otherwise the request could reach the
+ * server and its entry then be refused by the log.
  */
-export function runCall<T extends Observed>(
+function auditable(settings: CallSettings, spec: CallSpec): boolean {
+  const settled = { result: err(failure(UNAUDITABLE, "refused")), attempts: settings.retry.tries };
+  return AuditEvent.safeParse(callEvent(settings, spec, newMeter(), settled, 0)).success;
+}
+
+/** The sink's answer; a sink that throws is a failed append, its message not passed on. */
+async function record(settings: CallSettings, event: AuditEvent): Promise<Result<unknown>> {
+  try {
+    return await settings.audit(event);
+  } catch {
+    return err(AUDIT_FAILED);
+  }
+}
+
+/**
+ * Runs one model call: the audit pre-check, the allow-list, then up to `tries` attempts, then
+ * its audit entry (by size, chunk ids and token counts, never content). A call whose entry could
+ * not be written is refused before it is sent. The entry is written whatever the outcome,
+ * refusals included, and a failed append fails the call. Calls wait their turn in the limiter
+ * (SR-9).
+ */
+export async function runCall<T extends Observed>(
   settings: CallSettings,
   spec: CallSpec,
   attempt: Attempt<T>,
 ): Promise<Result<T>> {
+  if (!auditable(settings, spec)) return err(UNAUDITABLE);
   return settings.limiter.run(async () => {
     const started = performance.now();
     const meter = newMeter();
     const settled = await attemptAll(settings, spec, meter, attempt);
     const durationMs = Math.round(performance.now() - started);
-    const recorded = await settings.audit(callEvent(settings, spec, meter, settled, durationMs));
+    const recorded = await record(settings, callEvent(settings, spec, meter, settled, durationMs));
     if (!recorded.ok) return recorded;
     return settled.result.ok ? ok(settled.result.value) : err(settled.result.error.error);
   });

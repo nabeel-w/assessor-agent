@@ -10,6 +10,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 /** One call's measurements, written by the transport, read for its audit entry. */
 export interface CallMeter {
   requestBytes: number;
+  /** Every reply's bytes in the call, retries included; the size cap applies to each reply. */
   responseBytes: number;
   /** Set when the transport refused a request; it wins over whatever the client threw. */
   refusal: AaError | undefined;
@@ -42,13 +43,15 @@ function refuse(meter: CallMeter, error: AaError): never {
   throw new Error(error.message);
 }
 
-/** The reply body, counted into the meter and cut off past `MAX_RESPONSE_BYTES`. */
+/** The reply body, counted into the meter and cut off once this reply passes `MAX_RESPONSE_BYTES`. */
 function metered(response: Response, meter: CallMeter): Response {
   if (response.body === null) return response;
+  let received = 0;
   const counter = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
+      received += chunk.byteLength;
       meter.responseBytes += chunk.byteLength;
-      if (meter.responseBytes > MAX_RESPONSE_BYTES) {
+      if (received > MAX_RESPONSE_BYTES) {
         meter.refusal = TOO_LARGE;
         controller.error(new Error(TOO_LARGE.message));
         return;
@@ -63,8 +66,8 @@ function metered(response: Response, meter: CallMeter): Response {
 /**
  * The `fetch` the openai client is given: the last check before bytes leave. Every request must
  * be under the allowed endpoint; only allow-listed headers and the API key go out (the key is
- * revealed here and nowhere else); redirects are refused, never followed; and the bytes each way
- * are counted. A refusal is recorded in the meter, then thrown, so the call reports it.
+ * revealed here and nowhere else); redirects are refused, never followed; certificates are always
+ * checked, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; and the bytes each way are counted. A refusal is recorded in the meter, then thrown, so the call reports it.
  */
 export function guardedFetch(
   endpoint: AllowedEndpoint,
@@ -90,6 +93,7 @@ export function guardedFetch(
       body,
       signal: init?.signal ?? null,
       redirect: "manual",
+      tls: { rejectUnauthorized: true },
     });
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();

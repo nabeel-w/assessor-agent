@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ChunkId } from "@aa/core";
+import { ChunkId, promptVersion } from "@aa/core";
 import { z } from "zod";
 import { otherServer, PLANTED_KEY, plantedKey, setup, USER } from "./client-fixture.ts";
 import { completion, hang, status } from "./mock-server.ts";
@@ -243,7 +243,9 @@ describe("audit", () => {
     const { server, client, audit } = setup({ apiKey: plantedKey() });
     server.script(completion("Synthetic reply text."));
     const chunkIds = [ChunkId.generate(), ChunkId.generate()];
-    const context = { promptVersion: "propose@3", chunkIds };
+    const version = promptVersion("propose@3");
+    if (!version.ok) throw new Error("synthetic prompt version refused");
+    const context = { promptVersion: version.value, chunkIds };
     await client.chat({ messages: [{ role: "user", content: "Synthetic prompt text." }], context });
     const [event] = audit.events;
     expect(event).toMatchObject({

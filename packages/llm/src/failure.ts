@@ -15,7 +15,7 @@ export const failure = (error: AaError, outcome: ModelCallOutcome, retryable = f
   retryable,
 });
 
-const CANCELLED = aaError("USER_CANCELLED", "The model call was cancelled");
+export const CANCELLED = aaError("USER_CANCELLED", "The model call was cancelled");
 const TIMED_OUT = aaError("INTERNAL_MODEL_UNAVAILABLE", "The model server did not answer in time");
 const UNREACHABLE = aaError("INTERNAL_MODEL_UNAVAILABLE", "Could not connect to the model server");
 export const REPLY_INVALID = aaError(

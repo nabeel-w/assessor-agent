@@ -34,6 +34,9 @@ export const ModelCallOutcome = z.enum([
 ]);
 export type ModelCallOutcome = z.infer<typeof ModelCallOutcome>;
 
+/** The most attempts one model call may make (our retry policy's `tries`); the entry records them. */
+export const MAX_MODEL_CALL_ATTEMPTS = 10;
+
 /** Text a model server reports about itself (its model name, its build), printable ASCII only. */
 export const ModelServerText = z.string().regex(/^[\x21-\x7e]{1,128}$/);
 
@@ -74,7 +77,7 @@ export const AuditEvent = z.discriminatedUnion("action", [
       promptVersion: PromptVersion.nullable(),
       chunkIds: z.array(ChunkId).max(10_000),
       repair: z.boolean(),
-      attempts: count.max(10),
+      attempts: count.max(MAX_MODEL_CALL_ATTEMPTS),
       requestBytes: count,
       responseBytes: count,
       promptTokens: count.nullable(),

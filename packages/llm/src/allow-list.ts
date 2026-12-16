@@ -29,6 +29,9 @@ const WRONG_PROVIDER_HOST = refused(
 const LAN_NEEDS_TLS = refused(
   "Plain http to a LAN model server needs --insecure-lan at aa init; use https or a loopback address",
 );
+const KEY_IN_CLEAR = refused(
+  "An API key is never sent over plain http to a LAN host, even with --insecure-lan; serve the endpoint over https",
+);
 const PROXIED = refused(
   "A proxy variable (HTTP_PROXY, HTTPS_PROXY or ALL_PROXY) would carry local model calls off the machine; unset it or add the endpoint's address to NO_PROXY",
 );
@@ -43,13 +46,14 @@ function allowed(url: URL): AllowedEndpoint {
  * The endpoint allow-list (BUILD-SPEC, `packages/llm` contract; boundary 2), checked before every
  * model call. In order: Amendment A1's hosted-provider gate (NC only, `--allow-hosted`, https);
  * a fixed provider id only on its registered host; TLS for any host that is not loopback unless
- * `--insecure-lan` was set; and, for a local endpoint, no proxy variable that applies to it. All
- * refusals exit with code 2.
+ * `--insecure-lan` was set, and never an API key over plain http off the machine (`carriesKey`);
+ * and, for a local endpoint, no proxy variable that applies to it. All refusals exit with code 2.
  */
 export function allowEndpoint(
   policy: EndpointPolicy,
   endpoint: Pick<ModelEndpoint, "provider" | "baseUrl">,
   env: Environment,
+  carriesKey = false,
 ): Result<AllowedEndpoint> {
   const hosted = checkHostedEndpoint(policy, endpoint.baseUrl);
   if (!hosted.ok) return hosted;
@@ -60,6 +64,7 @@ export function allowEndpoint(
   if (target.locality === "hosted") return ok(allowed(url));
   const plainLan = url.protocol === "http:" && target.locality !== "loopback";
   if (plainLan && policy.insecureLan !== true) return err(LAN_NEEDS_TLS);
+  if (plainLan && carriesKey) return err(KEY_IN_CLEAR);
   if (proxyApplies(target.address, env)) return err(PROXIED);
   return ok(allowed(new URL(target.connectUrl)));
 }

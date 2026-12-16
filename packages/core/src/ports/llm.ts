@@ -1,7 +1,7 @@
 import { z } from "zod";
-import type { AaError } from "#src/errors.ts";
+import { type AaError, aaError } from "#src/errors.ts";
 import type { ChunkId } from "#src/ids.ts";
-import type { Result } from "#src/result.ts";
+import { err, ok, type Result } from "#src/result.ts";
 import type { AuditEvent } from "#src/schemas/audit.ts";
 
 /**
@@ -10,11 +10,26 @@ import type { AuditEvent } from "#src/schemas/audit.ts";
  * with the embeddings client (P3-T2).
  */
 
-/** A prompt's version, `<name>@<n>` as `packages/agent/prompts/*.md` headers give it; audited. */
+/**
+ * A prompt's version, `<name>@<n>` as `packages/agent/prompts/*.md` headers give it; audited.
+ * Branded, so a bare string does not type-check: make one with `promptVersion`.
+ */
 export const PromptVersion = z
   .string()
-  .regex(/^[a-z0-9][a-z0-9._-]{0,63}@\d{1,6}$/, "a prompt version is <name>@<number>");
+  .regex(/^[a-z0-9][a-z0-9._-]{0,63}@\d{1,6}$/, "a prompt version is <name>@<number>")
+  .brand<"PromptVersion">();
 export type PromptVersion = z.infer<typeof PromptVersion>;
+
+const BAD_PROMPT_VERSION = aaError(
+  "USER_INVALID_ARGUMENT",
+  "A prompt version is <name>@<number>, the name in lowercase letters, digits, '.', '_' or '-'",
+);
+
+/** `text` as a `PromptVersion`, or USER_INVALID_ARGUMENT when it is not `<name>@<n>`. */
+export function promptVersion(text: string): Result<PromptVersion> {
+  const parsed = PromptVersion.safeParse(text);
+  return parsed.success ? ok(parsed.data) : err(BAD_PROMPT_VERSION);
+}
 
 /** A tool call the model asked for. `arguments` is the model's JSON text, for the caller to check. */
 export interface LlmToolCall {
@@ -98,7 +113,8 @@ export interface LlmPort {
 
 /**
  * Where the client records each model call. The wiring binds it to the engagement's audit log
- * (`@aa/audit`: `(event) => log.append("agent", event)`); a failed append fails the call, so
- * no reply is used unaudited.
+ * (`@aa/audit`: `(event) => log.append("agent", event)`). The entry is written after the call:
+ * a failed append (or a sink that throws) fails the call, but a stream's deltas have already
+ * reached the caller by then, and a crash mid-call leaves no entry (review N1, open).
  */
 export type LlmAuditSink = (event: AuditEvent) => Promise<Result<unknown>>;

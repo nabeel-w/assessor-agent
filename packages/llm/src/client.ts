@@ -9,6 +9,7 @@ import {
   type LlmMessage,
   type LlmPort,
   type LlmStreamEvent,
+  MAX_MODEL_CALL_ATTEMPTS,
   type ModelEndpoint,
   ok,
   parseJson,
@@ -75,6 +76,20 @@ function checkOutput(schema: z.ZodType | undefined, content: string | null) {
   };
 }
 
+const BAD_TRIES = aaError(
+  "USER_INVALID_ARGUMENT",
+  `A model call is tried 1 to ${MAX_MODEL_CALL_ATTEMPTS} times`,
+);
+/** The longest timer the runtime keeps (2^31 - 1 ms, about 24.8 days). */
+const MAX_TIMEOUT_MS = 2_147_483_647;
+const BAD_TIMEOUT = aaError(
+  "USER_INVALID_ARGUMENT",
+  "A model call timeout is a whole number of ms from 1 to 2147483647",
+);
+
+const isIntIn = (value: number, min: number, max: number) =>
+  Number.isSafeInteger(value) && value >= min && value <= max;
+
 const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
   { role: "assistant", content },
   {
@@ -86,17 +101,23 @@ const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
 /**
  * The `LlmPort` adapter over the openai client (chat completions only). Every call passes the
  * endpoint allow-list, is retried by our own policy and is audited; structured output is checked
- * with its zod schema and repaired once. Nothing is thrown across the port.
+ * with its zod schema and repaired once. Nothing is thrown across the port. Refused here: a
+ * retry policy outside 1 to `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record
+ * them) and a timeout outside 1 to 2^31 - 1 ms.
  */
-export function createLlmClient(options: LlmClientOptions): LlmPort {
+export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
+  const retry = options.retry ?? DEFAULT_RETRY;
+  if (!isIntIn(retry.tries, 1, MAX_MODEL_CALL_ATTEMPTS)) return err(BAD_TRIES);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!isIntIn(timeoutMs, 1, MAX_TIMEOUT_MS)) return err(BAD_TIMEOUT);
   const settings: CallSettings = {
     endpoint: options.endpoint,
     apiKey: options.apiKey,
     policy: options.policy,
     audit: options.audit,
     env: options.env ?? process.env,
-    timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    retry: options.retry ?? DEFAULT_RETRY,
+    timeoutMs,
+    retry,
     limiter: createLimiter(options.parallel),
   };
   const specOf = (request: ChatRequest, operation: CallSpec["operation"], repair: boolean) => ({
@@ -189,5 +210,5 @@ export function createLlmClient(options: LlmClientOptions): LlmPort {
       : { type: "error", error: finished.error };
   }
 
-  return { chat, stream };
+  return ok({ chat, stream });
 }

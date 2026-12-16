@@ -42,6 +42,17 @@ describe("allowEndpoint", () => {
     }
   });
 
+  test("an API key never goes over plain http off the machine, even with --insecure-lan", () => {
+    const lan = { ...POLICY, insecureLan: true };
+    const withKey = (baseUrl: string) =>
+      allowEndpoint(lan, { provider: "llama-cpp", baseUrl }, {}, true);
+    expect(refusedCode(withKey("http://192.168.1.20:8000/v1"))).toBe(
+      "SECURITY_ENDPOINT_NOT_ALLOWED",
+    );
+    expect(withKey("https://192.168.1.20:8443/v1").ok).toBe(true);
+    expect(withKey("http://127.0.0.1:8080/v1").ok).toBe(true);
+  });
+
   test("a hosted endpoint passes only the Amendment A1 gate", () => {
     const openai = "https://api.openai.com/v1";
     expect(refusedCode(allow(openai, POLICY, {}, "openai"))).toBe(

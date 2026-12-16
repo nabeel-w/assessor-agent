@@ -34,7 +34,7 @@ export function setup(overrides: Partial<LlmClientOptions> = {}) {
   servers.push(server);
   const audit = recordingSink();
   const retry = instantRetry();
-  const client = createLlmClient({
+  const created = createLlmClient({
     endpoint: localEndpoint(server.baseUrl),
     apiKey: null,
     policy: { classification: "P", allowHosted: false, insecureLan: false },
@@ -43,6 +43,8 @@ export function setup(overrides: Partial<LlmClientOptions> = {}) {
     retry,
     ...overrides,
   });
+  if (!created.ok) throw new Error(`synthetic client refused: ${created.error.message}`);
+  const client = created.value;
   const outcomes = (): ModelCallOutcome[] =>
     audit.events.flatMap((event) =>
       event.action === "model.called" ? [event.payload.outcome] : [],
