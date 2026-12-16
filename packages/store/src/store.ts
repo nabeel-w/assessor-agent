@@ -12,10 +12,17 @@ import {
   type Result,
 } from "@aa/core";
 import type { EngagementSession } from "@aa/crypto";
-import { decodeRow, encodeRow, rowIdOf, type SealedRow, type TableCodec } from "#src/codec.ts";
+import {
+  decodedColumns,
+  decodeRow,
+  encodeRow,
+  rowIdOf,
+  type SealedRow,
+  type TableCodec,
+} from "#src/codec.ts";
 import { checkpoint, openDatabase } from "#src/database.ts";
 import { type PlaintextSink, writeEncryptedFile } from "#src/encrypted-file.ts";
-import { readVerifiedEvidence } from "#src/evidence.ts";
+import { readVerifiedEvidence, removeUnreferencedEvidence } from "#src/evidence.ts";
 import { ioError } from "#src/io-error.ts";
 import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
@@ -26,6 +33,17 @@ import { readSealFile, writeSealFile } from "#src/seal-file.ts";
 import { ENGAGEMENT_TABLE, isOwnTable, NOT_OUR_TABLE } from "#src/tables.ts";
 import { clearTempFolder, newTempFile, type TempFile } from "#src/temp-file.ts";
 
+/** One record and its table, for `insertAll`; `tableRecord` checks that the two match. */
+export interface TableRecord {
+  readonly table: TableCodec<RecordSchema>;
+  readonly record: RecordOf<RecordSchema>;
+}
+
+export const tableRecord = <S extends RecordSchema>(
+  table: TableCodec<S>,
+  record: RecordOf<S>,
+): TableRecord => ({ table, record });
+
 /** One unlocked engagement's folder and database; every sensitive byte goes through `@aa/crypto`. */
 export interface EngagementStore {
   readonly engagementId: EngagementId;
@@ -35,11 +53,30 @@ export interface EngagementStore {
     table: TableCodec<S>,
     record: RecordOf<S>,
   ): Promise<Result<SealedRow>>;
+  /**
+   * Validates and seals every record, then inserts them all in one transaction: all are stored
+   * or, on any failure, none.
+   */
+  insertAll(records: readonly TableRecord[]): Promise<Result<void>>;
   /** The record with this id, or null when there is none. */
   get<S extends RecordSchema>(
     table: TableCodec<S>,
     id: string,
   ): Promise<Result<RecordOf<S> | null>>;
+  /**
+   * Every record of `table`, decrypted and checked, in id order (creation order). It holds them
+   * all in memory: for small tables such as `evidence_files`, not for `chunks`.
+   */
+  list<S extends RecordSchema>(table: TableCodec<S>): Promise<Result<RecordOf<S>[]>>;
+  /**
+   * `fields` (and the fields kept in clear) of every record of `table`, in id order, checked as
+   * `list` checks them; the encrypted columns of every other field are neither read nor opened,
+   * so a table whose rows hold large fields can be read for a few small ones.
+   */
+  listFields<S extends RecordSchema, K extends keyof RecordOf<S> & string>(
+    table: TableCodec<S>,
+    fields: readonly K[],
+  ): Promise<Result<Pick<RecordOf<S>, K>[]>>;
   /**
    * Every row of `table` as stored, sealed and unauthenticated, ordered by the clear column
    * `orderBy` (rows.ts): only for hashing into the signed audit chain.
@@ -60,6 +97,13 @@ export interface EngagementStore {
     sink: PlaintextSink,
   ): Promise<Result<void>>;
   removeEvidence(blobId: BlobId): Promise<Result<void>>;
+  /**
+   * Removes what an interrupted write left in `evidence/`: `.partial` files and copies that no
+   * evidence file row names. Returns the ids of the copies removed, for the caller to audit.
+   * Only one process may write an engagement at a time (issue #103): a sweep would remove the
+   * copy another process is about to commit.
+   */
+  sweepEvidence(): Promise<Result<BlobId[]>>;
   /** A new encrypted temp file (BUILD-SPEC, Architecture, boundary 3). */
   tempFile(): TempFile;
   /** Copies the WAL into the database file and truncates it; INTERNAL_IO if a reader blocks it. */
@@ -113,27 +157,68 @@ function engagementStore(
     return key.ok ? ok({ path: path.value, key: key.value }) : key;
   };
   const isEngagement = (table: TableCodec<RecordSchema>) => table === ENGAGEMENT_TABLE;
+  /** The SQL row for a record of one of the store's own tables, the engagement row this one's. */
+  const sealRow = async <S extends RecordSchema>(
+    table: TableCodec<S>,
+    record: RecordOf<S>,
+  ): Promise<Result<SealedRow>> => {
+    if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
+    const key = await keys.rowKey(table.table);
+    if (!key.ok) return key;
+    if (isEngagement(table) && (record as { id?: unknown }).id !== engagementId) {
+      return err(OTHER_ENGAGEMENT);
+    }
+    return encodeRow(table, key.value, record);
+  };
   /** Removes the rows of `table` with this id, once the store is known to be open and unlocked. */
   const removeRow = (table: TableCodec<RecordSchema>, rowId: string) => {
     const sql = `DELETE FROM ${table.table} WHERE id = $id`;
     return run(() => db.query(sql).run({ id: rowId }).changes > 0);
   };
+  /** Every row of `table` decoded, or only the fields `only` names (`listFields`). */
+  const listRows = async <S extends RecordSchema>(
+    table: TableCodec<S>,
+    only: ReadonlySet<string> | undefined,
+  ): Promise<Result<RecordOf<S>[]>> => {
+    if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
+    const key = await keys.rowKey(table.table);
+    if (!key.ok) return key;
+    const columns = decodedColumns(table, only).map((column) => column.name);
+    const sql = `SELECT ${columns.join(", ")} FROM ${table.table} ORDER BY id`;
+    const rows = run(() => db.query(sql).all() as Record<string, unknown>[]);
+    if (!rows.ok) return rows;
+    const records: RecordOf<S>[] = [];
+    for (const row of rows.value) {
+      const decoded = await decodeRow(table, key.value, row, only);
+      if (!decoded.ok) return decoded;
+      if (isEngagement(table) && decoded.value.id !== engagementId) return err(FOREIGN_ROW);
+      records.push(decoded.value);
+    }
+    return ok(records);
+  };
   const store: EngagementStore = {
     engagementId,
     paths,
     async insert(table, record) {
-      if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
-      const key = await keys.rowKey(table.table);
-      if (!key.ok) return key;
-      if (isEngagement(table) && (record as { id?: unknown }).id !== engagementId) {
-        return err(OTHER_ENGAGEMENT);
-      }
-      const row = await encodeRow(table, key.value, record);
+      const row = await sealRow(table, record);
       if (!row.ok) return row;
       return run(() => {
         db.query(insertSql(table)).run(row.value);
         return row.value;
       });
+    },
+    async insertAll(records) {
+      const rows: [TableCodec<RecordSchema>, SealedRow][] = [];
+      for (const { table, record } of records) {
+        const row = await sealRow(table, record);
+        if (!row.ok) return row;
+        rows.push([table, row.value]);
+      }
+      return run(() =>
+        db.transaction(() => {
+          for (const [table, row] of rows) db.query(insertSql(table)).run(row);
+        })(),
+      );
     },
     async get(table, id) {
       if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
@@ -148,6 +233,8 @@ function engagementStore(
       if (decoded.ok && isEngagement(table) && rowId !== engagementId) return err(FOREIGN_ROW);
       return decoded;
     },
+    list: (table) => listRows(table, undefined),
+    listFields: (table, fields) => listRows(table, new Set(fields)),
     sealedRows(table, orderBy) {
       const usable = keys.usable();
       return usable.ok ? selectSealedRows(db, table, orderBy) : usable;
@@ -181,6 +268,13 @@ function engagementStore(
         () => ok(undefined),
         (cause: unknown) => err(removeFailed(cause)),
       );
+    },
+    async sweepEvidence() {
+      const usable = keys.usable();
+      if (!usable.ok) return usable;
+      const named = run(() => db.query("SELECT blob_id FROM evidence_files").values());
+      if (!named.ok) return named;
+      return removeUnreferencedEvidence(paths.evidence, new Set(named.value.map(String)));
     },
     tempFile: () => newTempFile(paths.temp, keys),
     checkpoint() {

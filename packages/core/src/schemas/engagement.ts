@@ -11,14 +11,12 @@ import {
 } from "#src/schemas/audit.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 import { ModelEndpointUrl } from "#src/schemas/model-provider.ts";
-import { IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+import { Count, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
  * An engagement's life on disk (P1-T6, FR-1, SR-13): its plaintext manifest, the record kept
  * after it is destroyed, and the `--json` output of `aa init`, `unlock`, `lock` and `destroy`.
  */
-
-const count = z.int().nonnegative();
 
 export const ENGAGEMENT_MANIFEST_FORMAT_VERSION = 1;
 
@@ -59,7 +57,7 @@ export const DestructionRecord = z.strictObject({
   engagementId: EngagementId,
   destroyedAt: IsoInstant,
   auditStatus: AuditVerifyReport.shape.status,
-  auditEntries: count,
+  auditEntries: Count,
   /** The signed head, once the seal's signature verified. */
   auditHead: Sha256Hex.nullable(),
   publicKey: AuditPublicKey,
@@ -88,7 +86,7 @@ export const UnlockReport = z.strictObject({
   /** Why the keychain wrap did not unlock it, when the passphrase did instead. */
   keychainError: AaErrorJson.nullable(),
   /** Audit entries after this session's own (its unlock and its lock). */
-  auditEntries: count.positive(),
+  auditEntries: Count.positive(),
 });
 export type UnlockReport = z.infer<typeof UnlockReport>;
 

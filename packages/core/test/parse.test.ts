@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { EntryName, MediaType, ParsedEntry, ParsedSegment, ParseOutput } from "#src/parse.ts";
+import {
+  EntryName,
+  MediaType,
+  ParsedEntry,
+  ParsedSegment,
+  ParseOutput,
+  quotedName,
+} from "#src/parse.ts";
 import { PARSE_LIMITS } from "#src/parse-limits.ts";
 
 describe("parse schemas", () => {
@@ -131,5 +138,32 @@ describe("parse schemas", () => {
       ParseOutput.safeParse({ mediaType: "application/zip", segments: [], entries: [entry] })
         .success,
     ).toBe(true);
+  });
+});
+
+describe("quotedName", () => {
+  test("quotes a name and escapes what would hide or break it", () => {
+    expect(quotedName("evidence/policy v2.docx")).toBe('"evidence/policy v2.docx"');
+    expect(quotedName("invoice‮fdp.exe")).toBe('"invoice\\u{202e}fdp.exe"');
+    expect(quotedName("a\nb\tc\u0000")).toBe('"a\\u{a}b\\u{9}c\\u{0}"');
+    expect(quotedName(' "x\\y"  z ')).toBe(
+      '"\\u{20}\\u{22}x\\u{5c}y\\u{22}\\u{20}\\u{20}z\\u{20}"',
+    );
+    expect(quotedName("Zugriffsübersicht 文件.pdf")).toBe('"Zugriffsübersicht 文件.pdf"');
+  });
+
+  test("escapes every space but U+0020, and combining marks (Mn, Mc, Me) stacked past three", () => {
+    expect(quotedName("a\u00A0b\u2000c\u200Ad\u3000e\u202Ff")).toBe(
+      '"a\\u{a0}b\\u{2000}c\\u{200a}d\\u{3000}e\\u{202f}f"',
+    );
+    expect(quotedName("e\u0301\u0302\u0303\u0304\u0305.txt")).toBe(
+      '"e\u0301\u0302\u0303\\u{304}\\u{305}.txt"',
+    );
+    // Enclosing (Me) and spacing (Mc) marks stack too, alone or mixed with the others.
+    expect(quotedName("a\u20DD\u20DD\u20DD\u20DD")).toBe('"a\u20DD\u20DD\u20DD\\u{20dd}"');
+    expect(quotedName("a\u0903\u0903\u0903\u0903")).toBe('"a\u0903\u0903\u0903\\u{903}"');
+    expect(quotedName("a\u0301\u20DD\u0903\u0302")).toBe('"a\u0301\u20DD\u0903\\u{302}"');
+    // Up to three marks in a row are text, as in decomposed Vietnamese or pointed Hebrew.
+    expect(quotedName("e\u0323\u0302.txt")).toBe('"e\u0323\u0302.txt"');
   });
 });

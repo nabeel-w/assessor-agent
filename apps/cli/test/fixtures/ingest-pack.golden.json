@@ -1,0 +1,222 @@
+[
+  {
+    "path": "evidence/mail/sample.eml",
+    "mediaType": "message/rfc822",
+    "parseStatus": "parsed",
+    "entries": 1,
+    "chunks": [
+      {
+        "text": "From: Synthetic Sender <sender@example.test>\nTo: Assessor <assessor@example.test>, team@example.test\nDate: 2026-12-14T23:00:00.000Z\nSubject: Synthetic evidence\n\nSynthetic body line.",
+        "lineStart": 1,
+        "lineEnd": 6,
+        "tokens": 48
+      },
+      {
+        "entryPath": [
+          "note.txt"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      }
+    ]
+  },
+  {
+    "path": "evidence/mail/sample.msg",
+    "mediaType": "application/vnd.ms-outlook",
+    "parseStatus": "parsed",
+    "entries": 1,
+    "chunks": [
+      {
+        "text": "From: Synthetic Sender <sender@example.test>\nSubject: Synthetic msg subject\n\nSynthetic msg body",
+        "lineStart": 1,
+        "lineEnd": 4,
+        "tokens": 19
+      },
+      {
+        "entryPath": [
+          "note.txt"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      }
+    ]
+  },
+  {
+    "path": "evidence/policies/sample.docx",
+    "mediaType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "Example Agency incident response plan\n\nIncidents are reported to the security team within one hour.\n\nContact:\tsecurity@example.invalid\n\nSeverity\n\nResponse time\n\nHigh\n\n1 hour\n\nReviewed annually.",
+        "lineStart": 1,
+        "lineEnd": 9,
+        "tokens": 32
+      }
+    ]
+  },
+  {
+    "path": "evidence/policies/sample.md",
+    "mediaType": "text/markdown",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "# Access control policy\n\nPrivileged accounts are reviewed every 90 days.\nReviews are signed off by the system owner.\n\n## Multi-factor authentication\n\nMFA is required for all remote access (ISM-1504).\n\n```text\npolicy: mfa-required\n\nscope: remote-access\n```\n\nExceptions need written approval.",
+        "lineStart": 1,
+        "lineEnd": 15,
+        "tokens": 62
+      }
+    ]
+  },
+  {
+    "path": "evidence/policies/sample.pdf",
+    "mediaType": "application/pdf",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "Example Agency system security plan\nSection 1: system overview\nThe system processes OFFICIAL information.",
+        "page": 1,
+        "lineStart": 1,
+        "lineEnd": 3,
+        "tokens": 16
+      },
+      {
+        "text": "Section 2: controls\nISM-0974 multi-factor authentication is enforced.",
+        "page": 2,
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 14
+      }
+    ]
+  },
+  {
+    "path": "evidence/registers/sample.csv",
+    "mediaType": "text/csv",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "Asset\tOwner\tPatched\tNotes\nsrv-app-01\tPlatform team\t2025-03-01\tRebooted after \"critical\" update\nsrv-db-02\tData team\t\tPending change window,\nsecond line of the note\nfw-edge-01\tNetwork team\t2025-02-20",
+        "lineStart": 1,
+        "lineEnd": 7,
+        "cellRange": "A1:D6",
+        "tokens": 50
+      }
+    ]
+  },
+  {
+    "path": "evidence/registers/sample.xlsx",
+    "mediaType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "Patching register\n\nAsset\tPatched\tDays late\tCompliant\nsrv-app-01\t2025-03-01\t0\tTRUE\nsrv-db-02\t\t12\tFALSE\nTotal\t12",
+        "page": 1,
+        "cellRange": "A1:D5",
+        "tokens": 28
+      },
+      {
+        "text": "Empty",
+        "page": 2,
+        "tokens": 1
+      },
+      {
+        "text": "Notes\n\nReviewed by the system owner.",
+        "page": 3,
+        "cellRange": "B1",
+        "tokens": 7
+      }
+    ]
+  },
+  {
+    "path": "evidence/sample.txt",
+    "mediaType": "text/plain",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "Example Agency patch management procedure\nVersion 1.2, approved for the synthetic test pack.\n\nCritical patches are applied within 48 hours\nof release on internet-facing systems.\n\nExceptions are recorded in the risk register.",
+        "lineStart": 1,
+        "lineEnd": 8,
+        "tokens": 40
+      }
+    ]
+  },
+  {
+    "path": "evidence/sample.zip",
+    "mediaType": "application/zip",
+    "parseStatus": "parsed",
+    "entries": 6,
+    "chunks": [
+      {
+        "entryPath": [
+          "policy.txt"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      },
+      {
+        "entryPath": [
+          "mail/evidence.msg"
+        ],
+        "text": "From: Synthetic Sender <sender@example.test>\nSubject: Synthetic msg subject\n\nSynthetic msg body",
+        "lineStart": 1,
+        "lineEnd": 4,
+        "tokens": 19
+      },
+      {
+        "entryPath": [
+          "mail/evidence.msg",
+          "note.txt"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      },
+      {
+        "entryPath": [
+          "mail/forward.eml"
+        ],
+        "text": "From: Synthetic Sender <sender@example.test>\nTo: Assessor <assessor@example.test>, team@example.test\nDate: 2026-12-14T23:00:00.000Z\nSubject: Synthetic evidence\n\nSynthetic body line.",
+        "lineStart": 1,
+        "lineEnd": 6,
+        "tokens": 48
+      },
+      {
+        "entryPath": [
+          "report.pdf"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      },
+      {
+        "entryPath": [
+          "entry-5"
+        ],
+        "text": "Synthetic policy v2\nPasswords rotate every 90 days.",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 9
+      }
+    ]
+  },
+  {
+    "path": "evidence/scans/sample.png",
+    "mediaType": "image/png",
+    "parseStatus": "parsed",
+    "chunks": [
+      {
+        "text": "PATCH CRITICAL SYSTEMS\nWITHIN TWO DAYS",
+        "lineStart": 1,
+        "lineEnd": 2,
+        "tokens": 6
+      }
+    ]
+  }
+]

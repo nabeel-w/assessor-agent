@@ -195,19 +195,23 @@ async function openColumn(value: unknown, place: CellPlace): Promise<Result<unkn
  * The record of a SQL row. The row id is validated before any associated data is built, every
  * encrypted column must open under its own place and carry this row's clear-column binding with
  * canonical padding, and the result must match the schema; a row that fails any check is
- * SECURITY_TAMPER_DETECTED or SECURITY_DECRYPT_FAILED, never a throw.
+ * SECURITY_TAMPER_DETECTED or SECURITY_DECRYPT_FAILED, never a throw. With `only`, the encrypted
+ * columns of other fields are neither read nor opened, and the record holds only `only` and the
+ * fields kept in clear, each checked against its own field schema.
  */
 export async function decodeRow<S extends RecordSchema>(
   codec: TableCodec<S>,
   key: AeadKey,
   row: Readonly<Record<string, unknown>>,
+  only?: ReadonlySet<string>,
 ): Promise<Result<RecordOf<S>>> {
   const rowId = rowIdOf(codec, row.id);
   if (rowId === null) return err(TAMPERED);
   const binding = clearBinding(codec, row);
   if (binding === null) return err(TAMPERED);
   const fields: Record<string, unknown> = {};
-  for (const column of codec.columns) {
+  const columns = decodedColumns(codec, only);
+  for (const column of columns) {
     const stored = row[column.name];
     const place = () => ({
       key,
@@ -219,6 +223,34 @@ export async function decodeRow<S extends RecordSchema>(
     if (!value.ok) return value;
     if (value.value !== null && value.value !== undefined) fields[column.field] = value.value;
   }
+  if (only !== undefined) return checkFields(codec, columns, fields);
   const parsed = codec.schema.safeParse(fields);
   return parsed.success ? ok(parsed.data) : err(TAMPERED);
 }
+
+/**
+ * Some fields of a record, each checked against its own field schema: the schema's checks that
+ * span fields need fields that were not read.
+ */
+function checkFields<S extends RecordSchema>(
+  codec: TableCodec<S>,
+  columns: readonly Column[],
+  fields: Record<string, unknown>,
+): Result<RecordOf<S>> {
+  const checked: Record<string, unknown> = {};
+  for (const { field } of columns) {
+    const parsed = codec.schema.shape[field]?.safeParse(fields[field]);
+    if (parsed?.success !== true) return err(TAMPERED);
+    if (parsed.data !== undefined) checked[field] = parsed.data;
+  }
+  return ok(checked as RecordOf<S>);
+}
+
+/** The columns a decode reads: all, or those kept in clear and the encrypted ones of `only`. */
+export const decodedColumns = <S extends RecordSchema>(
+  codec: TableCodec<S>,
+  only: ReadonlySet<string> | undefined,
+): readonly Column[] =>
+  only === undefined
+    ? codec.columns
+    : codec.columns.filter((column) => !column.encrypted || only.has(column.field));

@@ -1,5 +1,38 @@
 import type { Migration } from "#src/migrate.ts";
 
+/** The columns `evidence_files` has had since version 1. */
+const EVIDENCE_FILE_COLUMNS = `id TEXT PRIMARY KEY,
+        blob_id TEXT NOT NULL UNIQUE,
+        sha256 BLOB NOT NULL,
+        original_path BLOB NOT NULL,
+        media_type BLOB NOT NULL,
+        size_bytes BLOB NOT NULL,
+        ingested_at TEXT NOT NULL,
+        parse_status TEXT NOT NULL`;
+
+/** `chunks`, with `extra` (version 3's `entry_path`) after its file id. */
+const chunksTable = (extra = "") => `CREATE TABLE chunks (
+        id TEXT PRIMARY KEY,
+        file_id TEXT NOT NULL REFERENCES evidence_files (id) ON DELETE CASCADE,${extra}
+        text BLOB NOT NULL,
+        page BLOB NOT NULL,
+        line_start BLOB NOT NULL,
+        line_end BLOB NOT NULL,
+        cell_range BLOB NOT NULL,
+        tokens BLOB NOT NULL
+      ) STRICT`;
+
+/**
+ * Fails the migration step it is in when `evidence_files` or `chunks` holds a row: the count goes
+ * into a temporary table whose CHECK takes only zero.
+ */
+const EMPTY_GUARD = [
+  "CREATE TEMP TABLE migration_guard (rows INTEGER NOT NULL CHECK (rows = 0))",
+  `INSERT INTO temp.migration_guard
+    SELECT (SELECT count(*) FROM evidence_files) + (SELECT count(*) FROM chunks)`,
+  "DROP TABLE temp.migration_guard",
+];
+
 /**
  * The engagement database's schema history. Never edit a released migration: add the next one.
  * Encrypted columns are `BLOB NOT NULL`: even an absent value is sealed, padded to the same size
@@ -21,25 +54,9 @@ export const MIGRATIONS: readonly Migration[] = [
         created_at TEXT NOT NULL
       ) STRICT`,
       `CREATE TABLE evidence_files (
-        id TEXT PRIMARY KEY,
-        blob_id TEXT NOT NULL UNIQUE,
-        sha256 BLOB NOT NULL,
-        original_path BLOB NOT NULL,
-        media_type BLOB NOT NULL,
-        size_bytes BLOB NOT NULL,
-        ingested_at TEXT NOT NULL,
-        parse_status TEXT NOT NULL
+        ${EVIDENCE_FILE_COLUMNS}
       ) STRICT`,
-      `CREATE TABLE chunks (
-        id TEXT PRIMARY KEY,
-        file_id TEXT NOT NULL REFERENCES evidence_files (id) ON DELETE CASCADE,
-        text BLOB NOT NULL,
-        page BLOB NOT NULL,
-        line_start BLOB NOT NULL,
-        line_end BLOB NOT NULL,
-        cell_range BLOB NOT NULL,
-        tokens BLOB NOT NULL
-      ) STRICT`,
+      chunksTable(),
       "CREATE INDEX chunks_by_file ON chunks (file_id)",
     ],
     down: ["DROP TABLE chunks", "DROP TABLE evidence_files", "DROP TABLE engagement"],
@@ -67,5 +84,51 @@ export const MIGRATIONS: readonly Migration[] = [
         BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END`,
     ],
     down: ["DROP TABLE audit_log"],
+  },
+  {
+    version: 3,
+    // Ingest (P2-T6): each evidence file's label, supplier, parse failure and inventory of the
+    // files inside it, and the inner file each chunk came from. Every encrypted cell seals a
+    // binding of its row's clear columns, so a sealed column cannot be added to rows that exist;
+    // the two tables are rebuilt instead, and only while they are empty (ingest is their first
+    // writer): the guard row fails its CHECK, and the whole step rolls back, if either holds a row.
+    up: [
+      ...EMPTY_GUARD,
+      "DROP TABLE chunks",
+      "DROP TABLE evidence_files",
+      `CREATE TABLE evidence_files (
+        ${EVIDENCE_FILE_COLUMNS},
+        label BLOB NOT NULL,
+        supplied_by BLOB NOT NULL,
+        parse_failure BLOB NOT NULL,
+        entries BLOB NOT NULL
+      ) STRICT`,
+      chunksTable("\n        entry_path BLOB NOT NULL,"),
+      "CREATE INDEX chunks_by_file ON chunks (file_id)",
+    ],
+    down: [
+      ...EMPTY_GUARD,
+      "DROP TABLE chunks",
+      "DROP TABLE evidence_files",
+      `CREATE TABLE evidence_files (
+        ${EVIDENCE_FILE_COLUMNS}
+      ) STRICT`,
+      chunksTable(),
+      "CREATE INDEX chunks_by_file ON chunks (file_id)",
+    ],
+  },
+  {
+    version: 4,
+    // Ingest's retry cap (P2-T6): each run that left a file for the next because its parse
+    // failed for a reason of the machine's. A new table, so no row that exists is touched.
+    up: [
+      `CREATE TABLE ingest_attempts (
+        id TEXT PRIMARY KEY,
+        original_path BLOB NOT NULL,
+        sha256 BLOB NOT NULL,
+        parse_failure BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE ingest_attempts"],
   },
 ];
