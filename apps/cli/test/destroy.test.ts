@@ -85,6 +85,27 @@ describe("aa destroy (SR-13)", () => {
     await stillThere();
   });
 
+  test("the record is kept before the KEK is erased, and the KEK before any file", async () => {
+    const { world, report, id, destroy } = await created();
+    const seen: { record: boolean; manifest: boolean; database: boolean }[] = [];
+    const watching: KeyStorePort = {
+      ...world.keyStore,
+      delete: async (name) => {
+        if (name === kekEntryName(id)) {
+          const record = await readDestructionRecord(world.dataRoot, id);
+          seen.push({
+            record: record.ok && record.value !== null,
+            manifest: await Bun.file(join(report.path, "engagement.toml")).exists(),
+            database: await Bun.file(join(report.path, "db.sqlite")).exists(),
+          });
+        }
+        return world.keyStore.delete(name);
+      },
+    };
+    expect((await destroy(["--yes"], { keyStore: watching })).code).toBe(0);
+    expect(seen).toEqual([{ record: true, manifest: true, database: true }]);
+  });
+
   test("files left by an earlier destroy are removed by running it again", async () => {
     const { world, id, destroy } = await created();
     const first = DestroyReport.parse(JSON.parse((await destroy()).stdout));
