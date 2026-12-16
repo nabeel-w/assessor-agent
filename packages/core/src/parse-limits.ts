@@ -30,16 +30,19 @@ export interface ParseLimits {
   /**
    * Pixels in one image given to OCR (width times height), read from the image's own header
    * before anything decodes it, so a small file that claims a huge picture is refused unread.
-   * OCR holds about 15 bytes per pixel at its peak, over about 150 MB for the engine itself, so
-   * 20 million pixels stays under the sandbox's 512 MB memory watchdog.
+   * OCR holds about 15 bytes per pixel for a plain 8-bit page, over about 150 MB for the engine
+   * itself, so a typical 20-million-pixel scan stays under the sandbox's 512 MB memory watchdog.
+   * The peak depends on the content: noisy, progressive or 16-bit images near this size can go
+   * over it, and the watchdog, not this limit, is what then stops the parse.
    */
   readonly maxImagePixels: number;
   /** Width or height of one image given to OCR, in pixels, also read from its header. */
   readonly maxImageSide: number;
   /**
    * Wall-clock time for OCR of one image, starting the OCR worker included. Over it, the worker
-   * is stopped and the image breaks a parse limit. The sandbox's own timeout still bounds the
-   * whole file.
+   * is stopped and the image breaks a parse limit. This limit and the two above bound one image:
+   * inside a zip or an email, an image that breaks one is a `failed` entry and the rest is still
+   * read. The sandbox's own timeout and memory watchdog still bound the whole file.
    */
   readonly maxOcrMs: number;
 }

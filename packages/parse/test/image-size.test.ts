@@ -32,6 +32,26 @@ const frame = (width: number, height: number) => [
   0,
 ];
 
+/** A little-endian TIFF whose first IFD holds these LONG `[tag, value]` entries, in order. */
+function tiff(...entries: [number, number][]): Uint8Array {
+  const bytes = new Uint8Array(8 + 2 + entries.length * 12 + 4);
+  const data = new DataView(bytes.buffer);
+  bytes.set([0x49, 0x49, 42, 0]);
+  data.setUint32(4, 8, true);
+  data.setUint16(8, entries.length, true);
+  entries.forEach(([tag, value], i) => {
+    const at = 10 + i * 12;
+    data.setUint16(at, tag, true);
+    data.setUint16(at + 2, 4, true);
+    data.setUint32(at + 4, 1, true);
+    data.setUint32(at + 8, value, true);
+  });
+  return bytes;
+}
+
+const WIDTH = 256;
+const LENGTH = 257;
+
 describe("image sizes from headers", () => {
   test("reads the PNG and TIFF fixtures' sizes", async () => {
     expect(size(MEDIA.png, await readFixture("sample.png"))).toEqual({
@@ -76,6 +96,40 @@ describe("image sizes from headers", () => {
     const bigTiff = tiff.slice();
     bigTiff[2] = 43;
     expect(errorCode(size(MEDIA.tiff, bigTiff))).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("a TIFF that gives a size tag twice is unreadable, whichever value comes first", () => {
+    expect(size(MEDIA.tiff, tiff([WIDTH, 100], [LENGTH, 100]))).toEqual({
+      ok: true,
+      value: { width: 100, height: 100 },
+    });
+    const orders = [
+      tiff([WIDTH, 8_000], [LENGTH, 8_000], [WIDTH, 100], [LENGTH, 100]),
+      tiff([WIDTH, 100], [LENGTH, 100], [WIDTH, 8_000], [LENGTH, 8_000]),
+      tiff([WIDTH, 100], [WIDTH, 8_000], [LENGTH, 100]),
+      tiff([WIDTH, 100], [LENGTH, 8_000], [LENGTH, 100]),
+    ];
+    for (const bytes of orders) {
+      expect(errorCode(size(MEDIA.tiff, bytes))).toBe("INTERNAL_PARSE_FAILED");
+    }
+  });
+
+  test("a JPEG with a marker no decoder accepts before the scan is unreadable", () => {
+    // A stuffed FF 00 walked as a segment would hide the large frame and show only the small one.
+    const hidden = Uint8Array.from([
+      ...[0xff, 0xd8, 0xff, 0x00, 0x00, 13, 0xff, 0xc0, 0x00, 11],
+      ...frame(10_000, 10_000),
+      ...[0xff, 0xc0, 0x00, 11, ...frame(8, 8), 0xff, 0xda, 0, 2],
+    ]);
+    expect(errorCode(size(MEDIA.jpeg, hidden))).toBe("INTERNAL_PARSE_FAILED");
+    for (const marker of [0x00, 0x02, 0xbf, 0xd8, 0xd9, 0xde, 0xdf, 0xf0, 0xfd]) {
+      const bytes = jpeg([marker, [0, 0]], [0xc0, frame(8, 8)]);
+      expect(errorCode(size(MEDIA.jpeg, bytes))).toBe("INTERNAL_PARSE_FAILED");
+    }
+    for (const marker of [0xdb, 0xdd, 0xe1, 0xef, 0xfe, 0xc4, 0xcc]) {
+      const bytes = jpeg([marker, [0, 0]], [0xc0, frame(8, 8)]);
+      expect(size(MEDIA.jpeg, bytes)).toEqual({ ok: true, value: { width: 8, height: 8 } });
+    }
   });
 
   test("never throws on garbage or mutated headers (fast-check)", async () => {

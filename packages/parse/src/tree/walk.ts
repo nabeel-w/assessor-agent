@@ -7,7 +7,7 @@ import {
   type ParsedSegment,
   type Result,
 } from "@aa/core";
-import { PARSE_ERRORS } from "#src/errors.ts";
+import { endsOneFileOnly, PARSE_ERRORS } from "#src/errors.ts";
 import type { LeafContext, LeafParser } from "#src/leaf.ts";
 import { MEDIA, OCR_MEDIA_TYPES, ZIP_FAMILY } from "#src/media-types.ts";
 import { hasZipMagic, type ResolvedType, resolveMediaType } from "#src/sniff.ts";
@@ -147,7 +147,9 @@ function containerContext(
     const parsed = await parseResolved(child.bytes, resolved, walk, placed.path);
     const base = { ...placed, ...resolved, sizeBytes: child.bytes.byteLength };
     if (!parsed.ok) {
-      if (parsed.error.code === PARSE_ERRORS.limit.code) return parsed;
+      if (parsed.error.code === PARSE_ERRORS.limit.code && !endsOneFileOnly(parsed.error)) {
+        return parsed;
+      }
       entries.push({ ...base, status: "failed", segments: [] });
       return ok(undefined);
     }

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
-import { OcrThread } from "#src/ocr/thread.ts";
+import { isRecord, OcrThread } from "#src/ocr/thread.ts";
 
 /** One paragraph OCR found: its lines in reading order, and the engine's confidence (0 to 100). */
 export interface OcrParagraph {
@@ -12,7 +12,7 @@ export interface OcrParagraph {
 export interface OcrEngine {
   /**
    * The paragraphs in `image` (PNG, JPEG or TIFF bytes), in reading order. Over `timeoutMs`,
-   * starting the thread included, the thread is stopped and the image breaks a parse limit; any
+   * starting the thread included, the thread is stopped and the image breaks the image limit; any
    * other failure is an unreadable image. A later call starts a fresh thread.
    */
   recognize(image: Uint8Array, timeoutMs: number): Promise<Result<OcrParagraph[]>>;
@@ -55,10 +55,12 @@ async function startThread(thread: OcrThread, languageData: Uint8Array): Promise
 /** Only the layout tree with its text: no hOCR, TSV, PDF or image copies. */
 const OUTPUT = { text: false, blocks: true };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
 const records = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value.filter(isRecord) : [];
+
+/** The engine's confidence as a number from 0 to 100; anything else (NaN included) is 0. */
+const confidenceOf = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
 
 /** The paragraphs of a `recognize` result's `blocks`, with blank lines and paragraphs dropped. */
 export function paragraphsOf(data: unknown): OcrParagraph[] {
@@ -69,7 +71,7 @@ export function paragraphsOf(data: unknown): OcrParagraph[] {
       lines: records(paragraph.lines)
         .map((line) => (typeof line.text === "string" ? line.text.trimEnd() : ""))
         .filter((text) => text.trim() !== ""),
-      confidence: typeof paragraph.confidence === "number" ? paragraph.confidence : 0,
+      confidence: confidenceOf(paragraph.confidence),
     }))
     .filter((paragraph) => paragraph.lines.length > 0);
 }
@@ -111,14 +113,20 @@ export function createOcrEngine(options: OcrEngineOptions): OcrEngine {
       running ??= launch();
       const { thread, ready } = running;
       const job = ready
-        .then(() => thread.call("recognize", { image: image.slice(), options: {}, output: OUTPUT }))
+        .then(() => {
+          // One copy of the image, moved to the thread rather than cloned again on the way.
+          const copy = image.slice();
+          return thread.call("recognize", { image: copy, options: {}, output: OUTPUT }, [
+            copy.buffer,
+          ]);
+        })
         .then(paragraphsOf);
       const timer = deadline(timeoutMs);
       const outcome = await Promise.race([job, timer.done]).catch(() => undefined);
       timer.cancel();
       if (outcome === TIMED_OUT) {
         await stop();
-        return err(PARSE_ERRORS.limit);
+        return err(PARSE_ERRORS.imageLimit);
       }
       if (outcome === undefined) {
         await stop();

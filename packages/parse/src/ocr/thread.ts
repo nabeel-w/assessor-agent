@@ -9,7 +9,11 @@ interface Pending {
 }
 
 const WORKER_ID = "aa-ocr";
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+
+/** What ocr-worker.ts's adapter refuses every download and file read with. */
+export const OCR_ADAPTER_REFUSAL = "refused: OCR reads nothing but its job";
+/** True for an object the worker protocol's messages and results can be read from. */
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 /**
@@ -18,7 +22,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
  * status of `progress`, `resolve` or `reject`. Driving the thread directly, rather than through
  * tesseract.js's `createWorker`, keeps the thread in reach the whole time, so a job that runs
  * over can always be stopped, and leaves no tesseract.js code that can fetch in this thread.
- * Once the thread fails or exits, every job still waiting and every later one is rejected.
+ * Once the thread fails or exits, every job still waiting and every later one is rejected. A job
+ * the thread rejects carries the thread's reason as `cause`, in memory only (the engine maps any
+ * failure to a fixed error).
  */
 export class OcrThread {
   readonly #worker: Worker;
@@ -33,13 +39,16 @@ export class OcrThread {
     this.#worker.on("exit", () => this.#fail());
   }
 
-  /** Sends one job and resolves to the data the thread resolves it with. */
-  call(action: OcrAction, payload: unknown): Promise<unknown> {
+  /**
+   * Sends one job and resolves to the data the thread resolves it with. Buffers in `transfer`
+   * move to the thread rather than being copied, and are unusable here afterwards.
+   */
+  call(action: OcrAction, payload: unknown, transfer: ArrayBuffer[] = []): Promise<unknown> {
     if (this.#stopped) return Promise.reject(new Error("OCR thread stopped"));
     const jobId = `${action}-${this.#nextJob++}`;
     return new Promise((resolve, reject) => {
       this.#pending.set(jobId, { resolve, reject });
-      this.#worker.postMessage({ workerId: WORKER_ID, jobId, action, payload });
+      this.#worker.postMessage({ workerId: WORKER_ID, jobId, action, payload }, transfer);
     });
   }
 
@@ -55,7 +64,7 @@ export class OcrThread {
     if (pending === undefined || reply.status === "progress") return;
     this.#pending.delete(reply.jobId);
     if (reply.status === "resolve") pending.resolve(reply.data);
-    else pending.reject(new Error("OCR job rejected"));
+    else pending.reject(new Error("OCR job rejected", { cause: reply.data }));
   }
 
   #fail(): void {
