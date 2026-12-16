@@ -104,7 +104,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | Lint and format | Biome | 2.6.11 | MIT | One fast tool | ESLint + Prettier |
 | Type checking | TypeScript (native compiler) | 7.0.2 | Apache-2.0 | Fast `tsc` |  |
 | Tests | `bun test` + fast-check for property tests | 4.11.0 | MIT | Built in; property tests for parsers and crypto | vitest |
-| Supply chain (CI only) | `bun audit`, osv-scanner, syft (CycloneDX SBOM), minisign |  |  | All verify offline | cosign (keyless verify needs the internet) |
+| Supply chain (CI only) | `bun audit`, osv-scanner, CycloneDX SBOM from bun.lock via `tools/release` (decision 0003), minisign |  |  | All verify offline | cosign (keyless verify needs the internet) |
 
 **Fallbacks recorded, not installed**: hash-wasm 4.13.0 (Argon2id if Bun's fails on a target), @napi-rs/keyring 2.1.3 (if `Bun.secrets` fails on a target), @opentui/core 0.9.18 (if Ink is too slow on 10,000-row lists), SheetJS community tarball (if hucre fails fuzzing).
 
@@ -454,7 +454,7 @@ Goal: a signed offline bundle a pilot firm can install without internet. Exit: p
 
 | Id | Task | Package | Needs | Acceptance criteria |
 |---|---|---|---|---|
-| P7-T1 | Release pipeline: reproducible builds, macOS signing and notarisation, Windows Authenticode, minisign signatures, CycloneDX SBOM via syft, licence report | `tools/release` | P0-T4 | Two clean builds produce identical hashes (except signatures); SBOM attached |
+| P7-T1 | Release pipeline: reproducible builds, macOS signing and notarisation, Windows Authenticode, minisign signatures, CycloneDX SBOM from bun.lock (decision 0003), licence report | `tools/release` | P0-T4 | Two clean builds produce identical hashes (except signatures); SBOM attached |
 | P7-T2 | Offline bundle: six binaries, OCR pack, model setup guide for llama-server and Ollama, checksums, `aa doctor` verification of the bundle | `tools/release` | P7-T1 | Installs and verifies on all six platforms with networking off |
 | P7-T3 | Pilot support: issue intake that never includes client data, crash reports that are redacted by design | docs | P7-T2 | Pilot checklist signed off |
 

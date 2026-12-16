@@ -1,6 +1,6 @@
 # 0003: Generate the SBOM from bun.lock instead of syft
 
-- **Status:** Proposed (needs the product owner's sign-off)
+- **Status:** Accepted by the repository owner on 2026-12-16
 - **Proposed by:** P7-T1 (release pipeline), after review of PR #97
 - **Spec change if accepted:** docs/BUILD-SPEC.md, Package decisions, "Supply chain (CI only)": replace syft with `tools/release` (`bun run release sbom`); task P7-T1: "CycloneDX SBOM from bun.lock"
 
