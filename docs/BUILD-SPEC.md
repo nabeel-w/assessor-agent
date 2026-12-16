@@ -516,6 +516,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
 | `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |
+| `aa support [--out <path>]` | Prepare an issue report with no client data (versions, platform, doctor statuses, redacted crash reports); never sends anything (P7-T3, `docs/pilot-support.md`) | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 
 Every command supports `--json` for machine-readable output (one schema per command in `core`), exits 0 on success, 1 on user error, 2 on security refusal, 3 on internal error.

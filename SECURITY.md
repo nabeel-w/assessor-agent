@@ -8,6 +8,8 @@ Please **do not put vulnerability details in a public issue**. Use GitHub's priv
 
 Never include real client evidence, engagement files, keys, passphrases, prompts or model replies in a report.
 
+The output of `aa support` and `aa`'s crash reports hold no client data by design and may be attached; [`docs/pilot-support.md`](docs/pilot-support.md) lists everything they can contain. `aa` itself never sends a report anywhere.
+
 ## Scope
 
 In scope: anything that lets client-derived data reach disk unencrypted, leave the machine, or appear in logs; ways around the parse sandbox or its limits; ways for evidence content to change tool permissions or outcomes (prompt injection); weaknesses in the key hierarchy, file or column encryption, or the audit chain.

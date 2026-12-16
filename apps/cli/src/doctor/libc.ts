@@ -1,6 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-
-export type Libc = "glibc" | "musl" | "unknown" | "not_applicable";
+import type { Libc } from "@aa/core";
 
 export interface LibcProbe {
   platform: NodeJS.Platform;

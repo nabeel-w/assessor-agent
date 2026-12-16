@@ -20,6 +20,7 @@ export const CliCommand = z.enum([
   "doctor",
   "destroy",
   "model",
+  "support",
   "__parse",
 ]);
 export type CliCommand = z.infer<typeof CliCommand>;
@@ -42,3 +43,9 @@ export const Platform = z.enum(["linux", "darwin", "win32"]);
 export type Platform = z.infer<typeof Platform>;
 export const Arch = z.enum(["x64", "arm64"]);
 export type Arch = z.infer<typeof Arch>;
+
+/** A release version of `aa` as apps/cli/package.json gives it: `x.y.z`, optionally `-alpha.n`, `-beta.n` or `-rc.n`. */
+export const ProductVersion = z
+  .string()
+  .regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?$/);
+export type ProductVersion = z.infer<typeof ProductVersion>;

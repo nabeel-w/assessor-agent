@@ -1,5 +1,6 @@
 import { styleText } from "node:util";
-import type { CheckStatus, DoctorReport } from "#src/doctor/report.ts";
+import type { CheckStatus } from "@aa/core";
+import type { DoctorReport } from "#src/doctor/report.ts";
 
 const STATUS_STYLE: Record<CheckStatus, "green" | "red" | "yellow" | "dim"> = {
   ok: "green",

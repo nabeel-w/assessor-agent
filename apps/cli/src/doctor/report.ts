@@ -1,10 +1,8 @@
+import type { CheckStatus, DoctorCheckName, Libc } from "@aa/core";
 import { type DataRoot, type Env, resolveDataRoot } from "#src/data-root.ts";
-import type { Libc } from "#src/doctor/libc.ts";
-
-export type CheckStatus = "ok" | "failed" | "not_checked" | "skipped";
 
 export interface DoctorCheck {
-  name: "bundle" | "keychain" | "sqlite" | "sandbox" | "ocr" | "endpoint";
+  name: DoctorCheckName;
   status: CheckStatus;
   detail: string;
 }
