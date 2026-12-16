@@ -150,6 +150,16 @@ jobs:
       # Artefacts do not keep the executable bit.
       - if: runner.os != 'Windows'
         run: chmod +x "$AA"
+      # #77 item 4: a darwin-x64 binary cross-compiled on Linux keeps Bun's own Developer ID
+      # signature, which no longer matches, so the keychain refuses it (errSecAuthFailed). It is
+      # re-signed ad hoc, as tools/build does for a dev build on a Mac (adhoc-sign.ts); darwin-arm64
+      # binaries are already ad-hoc signed by the linker. Shipped binaries get their Developer ID
+      # signature in the release workflow (release-sign.yml), which this does not touch.
+      - name: ad-hoc re-sign (darwin-x64)
+        if: matrix.target == 'bun-darwin-x64'
+        run: |
+          codesign --force --sign - "$AA"
+          codesign --display --verbose=2 "$AA" 2>&1 | grep -E '^Signature=adhoc$'
       - name: aa --version
         run: |
           version="$("$AA" --version)"
@@ -168,6 +178,20 @@ jobs:
           grep -q '"offline": true' <<<"$out"
           # The OCR pack (P2-T5) reads its self-test image with the embedded language data.
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      # The keychain accepts the binary's signature: a Bun.secrets round trip through the binary's
+      # embedded Bun, under a test-only service, with a random synthetic value it never prints.
+      - name: keychain round trip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          BUN_BE_BUN=1 "$AA" -e '
+            const entry = { service: "com.assessor-agent.ci-smoke", name: `smoke-${Bun.randomUUIDv7()}` };
+            const value = Bun.randomUUIDv7();
+            await Bun.secrets.set({ ...entry, value });
+            const readBack = (await Bun.secrets.get(entry)) === value;
+            const deleted = await Bun.secrets.delete(entry);
+            console.log(`keychain: read back ${readBack}, deleted ${deleted}`);
+            process.exit(readBack && deleted ? 0 : 1);
+          '
       # P2-T5: OCR must start and read with networking blocked (it never downloads).
       - name: aa doctor --offline with networking blocked
         if: runner.os == 'Linux'
