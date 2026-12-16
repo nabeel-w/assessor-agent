@@ -28,6 +28,7 @@ export * from "#src/schemas/ingest.ts";
 export * from "#src/schemas/ism.ts";
 export * from "#src/schemas/model-provider.ts";
 export * from "#src/schemas/model-report.ts";
+export * from "#src/schemas/proposal.ts";
 export * from "#src/schemas/records.ts";
 export * from "#src/schemas/search.ts";
 export * from "#src/schemas/support.ts";

@@ -1,8 +1,9 @@
 import { z } from "zod";
 import { AssessmentOutcome, RuleId } from "#src/schemas/assessment.ts";
 import { LabelSignOff } from "#src/schemas/eval-labels.ts";
-import { EvalFinding, EvalRunInfo, GuardName } from "#src/schemas/eval-run.ts";
+import { EvalFinding, EvalRunInfo } from "#src/schemas/eval-run.ts";
 import { IsmId } from "#src/schemas/ism.ts";
+import { GuardName } from "#src/schemas/proposal.ts";
 import { Count } from "#src/schemas/records.ts";
 
 /**

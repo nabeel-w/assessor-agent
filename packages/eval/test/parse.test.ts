@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "node:path";
-import type { ParseOutput } from "@aa/core";
-import { createParsers, MEDIA, mediaTypeForName } from "@aa/parse";
-import { PACK_DIR } from "./support/pack/fixtures.ts";
+import { normaliseQuote, type ParseOutput } from "@aa/core";
 import { packLabels } from "./support/pack/labels.ts";
 import { PACK_FILES } from "./support/pack/pack.ts";
+import { declaredType, IMAGE_TYPES, parsePackFile, segmentTexts } from "./support/pack/parsed.ts";
 
 /**
  * The pack goes through the same parsers ingest runs in its sandbox, so every file is known to
@@ -12,9 +10,7 @@ import { PACK_FILES } from "./support/pack/pack.ts";
  * would point into (images without the OCR pack excepted: they come back as "needs OCR").
  */
 
-const parsers = new Map(createParsers().map((parser) => [parser.mediaType, parser]));
 const labels = packLabels();
-const normalise = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const quotesFor = (path: string): string[] =>
   [
@@ -26,24 +22,12 @@ const quotesFor = (path: string): string[] =>
     .filter((q) => q.path === path)
     .map((q) => q.quote);
 
-const parsedText = (output: ParseOutput) =>
-  normalise(
-    [
-      ...output.segments.map((s) => s.text),
-      ...(output.entries ?? []).flatMap((entry) => entry.segments.map((s) => s.text)),
-    ].join(" "),
-  );
-
-const IMAGE_TYPES: ReadonlySet<string> = new Set([MEDIA.png, MEDIA.tiff]);
+const parsedText = (output: ParseOutput) => normaliseQuote(segmentTexts(output).join(" "));
 
 describe("every pack file parses as ingest would read it", () => {
   test.each(PACK_FILES.map((file) => file.label.path))("%s", async (path) => {
-    const declared = mediaTypeForName(path) ?? MEDIA.unknown;
-    const parser = parsers.get(declared);
-    if (parser === undefined) throw new Error(`no parser for ${declared}`);
-    const result = await parser.parse(await Bun.file(join(PACK_DIR, path)).bytes());
-    if (!result.ok) throw new Error(`${path} did not parse: ${result.error.code}`);
-    const output = result.value;
+    const declared = declaredType(path);
+    const output = await parsePackFile(path);
     expect(output.mediaType).toBe(declared);
     expect(output.declaredMediaType).toBeUndefined();
     if (IMAGE_TYPES.has(declared)) {
@@ -52,6 +36,6 @@ describe("every pack file parses as ingest would read it", () => {
     }
     const text = parsedText(output);
     expect(text.length).toBeGreaterThan(0);
-    for (const quote of quotesFor(path)) expect(text).toContain(normalise(quote));
+    for (const quote of quotesFor(path)) expect(text).toContain(normaliseQuote(quote));
   });
 });
