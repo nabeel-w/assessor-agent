@@ -1,0 +1,6 @@
+Synthetic Widgets Pty Ltd: Patching Policy v2.1 (synthetic)
+
+1. Applications are patched within two weeks (ISM-1690, ISM–1691). Internet-facing
+services use TLS 1.3, per the U.S. and AU guidance, e.g. the ACSC's Essential Eight.
+2. Multi-factor authentication (MFA) protects privileged accounts; see ISM-1173.
+3. Café wifi at 10.0.0.1 is out of scope. ＩＳＭ－０４２１ is noted.

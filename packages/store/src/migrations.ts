@@ -131,4 +131,40 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
     down: ["DROP TABLE ingest_attempts"],
   },
+  {
+    version: 5,
+    // The keyword index (P3-T1): HMAC-blinded tokens only, never a word of the text. Each indexed
+    // chunk has a `search_docs` row (its token count, the document length bm25 needs) that goes
+    // with its chunk. The tokens are in `search_postings` (per token and chunk, how often), or in
+    // the FTS5 table that search-backend.ts makes at open when SQLite has FTS5. Neither keeps
+    // where in the chunk a token was, so the stored index is a bag of blinded words per chunk:
+    // the spec's accepted leakage (how often a token appears, and document lengths).
+    up: [
+      `CREATE TABLE search_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      ) STRICT`,
+      `CREATE TABLE search_docs (
+        doc INTEGER PRIMARY KEY,
+        chunk_id TEXT NOT NULL UNIQUE REFERENCES chunks (id) ON DELETE CASCADE,
+        length INTEGER NOT NULL CHECK (length >= 0)
+      ) STRICT`,
+      `CREATE TABLE search_postings (
+        token TEXT NOT NULL,
+        doc INTEGER NOT NULL REFERENCES search_docs (doc) ON DELETE CASCADE,
+        tf INTEGER NOT NULL CHECK (tf > 0),
+        PRIMARY KEY (token, doc)
+      ) STRICT, WITHOUT ROWID`,
+      "CREATE INDEX search_postings_by_doc ON search_postings (doc)",
+    ],
+    down: [
+      "DROP TABLE IF EXISTS search_fts",
+      "DROP TABLE search_postings",
+      "DROP TABLE search_docs",
+      "DROP TABLE search_meta",
+    ],
+  },
 ];
+
+/** Schema version 5's keyword index tables, which hold no record of a core schema. */
+export const SEARCH_INDEX_TABLES = ["search_docs", "search_meta", "search_postings"] as const;

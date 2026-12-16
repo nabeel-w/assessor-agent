@@ -22,11 +22,20 @@ export {
   FILE_MODE,
   FOLDER_MODE,
 } from "#src/layout.ts";
-export { MIGRATIONS } from "#src/migrations.ts";
+export { MIGRATIONS, SEARCH_INDEX_TABLES } from "#src/migrations.ts";
 export { openSealedReader, type SealedReader } from "#src/sealed-reader.ts";
+export {
+  type IndexEntry,
+  type IndexHit,
+  type IndexQuery,
+  MAX_QUERY_LIMIT,
+  MAX_QUERY_TOKENS,
+  type SearchIndexStore,
+} from "#src/search-index.ts";
 export {
   type EngagementStore,
   openStore,
+  type StoreOptions,
   type TableRecord,
   tableRecord,
 } from "#src/store.ts";

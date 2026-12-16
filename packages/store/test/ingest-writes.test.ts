@@ -164,7 +164,7 @@ describe("migration 4", () => {
     const row = `INSERT INTO evidence_files
       VALUES ('f', 'b', x'', x'', x'', x'', 't', 's', x'', x'', x'', x'')`;
     db.query(row).run();
-    expect(unwrap(migrate(db, MIGRATIONS))).toBe(4);
+    expect(unwrap(migrate(db, MIGRATIONS, 4))).toBe(4);
     db.query("INSERT INTO ingest_attempts VALUES ('a', x'', x'', x'')").run();
     expect(db.query("SELECT count(*) FROM evidence_files").values()).toEqual([[1]]);
     expect(unwrap(migrate(db, MIGRATIONS, 3))).toBe(3);

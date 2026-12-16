@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDatabase } from "#src/database.ts";
-import { MIGRATIONS } from "#src/index.ts";
+import { MIGRATIONS, SEARCH_INDEX_TABLES } from "#src/index.ts";
 import { type Migration, migrate, schemaVersion } from "#src/migrate.ts";
 import { TABLES } from "#src/tables.ts";
 import { errorCode, tempDataRoot, unwrap } from "./support/session.ts";
@@ -12,6 +12,9 @@ const tableNames = (db: Database): string[] =>
     .query("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
     .values()
     .map(([name]) => String(name));
+
+/** Every table of the newest schema: the record tables and the keyword index's own. */
+const ALL_TABLES = [...TABLES.map((table) => table.table), ...SEARCH_INDEX_TABLES].sort();
 
 const freshDb = async (): Promise<Database> =>
   unwrap(openDatabase(join(await tempDataRoot(), "db.sqlite")));
@@ -29,7 +32,7 @@ describe("the engagement schema migrations", () => {
     expect(schemaVersion(db)).toBe(0);
     expect(unwrap(migrate(db, MIGRATIONS))).toBe(MIGRATIONS.length);
     expect(schemaVersion(db)).toBe(MIGRATIONS.length);
-    expect(tableNames(db)).toEqual(TABLES.map((table) => table.table).sort());
+    expect(tableNames(db)).toEqual(ALL_TABLES);
   });
 
   test("go down to an empty database and up again", async () => {
@@ -40,7 +43,7 @@ describe("the engagement schema migrations", () => {
     expect(tableNames(db)).toEqual([]);
     expect(db.query("SELECT name FROM sqlite_schema").values()).toEqual([]);
     unwrap(migrate(db, MIGRATIONS));
-    expect(tableNames(db)).toHaveLength(TABLES.length);
+    expect(tableNames(db)).toEqual(ALL_TABLES);
   });
 
   test("are idempotent at the newest version", async () => {
@@ -57,7 +60,7 @@ describe("the engagement schema migrations", () => {
         "SELECT name, strict FROM pragma_table_list WHERE schema = 'main' AND name NOT LIKE 'sqlite_%'",
       )
       .all() as { name: string; strict: number }[];
-    expect(strict).toHaveLength(TABLES.length);
+    expect(strict).toHaveLength(ALL_TABLES.length);
     for (const table of strict) expect(table.strict).toBe(1);
   });
 
