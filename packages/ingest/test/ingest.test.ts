@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { errorCode, unwrap, verified } from "@aa/audit/testing";
-import { BlobId, ok } from "@aa/core";
+import { BlobId, err, ok, TRANSIENT_PARSE_FAILURES } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
+import { MAX_INPUT_BYTES, SANDBOX_ERRORS } from "@aa/sandbox";
 import { EVIDENCE_FILES_TABLE } from "@aa/store";
+import { evidenceParser } from "#src/index.ts";
 import {
   chunksOf,
   copyOf,
@@ -128,6 +130,34 @@ describe("ingestEvidence: running again", () => {
     expect((await storedFiles(engagement)).size).toBe(2);
   });
 
+  test("a parse cut short by a stop leaves its file unrecorded for the next run", async () => {
+    const { engagement, events } = recording(await ingestEngagement());
+    const root = await evidenceFolder(FILES);
+    const stop = new AbortController();
+    // Ctrl-C kills the parse child in hand, so its parse fails as `crashed` once the run is stopped.
+    const parse = evidenceParser(async (job) => {
+      if (new TextDecoder().decode(job.bytes) !== FILES["sub/notes.md"])
+        return textParser().parse(job);
+      stop.abort();
+      return err(SANDBOX_ERRORS.crashed);
+    }, MAX_INPUT_BYTES);
+    const first = unwrap(await ingest(engagement, root, { parse, signal: stop.signal }));
+    expect(first).toMatchObject({ complete: false, found: 2, stored: 1, problems: [] });
+    expect([...(await storedFiles(engagement)).keys()]).toEqual(["evidence/policy.txt"]);
+    expect(await readdir(engagement.store.paths.evidence)).toHaveLength(1);
+    expect(events.map(({ event }) => event.action)).toEqual([
+      "evidence.ingested",
+      "evidence.discarded",
+    ]);
+
+    const second = unwrap(await ingest(engagement, root));
+    expect(second).toMatchObject({ complete: true, stored: 1, unchanged: 1, problems: [] });
+    expect((await storedFiles(engagement)).get("evidence/sub/notes.md")?.parseStatus).toBe(
+      "parsed",
+    );
+    expect(await verified(engagement)).toMatchObject({ status: "intact" });
+  });
+
   test("removes and audits the copies an interrupted run left, finished or not", async () => {
     const { engagement, events } = recording(await ingestEngagement());
     const orphan = BlobId.generate();
@@ -164,31 +194,63 @@ describe("ingestEvidence: files that give no text", () => {
   test("records failed and needs-OCR files, keeps their copies and reports them", async () => {
     const engagement = await ingestEngagement();
     const root = await evidenceFolder({
-      "a-slow-scan.txt": "FAIL:timeout",
+      "a-broken.txt": "FAIL:parse_failed",
       "b-scan.png": "OCR synthetic",
       "c-ok.txt": "Synthetic text",
     });
     const report = unwrap(await ingest(engagement, root));
     expect(report).toMatchObject({ stored: 3, chunks: 1 });
     expect(report.problems).toEqual([
-      { path: "evidence/a-slow-scan.txt", status: "failed", reason: "timeout" },
+      { path: "evidence/a-broken.txt", status: "failed", reason: "parse_failed" },
       { path: "evidence/b-scan.png", status: "needs_ocr" },
     ]);
     const files = await storedFiles(engagement);
-    const failed = files.get("evidence/a-slow-scan.txt");
-    expect(failed).toMatchObject({ parseStatus: "failed", parseFailure: "timeout" });
+    const failed = files.get("evidence/a-broken.txt");
+    expect(failed).toMatchObject({ parseStatus: "failed", parseFailure: "parse_failed" });
     expect(files.get("evidence/b-scan.png")).toMatchObject({ parseStatus: "needs_ocr" });
-    if (failed !== undefined) expect(String(await copyOf(engagement, failed))).toBe("FAIL:timeout");
+    if (failed !== undefined) {
+      expect(String(await copyOf(engagement, failed))).toBe("FAIL:parse_failed");
+    }
+    // The parser's verdict stands: the next run leaves the file as it is.
+    expect(unwrap(await ingest(engagement, root))).toMatchObject({ stored: 0, unchanged: 3 });
+  });
+
+  test("leaves a file whose parse failed for the machine's sake to the next run", async () => {
+    for (const failure of TRANSIENT_PARSE_FAILURES) {
+      const { engagement, events } = recording(await ingestEngagement());
+      const root = await evidenceFolder({ "scan.txt": "Synthetic scan", "ok.txt": "Synthetic" });
+      let failing = true;
+      const parse = evidenceParser(async (job) => {
+        if (failing && new TextDecoder().decode(job.bytes) === "Synthetic scan") {
+          return err(SANDBOX_ERRORS[failure]);
+        }
+        return textParser().parse(job);
+      }, MAX_INPUT_BYTES);
+      const first = unwrap(await ingest(engagement, root, { parse }));
+      expect(first).toMatchObject({ complete: true, stored: 1 });
+      expect(first.problems).toEqual([
+        { path: "evidence/scan.txt", status: "not_stored", reason: failure },
+      ]);
+      expect([...(await storedFiles(engagement)).keys()]).toEqual(["evidence/ok.txt"]);
+      expect(await readdir(engagement.store.paths.evidence)).toHaveLength(1);
+      expect(events.map(({ event }) => event.action)).toEqual([
+        "evidence.ingested",
+        "evidence.discarded",
+      ]);
+
+      failing = false;
+      const second = unwrap(await ingest(engagement, root, { parse }));
+      expect(second).toMatchObject({ stored: 1, unchanged: 1, problems: [] });
+      expect((await storedFiles(engagement)).get("evidence/scan.txt")?.parseStatus).toBe("parsed");
+    }
   });
 
   test("streams a file over the parse limit into the store without parsing it", async () => {
     const engagement = await ingestEngagement();
     const big = "synthetic ".repeat(100);
     const root = await evidenceFolder({ "big.txt": big, "small.txt": "tiny" });
-    const parser = textParser();
-    const report = unwrap(
-      await ingest(engagement, root, { parse: parser.parse, maxParseBytes: 100 }),
-    );
+    const parser = textParser(100);
+    const report = unwrap(await ingest(engagement, root, { parse: parser.parse }));
     expect(parser.calls).toEqual(["tiny"]);
     expect(report.problems).toEqual([
       { path: "evidence/big.txt", status: "failed", reason: "input_too_large" },
@@ -198,7 +260,7 @@ describe("ingestEvidence: files that give no text", () => {
     expect(stored.sha256).toBe(sha256Of(new TextEncoder().encode(big)).toHex());
     expect(String(await copyOf(engagement, stored))).toBe(big);
     // And it is unchanged on the next run, hashed as a stream again.
-    expect(unwrap(await ingest(engagement, root, { maxParseBytes: 100 })).unchanged).toBe(2);
+    expect(unwrap(await ingest(engagement, root, { parse: parser.parse })).unchanged).toBe(2);
   });
 
   test("keeps the inventory of an archive and tags each inner file's chunks", async () => {
@@ -206,27 +268,30 @@ describe("ingestEvidence: files that give no text", () => {
     const root = await evidenceFolder({ "pack.zip": "synthetic zip" });
     const report = unwrap(
       await ingest(engagement, root, {
-        parse: async () =>
-          ok({
-            mediaType: "application/zip",
-            segments: [],
-            entries: [
-              {
-                path: ["inner.txt"],
-                status: "parsed",
-                mediaType: "text/plain",
-                sizeBytes: 20,
-                segments: [{ text: "Synthetic inner text", lineStart: 1, lineEnd: 1 }],
-              },
-              {
-                path: ["tool.exe"],
-                status: "unsupported",
-                mediaType: "application/octet-stream",
-                sizeBytes: 5,
-                segments: [],
-              },
-            ],
-          }),
+        parse: evidenceParser(
+          async () =>
+            ok({
+              mediaType: "application/zip",
+              segments: [],
+              entries: [
+                {
+                  path: ["inner.txt"],
+                  status: "parsed",
+                  mediaType: "text/plain",
+                  sizeBytes: 20,
+                  segments: [{ text: "Synthetic inner text", lineStart: 1, lineEnd: 1 }],
+                },
+                {
+                  path: ["tool.exe"],
+                  status: "unsupported",
+                  mediaType: "application/octet-stream",
+                  sizeBytes: 5,
+                  segments: [],
+                },
+              ],
+            }),
+          MAX_INPUT_BYTES,
+        ),
       }),
     );
     expect(report).toMatchObject({ stored: 1, chunks: 1 });

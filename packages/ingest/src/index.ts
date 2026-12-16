@@ -9,9 +9,17 @@ export {
   countTokens,
   OVERLAP_TOKENS,
 } from "#src/chunk.ts";
-export { type IngestInput, type IngestProgress, ingestEvidence } from "#src/ingest.ts";
+export {
+  type CheckedOptions,
+  checkIngestOptions,
+  type IngestInput,
+  type IngestOptions,
+  type IngestProgress,
+  ingestEvidence,
+} from "#src/ingest.ts";
 export {
   type EvidenceParser,
+  evidenceParser,
   INGEST_OUTPUT_BYTES,
   type MediaTypeClaim,
   sandboxParser,

@@ -9,7 +9,7 @@ import type { FileOutcome } from "#src/ingest-file.ts";
 
 /** The report of one run, filled in file by file. */
 export interface ReportBuilder {
-  add(path: string, outcome: FileOutcome): void;
+  add(path: string, outcome: Exclude<FileOutcome, { kind: "stopped" }>): void;
   /** A folder the walk could not list. */
   unreadableFolder(path: string): void;
   /** Marks the run as stopped before its last file. */
@@ -56,7 +56,7 @@ export function reportBuilder(start: ReportStart): ReportBuilder {
       }
     },
     unreadableFolder(path) {
-      problems.push({ path, status: "not_stored", reason: "unreadable" });
+      problems.push({ path, status: "not_stored", reason: "unreadable", folder: true });
     },
     stopEarly() {
       complete = false;

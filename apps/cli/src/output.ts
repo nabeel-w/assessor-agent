@@ -26,6 +26,23 @@ export function reportError(error: AaError, { json }: OutputOptions): void {
   process.exitCode = exitCodeFor(error.code);
 }
 
+/**
+ * Bidi controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069) and the line and
+ * paragraph separators, which JSON leaves raw but which reorder or break a terminal line.
+ */
+const RAW_IN_JSON = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]/g;
+
+/**
+ * A result as `--json` prints it: indented JSON with the characters above written as `\uXXXX`,
+ * so a file name holding them cannot reorder the line when the JSON is shown; it parses to the
+ * same value.
+ */
+export const jsonText = (value: unknown): string =>
+  JSON.stringify(value, null, 2).replace(
+    RAW_IN_JSON,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+
 /** Prints a command's result: JSON with `--json`, else `renderText`; an error goes to `reportError`. */
 export function writeResult<T>(
   result: Result<T>,
@@ -37,6 +54,6 @@ export function writeResult<T>(
     return;
   }
   process.stdout.write(
-    options.json === true ? `${JSON.stringify(result.value, null, 2)}\n` : renderText(result.value),
+    options.json === true ? `${jsonText(result.value)}\n` : renderText(result.value),
   );
 }

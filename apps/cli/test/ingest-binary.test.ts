@@ -7,12 +7,18 @@ import { filesWithCanary } from "./canary-scan.ts";
 import { BINARY, buildBinary } from "./compiled-binary.ts";
 import { NAME, PASSPHRASE, privateFile } from "./engagement-support.ts";
 import { evidencePack, fixturePack, PACK_FILES } from "./ingest-support.ts";
-import { peakTreeRss } from "./process-tree-rss.ts";
+import { childStarted, peakTreeRss } from "./process-tree-rss.ts";
 import { runCommand } from "./run-aa.ts";
 
 beforeAll(buildBinary, 120_000);
 
 const POSIX = process.platform !== "win32";
+/**
+ * The 500-file memory budget run takes about a minute, so it runs only with AA_SLOW_TESTS=1: in
+ * the CI workflow's manual run (ci.yml), not on every pull request (BUILD-SPEC Testing: the
+ * memory budget is a nightly check). The Ctrl-C, kill and resume test below runs every time.
+ */
+const SLOW = process.env.AA_SLOW_TESTS === "1";
 const CANARY = "CANARYINGESTBINARY52e1";
 
 /** A data root of its own, an engagement made in it, and `aa` run as the compiled binary. */
@@ -104,15 +110,52 @@ async function budgetPack(): Promise<string> {
   return root;
 }
 
-describe("aa ingest: memory budget and resume", () => {
+describe("aa ingest: Ctrl-C and a kill while a file is parsed, then resume", () => {
   test.if(POSIX)(
+    "Ctrl-C kills aa __parse but records nothing as crashed; the next runs take every file",
+    async () => {
+      const { id, aa, spawn, evidence, verify } = await binaryEngagement();
+      const line = "Synthetic access review: account disabled within 24 hours of departure.\n";
+      const text = line.repeat(Math.ceil((15 * MB) / line.length));
+      const files = { "a.txt": text, "b.txt": `${text}b`, "c.txt": `${text}c` };
+      const root = await evidencePack(files);
+      const args = ["ingest", root, "--engagement", id, "--json"];
+
+      const stopped = spawn(...args);
+      await childStarted(stopped.pid);
+      stopped.kill("SIGINT");
+      expect(await stopped.exited).toBe(1);
+      const partial = report(await new Response(stopped.stdout).text());
+      expect(partial).toMatchObject({ complete: false, problems: [] });
+      expect(await readdir(evidence)).toHaveLength(partial.stored);
+
+      const killed = spawn(...args);
+      await childStarted(killed.pid);
+      killed.kill("SIGKILL");
+      await killed.exited;
+
+      const resumed = await aa(...args);
+      expect(resumed.code).toBe(0);
+      const done = report(resumed.stdout);
+      expect(done).toMatchObject({ complete: true, found: 3, problems: [] });
+      expect(done.stored + done.unchanged).toBe(3);
+      expect(done.unchanged).toBeGreaterThanOrEqual(partial.stored);
+      expect(await readdir(evidence)).toHaveLength(3);
+      expect(await verify()).toBe("intact");
+    },
+    120_000,
+  );
+});
+
+describe("aa ingest: memory budget and resume", () => {
+  test.if(POSIX && SLOW)(
     "500 files ingest under 600 MB in total, after a Ctrl-C and a kill mid-run",
     async () => {
       const { id, aa, spawn, evidence, verify } = await binaryEngagement();
       const root = await budgetPack();
       const args = ["ingest", root, "--engagement", id, "--json"];
 
-      // Ctrl-C: the run stops after the file in hand and says so.
+      // Ctrl-C: the run stops, leaving the file in hand to the next run, and says so.
       const stopped = spawn(...args);
       await copiesAtLeast(evidence, 5);
       stopped.kill("SIGINT");
@@ -120,6 +163,7 @@ describe("aa ingest: memory budget and resume", () => {
       const partial = report(await new Response(stopped.stdout).text());
       expect(partial.complete).toBe(false);
       expect(partial.stored).toBeGreaterThan(0);
+      expect(partial.problems.filter((problem) => problem.reason === "crashed")).toEqual([]);
 
       // A kill: whatever the file in hand left is swept by the next run.
       const killed = spawn(...args);

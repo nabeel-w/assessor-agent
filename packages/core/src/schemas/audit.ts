@@ -5,7 +5,13 @@ import { AuditEntryId, BlobId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 import { ModelEndpointUrl } from "#src/schemas/model-provider.ts";
-import { Engagement, EVIDENCE_FILE_FIELDS, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+import {
+  Count,
+  Engagement,
+  EVIDENCE_FILE_FIELDS,
+  IsoInstant,
+  Sha256Hex,
+} from "#src/schemas/records.ts";
 
 /**
  * The audit log (BUILD-SPEC Appendix A `AuditEntry`, principle P8, FR-36, SR-6). Every action is
@@ -13,8 +19,6 @@ import { Engagement, EVIDENCE_FILE_FIELDS, IsoInstant, Sha256Hex } from "#src/sc
  * fields listed here can be recorded, and no field exists for a key, a passphrase or a code.
  * A task that audits a new action adds its event here, in the same change that first records it.
  */
-
-const count = z.int().nonnegative();
 
 /** Who acted (Appendix A). */
 export const AuditActor = z.enum(["assessor", "agent", "system"]);
@@ -67,8 +71,8 @@ export const AuditEvent = z.discriminatedUnion("action", [
     "evidence.ingested",
     z.strictObject({
       ...ingestedFields,
-      chunks: count,
-      entries: count,
+      chunks: Count,
+      entries: Count,
     }),
   ),
   /** An evidence copy that no stored file names (an ingest cut short) was removed. */
@@ -82,8 +86,8 @@ export const AuditEvent = z.discriminatedUnion("action", [
   event(
     "audit.resealed",
     z.strictObject({
-      entries: count.positive(),
-      signedEntries: count.positive(),
+      entries: Count.positive(),
+      signedEntries: Count.positive(),
       signedHead: Sha256Hex,
     }),
   ),
@@ -109,7 +113,7 @@ export const GENESIS_AUDIT_ACTION = "engagement.created" satisfies AuditAction;
  */
 export const AuditEntryHeader = z.strictObject({
   id: plaintextAtRest(AuditEntryId),
-  seq: plaintextAtRest(count),
+  seq: plaintextAtRest(Count),
   prevHash: plaintextAtRest(Sha256Hex),
 });
 export type AuditEntryHeader = z.infer<typeof AuditEntryHeader>;
@@ -141,7 +145,7 @@ export const AUDIT_SEAL_FORMAT_VERSION = 1;
 export const AuditSeal = z.strictObject({
   formatVersion: z.literal(AUDIT_SEAL_FORMAT_VERSION),
   engagementId: EngagementId,
-  entries: count.positive(),
+  entries: Count.positive(),
   head: Sha256Hex,
   at: IsoInstant,
   publicKey: AuditPublicKey,
@@ -203,9 +207,9 @@ export const AuditVerifyReport = z.strictObject({
    */
   status: z.enum(["intact", "consistent", "tampered"]),
   /** Entries found in the database. */
-  entries: count,
+  entries: Count,
   /** Entries the seal signed, once its signature verified. */
-  signedEntries: count.nullable(),
+  signedEntries: Count.nullable(),
   /** The signed head hash, once its signature verified. */
   head: Sha256Hex.nullable(),
   signedAt: IsoInstant.nullable(),
@@ -213,6 +217,6 @@ export const AuditVerifyReport = z.strictObject({
   publicKeyFingerprint: Sha256Hex.nullable(),
   /** True when the caller gave the public key; false when the seal's own key was used. */
   pinned: z.boolean(),
-  problem: z.strictObject({ kind: AuditProblemKind, seq: count.nullable() }).nullable(),
+  problem: z.strictObject({ kind: AuditProblemKind, seq: Count.nullable() }).nullable(),
 });
 export type AuditVerifyReport = z.infer<typeof AuditVerifyReport>;

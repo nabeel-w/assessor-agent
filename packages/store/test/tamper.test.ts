@@ -81,8 +81,27 @@ describe("a clear column changed on disk is detected", () => {
       expect(errorCode(await edited.get(EVIDENCE_FILES_TABLE, a.id))).toBe(
         "SECURITY_TAMPER_DETECTED",
       );
+      // Reading some fields still checks the clear columns every sealed cell is bound to.
+      expect(errorCode(await edited.listFields(EVIDENCE_FILES_TABLE, ["sha256"]))).toBe(
+        "SECURITY_TAMPER_DETECTED",
+      );
       unwrap(await edited.close());
     }
+  });
+
+  test("a sealed cell swapped between rows is detected by listFields when it is read", async () => {
+    const { store, session, a, b } = await twoFiles();
+    const sql = (column: string) =>
+      `UPDATE evidence_files SET ${column} = (SELECT ${column} FROM evidence_files WHERE id = $b) WHERE id = $a`;
+    const edited = await editOnDisk(store, session, [sql("media_type"), { $a: a.id, $b: b.id }]);
+    // The media type is not read, so this listing does not open it...
+    expect(unwrap(await edited.listFields(EVIDENCE_FILES_TABLE, ["sha256"]))).toHaveLength(2);
+    // ...and every listing that does, refuses it.
+    expect(errorCode(await edited.listFields(EVIDENCE_FILES_TABLE, ["mediaType"]))).toBe(
+      "SECURITY_DECRYPT_FAILED",
+    );
+    expect(errorCode(await edited.list(EVIDENCE_FILES_TABLE))).toBe("SECURITY_DECRYPT_FAILED");
+    unwrap(await edited.close());
   });
 
   test("the engagement's classification lowered from P to NC, or its ISM version changed", async () => {

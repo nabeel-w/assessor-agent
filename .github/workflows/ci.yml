@@ -46,7 +46,11 @@ jobs:
           restore-keys: bun-install-${{ runner.os }}-
       # Package decisions: install only what the committed lockfile pins.
       - run: bun install --frozen-lockfile
+      # A manual run also runs the slow checks (AA_SLOW_TESTS): the 500-file ingest memory budget
+      # (BUILD-SPEC Testing: memory budget, nightly). Pull requests and pushes skip them.
       - run: bun run verify
+        env:
+          AA_SLOW_TESTS: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
 
   build:
     name: build (all targets)

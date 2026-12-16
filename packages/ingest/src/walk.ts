@@ -1,11 +1,20 @@
-import type { Dirent } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import type { BigIntStats, Dirent } from "node:fs";
+import { lstat, readdir, realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { aaError, err, type IngestSkipReason, ok, type Result } from "@aa/core";
 
+/**
+ * Which file a path named when the walk saw it: its device and inode (`lstat`), which reading it
+ * later must find again, so a file replaced after the walk is not read in its place.
+ */
+export interface FileIdentity {
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
 /** One regular file the walk found. */
 export interface FoundFile {
-  /** Where it is on this machine, to read it. */
+  /** Where it is on this machine, to read it; never a link, so it opens without following one. */
   readonly absolutePath: string;
   /**
    * The path the store keeps: the ingested folder's own name, then the path inside it, with `/`
@@ -14,6 +23,8 @@ export interface FoundFile {
    */
   readonly storedPath: string;
   readonly sizeBytes: number;
+  /** Null when it could not be examined (it went away, or may not be read): it is unreadable. */
+  readonly identity: FileIdentity | null;
 }
 
 /** What the walk found under one path, in a stable order (by name, folder by folder). */
@@ -43,7 +54,9 @@ const byName = (a: Dirent, b: Dirent) => (a.name < b.name ? -1 : a.name > b.name
  * Finds the evidence under `root` (FR-10). `root` itself may be a link, since the assessor named
  * it; below it, symbolic links and junctions are never followed, so the walk cannot leave the
  * folder or loop, and they, names starting with a dot (unless `includeHidden`) and anything that
- * is not a regular file or folder are counted as skipped. Nothing is opened but folders.
+ * is not a regular file or folder are counted as skipped. Each file is examined with `lstat`
+ * (not followed), and its size and identity kept for reading it (source.ts). Nothing is opened
+ * but folders.
  */
 export async function walkEvidence(
   root: string,
@@ -60,7 +73,15 @@ export async function walkEvidence(
   const name = basename(top) || "evidence";
   const skipped: Record<IngestSkipReason, number> = { symlink: 0, hidden: 0, special: 0 };
   if (info.isFile()) {
-    const files = [{ absolutePath: top, storedPath: name, sizeBytes: info.size }];
+    // The file the link names, by its own path, so reading it follows no link either.
+    const real = await realpath(top).then(
+      (path) => path,
+      () => null,
+    );
+    if (real === null) return err(UNREADABLE);
+    const examined = await examine(real);
+    if (examined === undefined || !examined.isFile()) return err(UNREADABLE);
+    const files = [foundFile(real, name, examined)];
     return ok({ files, skipped, unreadableFolders: [] });
   }
   if (!info.isDirectory()) return err(NOT_FILE_OR_FOLDER);
@@ -82,7 +103,13 @@ export async function walkEvidence(
       else if (entry.name.startsWith(".") && options.includeHidden !== true) skipped.hidden += 1;
       else if (entry.isDirectory()) await visit(path, storedPath);
       else if (!entry.isFile()) skipped.special += 1;
-      else files.push({ absolutePath: path, storedPath, sizeBytes: await sizeOf(path) });
+      else {
+        // What the name is now, not followed: it may have been replaced since it was listed.
+        const examined = await examine(path);
+        if (examined?.isSymbolicLink() === true) skipped.symlink += 1;
+        else if (examined !== undefined && !examined.isFile()) skipped.special += 1;
+        else files.push(foundFile(path, storedPath, examined ?? null));
+      }
     }
   };
   await visit(top, name);
@@ -90,9 +117,16 @@ export async function walkEvidence(
   return ok({ files, skipped, unreadableFolders });
 }
 
-/** The file's size now, or 0 if it went away: reading it later decides what becomes of it. */
-const sizeOf = (path: string): Promise<number> =>
-  stat(path).then(
-    (info) => info.size,
-    () => 0,
+/** `lstat` of `path` (not followed), or undefined if it went away or may not be examined. */
+const examine = (path: string): Promise<BigIntStats | undefined> =>
+  lstat(path, { bigint: true }).then(
+    (info) => info,
+    () => undefined,
   );
+
+const foundFile = (absolutePath: string, storedPath: string, info: BigIntStats | null) => ({
+  absolutePath,
+  storedPath,
+  sizeBytes: info === null ? 0 : Number(info.size),
+  identity: info === null ? null : { dev: info.dev, ino: info.ino },
+});

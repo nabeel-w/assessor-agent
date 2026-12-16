@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmod, mkdir, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, realpath, symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorCode, unwrap } from "@aa/audit/testing";
 import { walkEvidence } from "#src/index.ts";
@@ -68,9 +68,24 @@ describe("walkEvidence", () => {
   test("takes one file under its own name", async () => {
     const root = await evidenceFolder({ "report.pdf": "%PDF" });
     const walked = unwrap(await walkEvidence(join(root, "report.pdf")));
+    const info = await lstat(join(root, "report.pdf"), { bigint: true });
     expect(walked.files).toEqual([
-      { absolutePath: join(root, "report.pdf"), storedPath: "report.pdf", sizeBytes: 4 },
+      {
+        absolutePath: await realpath(join(root, "report.pdf")),
+        storedPath: "report.pdf",
+        sizeBytes: 4,
+        identity: { dev: info.dev, ino: info.ino },
+      },
     ]);
+  });
+
+  test("takes a file named through a link by the path of the file itself", async () => {
+    const root = await evidenceFolder({ "report.pdf": "%PDF" });
+    const link = join(dirname(root), "named.pdf");
+    await symlink(join(root, "report.pdf"), link);
+    const [file] = unwrap(await walkEvidence(link)).files;
+    expect(file?.storedPath).toBe("named.pdf");
+    expect(file?.absolutePath).toBe(await realpath(join(root, "report.pdf")));
   });
 
   test.if(POSIX)("counts a pipe as special and refuses one as the root", async () => {

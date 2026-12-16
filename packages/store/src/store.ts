@@ -12,7 +12,14 @@ import {
   type Result,
 } from "@aa/core";
 import type { EngagementSession } from "@aa/crypto";
-import { decodeRow, encodeRow, rowIdOf, type SealedRow, type TableCodec } from "#src/codec.ts";
+import {
+  decodedColumns,
+  decodeRow,
+  encodeRow,
+  rowIdOf,
+  type SealedRow,
+  type TableCodec,
+} from "#src/codec.ts";
 import { checkpoint, openDatabase } from "#src/database.ts";
 import { type PlaintextSink, writeEncryptedFile } from "#src/encrypted-file.ts";
 import { readVerifiedEvidence, removeUnreferencedEvidence } from "#src/evidence.ts";
@@ -61,6 +68,15 @@ export interface EngagementStore {
    * all in memory: for small tables such as `evidence_files`, not for `chunks`.
    */
   list<S extends RecordSchema>(table: TableCodec<S>): Promise<Result<RecordOf<S>[]>>;
+  /**
+   * `fields` (and the fields kept in clear) of every record of `table`, in id order, checked as
+   * `list` checks them; the encrypted columns of every other field are neither read nor opened,
+   * so a table whose rows hold large fields can be read for a few small ones.
+   */
+  listFields<S extends RecordSchema, K extends keyof RecordOf<S> & string>(
+    table: TableCodec<S>,
+    fields: readonly K[],
+  ): Promise<Result<Pick<RecordOf<S>, K>[]>>;
   /**
    * Every row of `table` as stored, sealed and unauthenticated, ordered by the clear column
    * `orderBy` (rows.ts): only for hashing into the signed audit chain.
@@ -159,6 +175,27 @@ function engagementStore(
     const sql = `DELETE FROM ${table.table} WHERE id = $id`;
     return run(() => db.query(sql).run({ id: rowId }).changes > 0);
   };
+  /** Every row of `table` decoded, or only the fields `only` names (`listFields`). */
+  const listRows = async <S extends RecordSchema>(
+    table: TableCodec<S>,
+    only: ReadonlySet<string> | undefined,
+  ): Promise<Result<RecordOf<S>[]>> => {
+    if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
+    const key = await keys.rowKey(table.table);
+    if (!key.ok) return key;
+    const columns = decodedColumns(table, only).map((column) => column.name);
+    const sql = `SELECT ${columns.join(", ")} FROM ${table.table} ORDER BY id`;
+    const rows = run(() => db.query(sql).all() as Record<string, unknown>[]);
+    if (!rows.ok) return rows;
+    const records: RecordOf<S>[] = [];
+    for (const row of rows.value) {
+      const decoded = await decodeRow(table, key.value, row, only);
+      if (!decoded.ok) return decoded;
+      if (isEngagement(table) && decoded.value.id !== engagementId) return err(FOREIGN_ROW);
+      records.push(decoded.value);
+    }
+    return ok(records);
+  };
   const store: EngagementStore = {
     engagementId,
     paths,
@@ -196,22 +233,8 @@ function engagementStore(
       if (decoded.ok && isEngagement(table) && rowId !== engagementId) return err(FOREIGN_ROW);
       return decoded;
     },
-    async list(table) {
-      if (!isOwnTable(table)) return err(NOT_OUR_TABLE);
-      const key = await keys.rowKey(table.table);
-      if (!key.ok) return key;
-      const sql = `SELECT * FROM ${table.table} ORDER BY id`;
-      const rows = run(() => db.query(sql).all() as Record<string, unknown>[]);
-      if (!rows.ok) return rows;
-      const records: RecordOf<typeof table.schema>[] = [];
-      for (const row of rows.value) {
-        const decoded = await decodeRow(table, key.value, row);
-        if (!decoded.ok) return decoded;
-        if (isEngagement(table) && decoded.value.id !== engagementId) return err(FOREIGN_ROW);
-        records.push(decoded.value);
-      }
-      return ok(records);
-    },
+    list: (table) => listRows(table, undefined),
+    listFields: (table, fields) => listRows(table, new Set(fields)),
     sealedRows(table, orderBy) {
       const usable = keys.usable();
       return usable.ok ? selectSealedRows(db, table, orderBy) : usable;

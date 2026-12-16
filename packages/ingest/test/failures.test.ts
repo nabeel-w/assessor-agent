@@ -55,6 +55,22 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
     expect(await verified(engagement)).toMatchObject({ status: "intact", entries: 3 });
   });
 
+  test("a failed commit whose discard the log refuses stops with the log's error", async () => {
+    const engagement = await ingestEngagement();
+    const refused = aaError("INTERNAL_UNEXPECTED", "synthetic log failure");
+    const log: AuditLog = {
+      created: engagement.log.created,
+      append: (actor, event) =>
+        event.action === "evidence.discarded"
+          ? Promise.resolve(err(refused))
+          : engagement.log.append(actor, event),
+    };
+    const store = storeWith(engagement.store, "insertAll", async () => err(BROKEN));
+    const result = await ingest({ ...engagement, log, store }, await evidenceFolder(FILES));
+    expect(errorCode(result)).toBe("INTERNAL_UNEXPECTED");
+    expect(await readdir(engagement.store.paths.evidence)).toEqual([]);
+  });
+
   test("a store that cannot write a copy stops the run before anything is audited", async () => {
     const { engagement, events } = recording(await ingestEngagement());
     const store = storeWith(engagement.store, "writeEvidence", async () => err(BROKEN));
@@ -84,7 +100,7 @@ describe("ingestEvidence: encrypted at rest", () => {
     };
     const root = await evidenceFolder({
       [`${canaries.name}.txt`]: `Synthetic evidence ${canaries.text}\n`,
-      "fail.txt": "FAIL:timeout",
+      "fail.txt": "FAIL:parse_failed",
     });
     unwrap(await ingest(engagement, root, { suppliedBy: canaries.supplier }));
     expect((await storedFiles(engagement)).size).toBe(2);

@@ -81,6 +81,27 @@ describe("list", () => {
     expect(unwrap(await store.list(EVIDENCE_FILES_TABLE))).toEqual(files);
     unwrap(await store.close());
   });
+
+  test("listFields reads only the fields asked for, and those kept in clear", async () => {
+    const { store } = await newStore();
+    const files = [evidenceRecord("a"), evidenceRecord("b")];
+    for (const file of files) unwrap(await store.insert(EVIDENCE_FILES_TABLE, file));
+    const listed = unwrap(await store.listFields(EVIDENCE_FILES_TABLE, ["originalPath", "sha256"]));
+    expect(listed).toEqual(
+      files.map(({ id, blobId, originalPath, sha256, ingestedAt, parseStatus }) => ({
+        id,
+        blobId,
+        originalPath,
+        sha256,
+        ingestedAt,
+        parseStatus,
+      })),
+    );
+    expect(errorCode(await store.listFields({ ...EVIDENCE_FILES_TABLE }, ["sha256"]))).toBe(
+      "INTERNAL_UNEXPECTED",
+    );
+    unwrap(await store.close());
+  });
 });
 
 describe("sweepEvidence", () => {

@@ -7,18 +7,27 @@ import {
   type EvidenceFile,
   EvidenceFileId,
   err,
+  type IngestFailure,
   type MediaType,
   ok,
   type ParseFailure,
   type ParseOutput,
   type ParseStatus,
   type Result,
+  TRANSIENT_PARSE_FAILURES,
 } from "@aa/core";
 import { SANDBOX_ERRORS } from "@aa/sandbox";
 import { CHUNKS_TABLE, type EngagementStore, EVIDENCE_FILES_TABLE, tableRecord } from "@aa/store";
 import { type ChunkDraft, chunkSegments } from "#src/chunk.ts";
 import { type EvidenceParser, failureOf, type MediaTypeClaim, NO_CLAIM } from "#src/parser.ts";
-import { copyStream, hashStream, type ReadFailure, readWhole, sourceOf } from "#src/source.ts";
+import {
+  copyStream,
+  hashStream,
+  type Original,
+  openOriginal,
+  readWhole,
+  sourceOf,
+} from "#src/source.ts";
 import type { FoundFile } from "#src/walk.ts";
 
 /** What one run of ingest shares across its files. */
@@ -30,16 +39,20 @@ export interface IngestContext {
   readonly clock: ClockPort;
   readonly label: Classification;
   readonly suppliedBy: string | undefined;
-  /** The largest file sent to the parser: the sandbox's input limit. */
-  readonly maxParseBytes: number;
   /** `knownKey` of every stored file, this run's included. */
   readonly known: Set<string>;
+  /** Ctrl-C: a parse that fails once it is set was cut short, so its file is left for next time. */
+  readonly signal: AbortSignal | undefined;
 }
 
-/** What became of one file. */
+/**
+ * What became of one file. `stopped`: the run was stopped while the file was being parsed, so it
+ * was not recorded and the run ends; the next run takes it.
+ */
 export type FileOutcome =
   | { readonly kind: "unchanged" }
-  | { readonly kind: "not_stored"; readonly reason: ReadFailure }
+  | { readonly kind: "stopped" }
+  | { readonly kind: "not_stored"; readonly reason: IngestFailure }
   | {
       readonly kind: "stored";
       readonly status: ParseStatus;
@@ -63,24 +76,52 @@ interface Taken {
 }
 
 const UNCHANGED: FileOutcome = { kind: "unchanged" };
-const notStored = (reason: ReadFailure): FileOutcome => ({ kind: "not_stored", reason });
+const STOPPED: FileOutcome = { kind: "stopped" };
+const notStored = (reason: IngestFailure): FileOutcome => ({ kind: "not_stored", reason });
 
-/** A file small enough to parse: read once, hashed, copied, then parsed from the same bytes. */
+/**
+ * Removes a copy that no row will name, and records `evidence.discarded` for it as the next run's
+ * sweep would; an Err (the copy or the log) stops the run.
+ */
+async function discardCopy(ctx: IngestContext, blobId: BlobId): Promise<Result<void>> {
+  const removed = await ctx.store.removeEvidence(blobId);
+  if (!removed.ok) return removed;
+  const audited = await ctx.log.append("system", {
+    action: "evidence.discarded",
+    payload: { blobId },
+  });
+  return audited.ok ? ok(undefined) : audited;
+}
+
+/**
+ * A file small enough to parse: read once, hashed, copied, then parsed from the same bytes. A
+ * parse that fails because the run was stopped (Ctrl-C kills the parse child) or for a reason of
+ * the machine's (`TRANSIENT_PARSE_FAILURES`) is not the file's verdict: its copy is discarded and
+ * the file left for the next run.
+ */
 async function takeWhole(
   ctx: IngestContext,
   file: FoundFile,
+  original: Original,
 ): Promise<Result<Taken | FileOutcome>> {
-  const read = await readWhole(file.absolutePath);
+  const read = await readWhole(original, ctx.parse.maxInputBytes);
   if (!read.ok) return ok(notStored(read.error));
   const { bytes, sha256 } = read.value;
-  // It grew past the parse limit after the walk measured it: take it on the next run.
-  if (bytes.byteLength > ctx.maxParseBytes) return ok(notStored("changed_while_reading"));
   if (ctx.known.has(knownKey({ originalPath: file.storedPath, sha256 }))) return ok(UNCHANGED);
   const blobId = BlobId.generate();
   const written = await ctx.store.writeEvidence(blobId, sourceOf(bytes));
   if (!written.ok) return written;
   const declared = ctx.claim(file.storedPath) ?? NO_CLAIM;
   const parsed = await ctx.parse({ mediaType: declared, bytes });
+  if (!parsed.ok) {
+    const failure = failureOf(parsed.error);
+    const stopped = ctx.signal?.aborted === true;
+    if (stopped || TRANSIENT_PARSE_FAILURES.has(failure)) {
+      const discarded = await discardCopy(ctx, blobId);
+      if (!discarded.ok) return discarded;
+      return ok(stopped ? STOPPED : notStored(failure));
+    }
+  }
   return ok({ kind: "taken", blobId, sha256, sizeBytes: bytes.byteLength, declared, parsed });
 }
 
@@ -92,13 +133,14 @@ async function takeWhole(
 async function takeStreamed(
   ctx: IngestContext,
   file: FoundFile,
+  original: Original,
 ): Promise<Result<Taken | FileOutcome>> {
-  const hashed = await hashStream(file.absolutePath);
+  const hashed = await hashStream(original);
   if (!hashed.ok) return ok(notStored(hashed.error));
   const sha256 = hashed.value;
   if (ctx.known.has(knownKey({ originalPath: file.storedPath, sha256 }))) return ok(UNCHANGED);
   const blobId = BlobId.generate();
-  const copied = await copyStream(ctx.store, blobId, file.absolutePath, sha256);
+  const copied = await copyStream(ctx.store, blobId, original, sha256);
   if (copied.kind === "store_failed") return err(copied.error);
   if (copied.kind === "source_failed") return ok(notStored(copied.reason));
   const declared = ctx.claim(file.storedPath) ?? NO_CLAIM;
@@ -164,17 +206,27 @@ async function record(
     ...chunks.map((chunk) => tableRecord(CHUNKS_TABLE, chunk)),
   ]);
   if (!committed.ok) {
-    const removed = await ctx.store.removeEvidence(taken.blobId);
-    if (removed.ok) {
-      await ctx.log.append("system", {
-        action: "evidence.discarded",
-        payload: { blobId: taken.blobId },
-      });
-    }
-    return committed;
+    const discarded = await discardCopy(ctx, taken.blobId);
+    return discarded.ok ? committed : discarded;
   }
   ctx.known.add(knownKey(evidence));
   return ok({ kind: "stored", status, failure, chunks: chunks.length, sizeBytes: taken.sizeBytes });
+}
+
+/**
+ * Opens the original once (source.ts) and takes it through that handle: whole if the walk found
+ * it small enough to parse, else as a stream.
+ */
+async function take(ctx: IngestContext, file: FoundFile): Promise<Result<Taken | FileOutcome>> {
+  const opened = await openOriginal(file);
+  if (!opened.ok) return ok(notStored(opened.error));
+  try {
+    return file.sizeBytes > ctx.parse.maxInputBytes
+      ? await takeStreamed(ctx, file, opened.value)
+      : await takeWhole(ctx, file, opened.value);
+  } finally {
+    await opened.value.handle.close().catch(() => undefined);
+  }
 }
 
 /** Takes one found file into the store, or says why not; an Err stops the whole run. */
@@ -182,8 +234,7 @@ export async function ingestFile(
   ctx: IngestContext,
   file: FoundFile,
 ): Promise<Result<FileOutcome>> {
-  const taken =
-    file.sizeBytes > ctx.maxParseBytes ? await takeStreamed(ctx, file) : await takeWhole(ctx, file);
+  const taken = await take(ctx, file);
   if (!taken.ok || taken.value.kind !== "taken") return taken as Result<FileOutcome>;
   return record(ctx, file, taken.value);
 }

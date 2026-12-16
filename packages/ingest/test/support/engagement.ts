@@ -13,9 +13,9 @@ import {
   type ParseOutput,
   type Result,
 } from "@aa/core";
-import { SANDBOX_ERRORS } from "@aa/sandbox";
+import { MAX_INPUT_BYTES, SANDBOX_ERRORS } from "@aa/sandbox";
 import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "@aa/store";
-import { type EvidenceParser, type IngestInput, ingestEvidence } from "#src/index.ts";
+import { evidenceParser, type IngestInput, ingestEvidence } from "#src/index.ts";
 
 /** Synthetic data only (guardrail 6). */
 
@@ -57,11 +57,11 @@ const decoder = new TextDecoder();
 /**
  * A stand-in for the sandbox: a file's text is its lines, one segment each. A file whose text
  * starts with `FAIL:<reason>` fails with that sandbox error, and one starting `OCR` is an image
- * that needs OCR. `calls` counts the files it was given.
+ * that needs OCR. `calls` counts the files it was given. It takes files of up to `maxInputBytes`.
  */
-export function textParser() {
+export function textParser(maxInputBytes = MAX_INPUT_BYTES) {
   const calls: string[] = [];
-  const parse: EvidenceParser = async ({ bytes }): Promise<Result<ParseOutput>> => {
+  const parse = evidenceParser(async ({ bytes }): Promise<Result<ParseOutput>> => {
     const text = decoder.decode(bytes);
     calls.push(text);
     const failure = /^FAIL:(\w+)/.exec(text)?.[1];
@@ -75,7 +75,7 @@ export function textParser() {
       .map((line, i) => ({ text: line, lineStart: i + 1, lineEnd: i + 1 }))
       .filter((segment) => segment.text !== "");
     return ok({ mediaType: "text/plain", segments });
-  };
+  }, maxInputBytes);
   return { parse, calls };
 }
 

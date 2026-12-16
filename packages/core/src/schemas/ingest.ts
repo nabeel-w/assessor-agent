@@ -2,8 +2,7 @@ import { z } from "zod";
 import { EngagementId } from "#src/ids.ts";
 import { ParseFailure } from "#src/parse.ts";
 import { Classification } from "#src/schemas/ism.ts";
-
-const count = z.int().nonnegative();
+import { Count } from "#src/schemas/records.ts";
 
 /**
  * Why the folder walk left a path out (`aa ingest`): a symbolic link or junction (never followed,
@@ -16,26 +15,46 @@ export type IngestSkipReason = z.infer<typeof IngestSkipReason>;
 
 /**
  * Why a file has no text. Every `ParseFailure`, for files that were stored with
- * `parseStatus: "failed"`, and two for files that were not stored at all: `unreadable` (the
- * operating system refused to read it) and `changed_while_reading` (its bytes changed between
- * hashing and copying; ingest it again once nothing is writing to it).
+ * `parseStatus: "failed"`; and for files that were not stored at all, three of the reader's own:
+ * `unreadable` (the operating system refused to read it), `not_regular` (after the walk found it,
+ * it was replaced by a link, a pipe or anything else that is not a regular file) and
+ * `changed_while_reading` (it is no longer the file the walk found, or its bytes or size changed
+ * while it was read), and the parse failures that describe the machine rather than the file
+ * (`TRANSIENT_PARSE_FAILURES`). Running ingest again takes a file that was not stored.
  */
 export const IngestFailure = z.enum([
   ...ParseFailure.options,
   "unreadable",
+  "not_regular",
   "changed_while_reading",
 ]);
 export type IngestFailure = z.infer<typeof IngestFailure>;
 
 /**
- * One file the assessor has to look at: stored but `failed` or `needs_ocr`, or `not_stored`.
- * `path` is the file's path as stored (the ingested folder's name, then the path inside it, with
- * `/` between folders): the assessor's own file name, shown to them, never logged.
+ * Parse failures that say more about the machine at the time (a worker that could not start, a
+ * memory reading that could not be taken, a time or memory limit hit under load, an unexpected
+ * fault) than about the file. A file that fails with one is not stored, so the next run tries it
+ * again; any other parse failure is the parser's verdict on the file and is stored with it.
+ */
+export const TRANSIENT_PARSE_FAILURES: ReadonlySet<ParseFailure> = new Set([
+  "spawn_failed",
+  "watchdog_unavailable",
+  "unexpected",
+  "timeout",
+  "memory_limit",
+]);
+
+/**
+ * One path the assessor has to look at: a file stored but `failed` or `needs_ocr`, or a file or
+ * folder `not_stored` (`folder` is true for a folder the walk could not list). `path` is the path
+ * as stored (the ingested folder's name, then the path inside it, with `/` between folders): the
+ * assessor's own file name, shown to them, never logged.
  */
 export const IngestProblem = z.strictObject({
   path: z.string().min(1),
   status: z.enum(["failed", "needs_ocr", "not_stored"]),
   reason: IngestFailure.optional(),
+  folder: z.literal(true).optional(),
 });
 export type IngestProblem = z.infer<typeof IngestProblem>;
 
@@ -43,20 +62,23 @@ export type IngestProblem = z.infer<typeof IngestProblem>;
 export const IngestReport = z.strictObject({
   engagementId: EngagementId,
   label: Classification,
-  /** False when the run was stopped early; running the same command again carries on. */
+  /**
+   * False when the run was stopped early; running the same command again carries on. A run that
+   * reached its last file is complete even if some files were `not_stored` (see `problems`).
+   */
   complete: z.boolean(),
   /** Regular files the walk found. */
-  found: count,
+  found: Count,
   /** Stored by this run: `parsed`, `needs_ocr` and `failed` files alike. */
-  stored: count,
+  stored: Count,
   /** Already stored with the same path and SHA-256, so left as they were. */
-  unchanged: count,
-  skipped: z.record(IngestSkipReason, count),
-  chunks: count,
+  unchanged: Count,
+  skipped: z.record(IngestSkipReason, Count),
+  chunks: Count,
   /** Bytes of the files stored by this run. */
-  bytes: count,
+  bytes: Count,
   /** Evidence copies of an earlier, interrupted run that were removed (`evidence.discarded`). */
-  discarded: count,
+  discarded: Count,
   problems: z.array(IngestProblem),
 });
 export type IngestReport = z.infer<typeof IngestReport>;

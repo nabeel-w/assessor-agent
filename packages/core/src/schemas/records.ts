@@ -38,6 +38,9 @@ export const Engagement = z.strictObject({
 });
 export type Engagement = z.infer<typeof Engagement>;
 
+/** A count or size: a whole number, zero or more. */
+export const Count = z.int().nonnegative();
+
 /** Where an evidence file is in ingest (`needs_ocr`: an image with no OCR pack installed). */
 export const ParseStatus = z.enum(["pending", "parsed", "failed", "needs_ocr"]);
 export type ParseStatus = z.infer<typeof ParseStatus>;
@@ -58,7 +61,7 @@ const EvidenceFileFields = z.strictObject({
   sha256: Sha256Hex,
   originalPath: z.string().min(1),
   mediaType: MediaType,
-  sizeBytes: z.int().nonnegative(),
+  sizeBytes: Count,
   ingestedAt: plaintextAtRest(IsoInstant),
   parseStatus: plaintextAtRest(ParseStatus),
   label: Classification,

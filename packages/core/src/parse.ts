@@ -60,12 +60,22 @@ export type ParsedSegment = z.infer<typeof ParsedSegment>;
 const UNSAFE_CHARACTER =
   /[\\\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u;
 
-/** What `quotedName` writes as an escape: unsafe characters, quote marks and hidden spaces. */
-const SHOWN_ESCAPED = new RegExp(`${UNSAFE_CHARACTER.source}|"|^ | $| (?= )|(?<= ) `, "gu");
+/** Every space separator but the ASCII space (`Zs`): no-break, en, em, thin, ideographic and so on. */
+const OTHER_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
+
+/**
+ * What `quotedName` writes as an escape: unsafe characters, quote marks, hidden spaces (any space
+ * but U+0020, a run of spaces, a space at either end) and every combining mark after the third in
+ * a row, which would otherwise pile up over the line.
+ */
+const SHOWN_ESCAPED = new RegExp(
+  `${UNSAFE_CHARACTER.source}|${OTHER_SPACE.source}|"|^ | $| (?= )|(?<= ) |(?<=\\p{Mn}{3})\\p{Mn}`,
+  "gu",
+);
 
 /**
  * A file name or path as shown to a person (a terminal line, a report): in double quotes, with
- * each unsafe character (see `EntryName`), quote mark, run of spaces and space at either end
+ * each unsafe character (see `EntryName`), quote mark, hidden space and stacked combining mark
  * written as `\u{…}`, so that it shows as what it is and cannot break or reorder the line.
  */
 export const quotedName = (name: string): string =>

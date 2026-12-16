@@ -151,4 +151,15 @@ describe("quotedName", () => {
     );
     expect(quotedName("Zugriffsübersicht 文件.pdf")).toBe('"Zugriffsübersicht 文件.pdf"');
   });
+
+  test("escapes every space but U+0020, and combining marks stacked past three", () => {
+    expect(quotedName("a\u00A0b\u2000c\u200Ad\u3000e\u202Ff")).toBe(
+      '"a\\u{a0}b\\u{2000}c\\u{200a}d\\u{3000}e\\u{202f}f"',
+    );
+    expect(quotedName("e\u0301\u0302\u0303\u0304\u0305.txt")).toBe(
+      '"e\u0301\u0302\u0303\\u{304}\\u{305}.txt"',
+    );
+    // Up to three marks in a row are text, as in decomposed Vietnamese or pointed Hebrew.
+    expect(quotedName("e\u0323\u0302.txt")).toBe('"e\u0323\u0302.txt"');
+  });
 });

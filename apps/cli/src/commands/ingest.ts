@@ -1,10 +1,11 @@
 import { Classification, EXIT_CODE, err } from "@aa/core";
-import { ingestEvidence, sandboxParser } from "@aa/ingest";
+import { checkIngestOptions, ingestEvidence, sandboxParser } from "@aa/ingest";
 import { mediaTypeForName } from "@aa/parse";
 import { type Command, Option } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
+import { loadManifest } from "#src/engagement/manifest.ts";
 import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
-import { renderIngestText } from "#src/ingest/render.ts";
+import { notStored, renderIngestText } from "#src/ingest/render.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
@@ -29,9 +30,15 @@ function progressLine(enabled: boolean) {
  * [--data-dir] [--json]` (FR-10 to FR-13): unlocks the engagement, takes a folder or file of
  * evidence into it (@aa/ingest: hashed, copied encrypted, parsed in the sandbox, chunked,
  * audited) and locks it again. Progress shows on stderr at a terminal, as counts only. Ctrl-C
- * stops after the file in hand and reports what was done; a second Ctrl-C ends at once. Either
- * way, running the same command again carries on. Exits 0 when every file was taken (files that
- * gave no text are listed), 1 when the run stopped early.
+ * stops the run and reports what was done: the sandbox kills the parse in hand, and that file is
+ * not recorded (its copy is discarded) but left for the next run, so no file is stored as
+ * `crashed`; a second Ctrl-C ends at once. Either way, running the same command again carries on. The label and supplier are checked before the
+ * unlock, against the engagement's manifest (and again after it, against its own record).
+ *
+ * Exit status: 0 when every file found was stored or already stored (files that gave no text are
+ * listed, and stay as they are); 1 when the run stopped early (`complete: false`) or left files
+ * or folders `not_stored` (unreadable, replaced or changed while read, or a parse that failed for
+ * the machine's sake), which running the same command again tries again; 130 on a second Ctrl-C.
  */
 export function registerIngest(program: Command, deps: CommandDeps): void {
   program
@@ -52,6 +59,17 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
     .option("--json", JSON_HELP)
     .action(async (path, options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
+      const loaded = await loadManifest(dataRoot, options.engagement);
+      const checked = loaded.ok
+        ? checkIngestOptions(
+            { label: options.label, suppliedBy: options.from },
+            loaded.value.manifest.classification,
+          )
+        : loaded;
+      if (!checked.ok) {
+        reportError(checked.error, options);
+        return;
+      }
       const method = options.recovery === true ? "recovery" : "any";
       const opened = await openEngagement(dataRoot, options.engagement, method, deps);
       if (!opened.ok) {
@@ -63,7 +81,9 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
       // the listener stays and ends the process itself on the second Ctrl-C.
       const onInterrupt = () => {
         if (stop.signal.aborted) process.exit(INTERRUPTED);
-        deps.warn("\naa: stopping after the file in hand (Ctrl-C again to end now)\n");
+        deps.warn(
+          "\naa: stopping; the file in hand is left for the next run (Ctrl-C again to end now)\n",
+        );
         stop.abort();
       };
       process.on("SIGINT", onInterrupt);
@@ -86,6 +106,8 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
       const closed = await closeEngagement(opened.value, "exit");
       const report = ingested.ok && !closed.ok ? err(closed.error) : ingested;
       writeResult(report, options, renderIngestText);
-      if (report.ok && !report.value.complete) process.exitCode = EXIT_CODE.user;
+      if (report.ok && (!report.value.complete || notStored(report.value) > 0)) {
+        process.exitCode = EXIT_CODE.user;
+      }
     });
 }
