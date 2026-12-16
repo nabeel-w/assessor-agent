@@ -22,6 +22,7 @@ export * from "#src/schemas/audit.ts";
 export * from "#src/schemas/doctor.ts";
 export * from "#src/schemas/engagement.ts";
 export * from "#src/schemas/eval-labels.ts";
+export * from "#src/schemas/fieldwork.ts";
 export * from "#src/schemas/ingest.ts";
 export * from "#src/schemas/ism.ts";
 export * from "#src/schemas/model-provider.ts";

@@ -18,7 +18,14 @@ export {
   type Table,
   tableOf,
 } from "#src/rule.ts";
-export { evidenceRegister, RULES } from "#src/rules/index.ts";
+export {
+  DEFAULT_HOUSE_STYLE,
+  evidenceRegister,
+  interviewPacks,
+  justificationWording,
+  RULES,
+  rfiLog,
+} from "#src/rules/index.ts";
 export {
   type ModelStep,
   runRules,

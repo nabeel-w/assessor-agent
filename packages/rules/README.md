@@ -11,6 +11,7 @@ throw.
 | `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory. `ownLines(document)` gives a file's own text as trimmed lines. |
 | `src/load.ts` | `loadRuleInput(store)`: the `RuleInput` of an unlocked engagement. |
 | `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. |
+| `src/text.ts` | `inOrder` (code-unit order) and `evenText` (case and white space evened out), shared by the rules. |
 | `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark). Reuse it; do not parse front pages again. |
 | `src/run.ts` | FR-50: `runRules` and `runTask`. A task runs every rule first, then its model step (if any) with the rule outputs; its engine record lists which engine made each part. |
 | `src/views/` | `toMarkdown(outputs)` and `toXlsx(outputs)`: the two views every rule gets for free. |
@@ -57,6 +58,9 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | Rule | File | Finds |
 |---|---|---|
 | FR-40 Evidence register | `src/rules/evidence-register.ts` | one row per file with its front-page facts and protective marking; `duplicate` (byte-for-byte, or the same text in another file) and `draft` findings |
+| FR-45 RFI log | `src/rules/rfi-log.ts` | every request in `input.rfiLog`, numbered RFI-001 on in the order raised, with status, controls and days open; the chase list as `overdue-rfi` and `open-rfi` findings |
+| FR-46 Interview packs | `src/rules/interview-packs.ts` | `input.interviews` grouped by role, the same question merged across controls, numbered `pack.question`, with what to bring |
+| FR-47 Justification wording | `src/rules/justification-wording.ts` | each request in `input.justifications` worded from the firm's house-style template for its outcome (or `DEFAULT_HOUSE_STYLE`); `missing-value` findings for unfilled placeholders |
 | FR-50 Engine record | `src/run.ts` | which engine produced each step of a task, and how it ended |
 
 ## Data handling

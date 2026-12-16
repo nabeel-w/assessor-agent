@@ -2,6 +2,7 @@ import { definedFields, type EvidenceRegisterRow, ok } from "@aa/core";
 import { ownLines, type RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata } from "#src/metadata.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
+import { evenText, inOrder } from "#src/text.ts";
 
 /**
  * FR-40, PRD task 1: the evidence register. One row per evidence file with the facts its front
@@ -15,17 +16,13 @@ type Kind = (typeof KINDS)[number];
 /** Text shorter than this is too little to call two files the same document. */
 const MIN_SAME_TEXT = 200;
 
-/** Code-unit order, the same on every machine and locale. */
-const inOrder = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
 /** Which of two same files is the original: the shorter path (a copy is usually the longer name). */
 const originalFirst = (a: string, b: string) => a.length - b.length || inOrder(a, b);
 
 const pathOf = (document: RuleDocument) => document.file.originalPath;
 
 /** The file's own text with case and white space evened out, for spotting a re-saved copy. */
-const sameText = (document: RuleDocument) =>
-  ownLines(document).join(" ").replace(/\s+/g, " ").toLowerCase();
+const sameText = (document: RuleDocument) => evenText(ownLines(document).join(" "));
 
 /** Groups of two or more documents with the same key, the original first. */
 function groupsBy(

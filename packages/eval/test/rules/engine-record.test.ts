@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import { type EngineLogRow, promptVersion } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
-import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
+import { RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
+import { modelStep } from "./model-step.ts";
 import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
 /**
@@ -16,18 +17,6 @@ let pack: PackRun;
 beforeAll(async () => {
   pack = await ingestPack();
 }, 60_000);
-
-/** A model step that asks the stubbed client, as a P5 task's step would. */
-function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
-  return {
-    step: "Gap proposals",
-    engine: { kind: "model", model: "stub", promptVersion: unwrap(promptVersion("gaps@1")) },
-    run: async () => {
-      const reply = await llm.chat({ messages: [{ role: "user", content: "synthetic" }] });
-      return reply.ok ? { ok: true, value: reply.value.content ?? "" } : reply;
-    },
-  };
-}
 
 const labelledCount = (ruleId: string) =>
   pack.labels.findings.filter((finding) => finding.ruleId === ruleId).length;
@@ -75,7 +64,7 @@ describe("rules before the model, on the synthetic pack", () => {
     const book = await readXlsx(unwrap(await toXlsx(outputs)));
     expect(book.sheets.map((sheet) => sheet.name)).toEqual([
       "Findings",
-      "FR-40 Evidence register",
+      ...RULES.map((rule) => `${rule.id} ${rule.title}`),
       "FR-50 Engine record",
     ]);
     expect(book.sheets[0]?.rows).toHaveLength(1 + labelledCount("FR-40"));
