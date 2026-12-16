@@ -28,7 +28,7 @@ describe("check:deps refuses module resolution config", () => {
     ]);
   });
 
-  test("an import through an extra imports entry is refused even though check:deps sees no path", () => {
+  test("an import through an extra imports entry is refused, in the manifest and the import", () => {
     const report = checkDeps(
       repoWith({
         "packages/ingest/package.json": ingestManifest({
@@ -38,7 +38,10 @@ describe("check:deps refuses module resolution config", () => {
         "packages/ingest/src/zz-probe.ts": 'import { writeAuditSeal } from "#audit";\n',
       }),
     );
-    expect(report.violations.map((v) => v.rule)).toEqual(["deps/resolution-config"]);
+    expect(report.violations.map((v) => v.rule)).toEqual([
+      "deps/resolution-config",
+      "deps/subpath-import",
+    ]);
   });
 
   test.each([
@@ -53,6 +56,55 @@ describe("check:deps refuses module resolution config", () => {
   ])("a config file at %s", (path) => {
     const config = json({ compilerOptions: { paths: { zaudit: ["../store/src/audit.ts"] } } });
     expect(findings({ [path]: config })).toEqual([path]);
+  });
+
+  test.each([
+    ["packages/ingest/src/sub/package.json"],
+    ["packages/ingest/test/fixtures/package.json"],
+    ["apps/cli/src/package.json"],
+    ["packages/package.json"],
+  ])("a package.json at %s, which Bun would read imports from", (path) => {
+    const manifest = json({ name: "x", imports: { "#audit": "@aa/store/audit" } });
+    expect(findings({ [path]: manifest })).toEqual([path]);
+  });
+
+  test("an import through a nested package.json's imports is refused twice over", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/ingest/src/sub/package.json": json({
+          name: "x",
+          imports: { "#audit": "@aa/store/audit" },
+        }),
+        "packages/ingest/src/sub/zz.ts": 'import { writeAuditSeal } from "#audit";\n',
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/ingest/src/sub/package.json deps/resolution-config",
+      "packages/ingest/src/sub/zz.ts deps/subpath-import",
+    ]);
+  });
+
+  test.each([
+    ['import { writeAuditSeal } from "#audit";'],
+    ['import "#store/audit";'],
+    ['const m = await import("#src");'],
+    ['export * from "#sources/x.ts";'],
+    ['const m = require("#x");'],
+  ])("a subpath import other than #src/<path>: %s", (code) => {
+    const files = { "packages/ingest/test/zz.test.ts": code, "apps/cli/src/zz.ts": code };
+    const report = checkDeps(repoWith(files));
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`).sort()).toEqual([
+      "apps/cli/src/zz.ts deps/subpath-import",
+      "packages/ingest/test/zz.test.ts deps/subpath-import",
+    ]);
+  });
+
+  test("allows #src/<path> imports in product and test code", () => {
+    const files = {
+      "packages/ingest/src/a.ts": 'import { PACKAGE } from "#src/index.ts";\n',
+      "packages/ingest/test/a.test.ts": 'import { PACKAGE } from "#src/index.ts";\n',
+    };
+    expect(checkDeps(repoWith(files)).violations).toEqual([]);
   });
 
   test.each([

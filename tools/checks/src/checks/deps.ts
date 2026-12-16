@@ -21,6 +21,9 @@ const RESTRICTED_ENTRIES: readonly { readonly entry: string; readonly only: stri
   { entry: "@aa/store/audit", only: "packages/audit" },
 ];
 
+/** A subpath import (`#name`) other than `#src/<path>`, the only one Amendment A1 allows. */
+const OTHER_SUBPATH = /^#(?!src\/)/;
+
 const restrictedEntryOf = (specifier: string) =>
   RESTRICTED_ENTRIES.find(({ entry }) => specifier === entry || specifier.startsWith(`${entry}/`));
 
@@ -86,6 +89,14 @@ function importViolations(repo: Repo, file: SourceFile, allowed: ReadonlySet<str
         line: ref.line,
         rule: "deps/restricted-entry",
         message: `"${ref.specifier}" is for ${restricted.only} only`,
+      });
+    }
+    if (OTHER_SUBPATH.test(specifier)) {
+      violations.push({
+        file: file.path,
+        line: ref.line,
+        rule: "deps/subpath-import",
+        message: `"${ref.specifier}" is not #src/<path>; import other packages as @aa/<name>`,
       });
     }
     if (ABSOLUTE.test(specifier)) {

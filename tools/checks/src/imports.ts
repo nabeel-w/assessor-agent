@@ -21,8 +21,11 @@ const STATIC = /\b(?:import|export)\b([^;'"`]*?)\bfrom\s*(['"])([^'"\n]*)\2/g;
 const SIDE_EFFECT = /\bimport\s*(['"])([^'"\n]*)\1/g;
 /** A call, matched in the bare view, so `import.meta["require"](` reads as `import.meta.require(`. */
 const CALL = /\b(import|require)\s*(?:\?\.\s*)?\(/g;
-/** What may stand before `.require(` for it to load a module: `module` or `import.meta`. */
-const REQUIRE_HOST = /(?:(?<![\w$.])module|\bimport\s*\.\s*meta)\s*\??\.\s*$/;
+/**
+ * What may stand before `.require(` for it to load a module: `module`, `mainModule`
+ * (`process.mainModule.require`) or `import.meta`.
+ */
+const REQUIRE_HOST = /(?:(?<![\w$.])module|\bmainModule|\bimport\s*\.\s*meta)\s*\??\.\s*$/;
 const LITERAL_ARG = /^\s*(?:(['"])([^'"\n]*)\1|`([^`$]*)`)\s*[,)]/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
 
@@ -32,8 +35,9 @@ function isCode(views: SourceViews, index: number, keyword: string): boolean {
 }
 
 /**
- * A call is a method call (`loader.import(x)`) unless it is `module.require(x)` or
- * `import.meta.require(x)`, which load a module like `require(x)`.
+ * A call is a method call (`loader.import(x)`) unless it is `module.require(x)`,
+ * `process.mainModule.require(x)` or `import.meta.require(x)`, which load a module like
+ * `require(x)`.
  */
 function isMethodCall(bare: string, index: number, keyword: string): boolean {
   const before = bare.slice(Math.max(0, index - 40), index);

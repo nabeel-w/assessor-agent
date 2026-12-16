@@ -58,7 +58,8 @@ function resealAddsUp(entry: AuditEntry, hashes: Hashes) {
 /**
  * Opens every entry with the data key. The store opens each sealed column (when, who, what and
  * the payload), which is bound to its row id and to every clear column (sequence number and
- * chain link included), so only rows this engagement wrote pass.
+ * chain link included), so only rows this engagement wrote pass. The unlock has already proven
+ * the key, so a cell that does not open was not written by it: tampering, not a wrong passphrase.
  */
 async function openEntries(
   store: EngagementStore,
@@ -67,6 +68,7 @@ async function openEntries(
   const entries: AuditEntry[] = [];
   for (const row of rows) {
     const entry = await store.get(AUDIT_TABLE, String(row.id));
+    if (!entry.ok && entry.error.code === "SECURITY_DECRYPT_FAILED") return err(TAMPERED);
     if (!entry.ok) return entry;
     if (entry.value === null) return err(MALFORMED_ROW);
     entries.push(entry.value);

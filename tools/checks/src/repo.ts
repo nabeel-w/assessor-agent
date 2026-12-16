@@ -59,7 +59,15 @@ export function walkFiles(
 
 /** A repo backed by the file system at `root`. */
 export function diskRepo(root: string): Repo {
-  const stat = (path: string) => statSync(join(root, path), { throwIfNoEntry: false });
+  /** Nothing there, a file where the path needs a folder (ENOTDIR) included, is undefined. */
+  const stat = (path: string) => {
+    try {
+      return statSync(join(root, path), { throwIfNoEntry: false });
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOTDIR") return undefined;
+      throw error;
+    }
+  };
   const realRoot = () => realpathSync(root);
   return {
     readText: (path) => (stat(path)?.isFile() ? readFileSync(join(root, path), "utf8") : undefined),

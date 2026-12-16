@@ -54,6 +54,25 @@ describe("cli", () => {
     }
   });
 
+  test("reports a config file in the packages folder itself, not ENOTDIR", () => {
+    const flat = mkdtempSync(join(tmpdir(), "aa-checks-flat-"));
+    try {
+      for (const [path, text] of Object.entries(cleanFiles())) {
+        mkdirSync(dirname(join(flat, path)), { recursive: true });
+        writeFileSync(join(flat, path), text);
+      }
+      writeFileSync(join(flat, "packages/tsconfig.json"), "{}\n");
+      const result = run("deps", flat);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toContain(
+        "packages/tsconfig.json  [deps/resolution-config]",
+      );
+      expect(result.stdout.toString()).not.toContain("check/error");
+    } finally {
+      rmSync(flat, { recursive: true, force: true });
+    }
+  });
+
   test("exits 2 on an unknown check", () => {
     const result = run("nope", tmp);
     expect(result.exitCode).toBe(2);

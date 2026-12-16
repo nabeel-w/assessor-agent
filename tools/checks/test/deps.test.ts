@@ -100,7 +100,9 @@ describe("check:deps", () => {
     ['import.meta["require"]("@aa/store/audit");', "deps/restricted-entry"],
     ['import.meta.require("../node_modules/@aa/store/src/audit.ts");', "deps/node-modules"],
     ['import.meta.require("@aa/store/testing");', "deps/test-support"],
-  ])("sees import.meta.require as an import: %s", (code, rule) => {
+    ['process.mainModule.require("@aa/store/audit");', "deps/restricted-entry"],
+    ['process.mainModule?.require("@aa/store/audit");', "deps/restricted-entry"],
+  ])("sees import.meta.require and mainModule.require as an import: %s", (code, rule) => {
     const report = checkDeps(repoWith({ "packages/ingest/src/zz-probe.ts": `${code}\n` }));
     expect(rulesOf(report)).toEqual([rule]);
   });

@@ -187,7 +187,8 @@ describe("opening the audit log again", () => {
     ]);
     expect((await verified(audited)).problem).toEqual({ kind: "unsigned_entries", seq: 2 });
     const { store, log } = await openAgain(audited);
-    expect(errorCode(log)).toBe("SECURITY_DECRYPT_FAILED");
+    // DK is proven by the unlock, so a cell it cannot open is tampering, not a wrong passphrase.
+    expect(errorCode(log)).toBe("SECURITY_TAMPER_DETECTED");
     unwrap(await store.close());
   });
 

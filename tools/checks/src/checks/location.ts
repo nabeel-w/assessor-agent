@@ -37,7 +37,10 @@ const EVAL_TOKEN = new RegExp(
 
 /**
  * Ways to load a module other than a static import or a `require("literal")` call:
- * `createRequire`, `module.require`, `require` used as a value (`const r = require`,
+ * `createRequire`, `module` in any value use (`module.require`, `const m = module`,
+ * `const { require: r } = module`; product code is ESM and has no `module`; an ambient
+ * `declare module "x"` is allowed), `mainModule`
+ * (`process.mainModule.require`), `require` used as a value (`const r = require`,
  * `require.call`, `require?.(x)`), and `import.meta` used other than as `import.meta.<name>`
  * with a name other than `require`. That covers `import.meta.require`, `import.meta["require"]`
  * (the lexer reads it as dot access), computed access and `import.meta` passed or destructured.
@@ -45,7 +48,10 @@ const EVAL_TOKEN = new RegExp(
 const REQUIRE_TOKEN = new RegExp(
   [
     String.raw`\bcreateRequire\b`,
-    String.raw`(?<![\w$.])module\s*\??\.\s*require\b`,
+    // `declare module "x" {…}` is a type declaration, erased at run time; on one line only, as
+    // TypeScript reads `declare` then a line break as an identifier.
+    `(?<!\\bdeclare[ \\t]+)(?:${valueUse("module")})`,
+    String.raw`\bmainModule\b`,
     String.raw`(?<![\w$.])require\b(?!\s*\??\s*:)(?!\s*\()`,
     String.raw`(?<=\?\s*)require\b(?!\s*\()`,
     `${GLOBAL}require\\b`,
@@ -53,6 +59,16 @@ const REQUIRE_TOKEN = new RegExp(
   ].join("|"),
   "g",
 );
+
+/**
+ * The one sanctioned worker thread (BUILD-SPEC P2-T5): the OCR engine's thread and the script it
+ * runs, which tools/build bundles as the binary's second entrypoint. Exempt by file, not by
+ * workspace, so no other file in packages/parse can start a thread.
+ */
+const OCR_THREAD_FILES = [
+  "packages/parse/src/ocr/thread.ts",
+  "packages/parse/src/ocr/ocr-worker.ts",
+];
 
 /** Worker threads run a module that no import names; `Worker` in any value use. */
 const WORKER_TOKEN = new RegExp(`${valueUse("Worker")}|${GLOBAL}Worker\\b`, "g");
@@ -102,14 +118,15 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
   {
     rule: "location/require",
     message:
-      "createRequire, module.require, import.meta.require and require other than called on a literal are banned in product code; use static imports",
+      "createRequire, module, mainModule, import.meta.require and require other than called on a literal are banned in product code; use static imports",
     productOnly: true,
     token: REQUIRE_TOKEN,
   },
   {
     rule: "location/worker",
-    message: "Worker, node:worker_threads and Bun.plugin are banned in product code",
+    message: `Worker, node:worker_threads and Bun.plugin are banned in product code outside the OCR thread (${OCR_THREAD_FILES.join(", ")})`,
     productOnly: true,
+    exempt: OCR_THREAD_FILES,
     token: WORKER_TOKEN,
     ref: nodeModule("worker_threads"),
     bunApi: ["plugin"],

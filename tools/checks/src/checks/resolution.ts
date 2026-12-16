@@ -7,8 +7,9 @@ import type { Violation } from "#src/types.ts";
 /**
  * Module resolution config can map a bare name to any file (`"#audit": "@aa/store/audit"` in
  * package.json `imports`, `paths` in a tsconfig), so no import check sees what really loads.
- * Every workspace keeps the one `imports` entry, no tsconfig, jsconfig or bunfig lives under
- * packages/ or apps/, and the root tsconfig files set no path mapping.
+ * Every workspace keeps the one `imports` entry, no other package.json and no tsconfig, jsconfig
+ * or bunfig lives under packages/ or apps/ (Bun reads `imports` from the nearest package.json),
+ * and the root tsconfig files set no path mapping.
  */
 const RULE = "deps/resolution-config";
 
@@ -51,12 +52,27 @@ function importsViolations(repo: Repo): Violation[] {
     );
 }
 
+/** True for `<root>/<workspace>/package.json`, the one package.json a workspace may have. */
+const isWorkspaceManifest = (path: string) => path.split("/").length === 3;
+
 function nestedConfigViolations(repo: Repo): Violation[] {
-  return PRODUCT_ROOTS.flatMap((root) => walkFiles(repo, root, BUILD_DIRS))
-    .filter((path) => RESOLUTION_CONFIG.test(path.slice(path.lastIndexOf("/") + 1)))
-    .map((path) =>
-      violation(path, "no tsconfig, jsconfig or bunfig under packages/ or apps/; use the root one"),
-    );
+  return PRODUCT_ROOTS.flatMap((root) => walkFiles(repo, root, BUILD_DIRS)).flatMap((path) => {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (RESOLUTION_CONFIG.test(name)) {
+      return [
+        violation(
+          path,
+          "no tsconfig, jsconfig or bunfig under packages/ or apps/; use the root one",
+        ),
+      ];
+    }
+    if (name === "package.json" && !isWorkspaceManifest(path)) {
+      return [
+        violation(path, "no package.json under packages/ or apps/ but each workspace's own one"),
+      ];
+    }
+    return [];
+  });
 }
 
 function rootConfigViolations(repo: Repo, path: string): Violation[] {

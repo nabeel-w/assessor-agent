@@ -93,6 +93,17 @@ describe("check:location", () => {
     ["const { require: r } = import.meta;", "location/require"],
     ["const m = import.meta;", "location/require"],
     ["const pick = ok ? require : other;", "location/require"],
+    ['const m = module; m.require("@aa/store/audit");', "location/require"],
+    ['const { require: r } = module; r("@aa/store/audit");', "location/require"],
+    [
+      '(module as { require: (id: string) => unknown }).require("@aa/store/audit");',
+      "location/require",
+    ],
+    ["const pick = ok ? module : other;", "location/require"],
+    ['process.mainModule.require("@aa/store/audit");', "location/require"],
+    ['process.mainModule?.require("@aa/store/audit");', "location/require"],
+    ["const { mainModule } = process;", "location/require"],
+    ['const declare = 1;\ndeclare\nmodule.require("@aa/store/audit");', "location/require"],
     [
       'new Worker(new URL("../node_modules/@aa/store/test/x.ts", import.meta.url).href);',
       "location/worker",
@@ -138,6 +149,25 @@ describe("check:location", () => {
     expect(rulesOf(report)).toEqual(["location/eval"]);
   });
 
+  test("lets only the OCR thread's two files start a worker thread", () => {
+    const thread = 'import { Worker } from "node:worker_threads";\nnew Worker(path);\n';
+    const report = checkLocation(
+      repoWith({
+        "packages/parse/src/ocr/thread.ts": thread,
+        "packages/parse/src/ocr/ocr-worker.ts":
+          'import { parentPort } from "node:worker_threads";\n',
+        "packages/parse/src/ocr/engine.ts": thread,
+        "packages/ingest/src/ocr/thread.ts": thread,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file}:${v.line} ${v.rule}`)).toEqual([
+      "packages/ingest/src/ocr/thread.ts:1 location/worker",
+      "packages/ingest/src/ocr/thread.ts:2 location/worker",
+      "packages/parse/src/ocr/engine.ts:1 location/worker",
+      "packages/parse/src/ocr/engine.ts:2 location/worker",
+    ]);
+  });
+
   test("lets test code use import.meta.require and Worker", () => {
     const code = 'import.meta.require("./x.ts");\nnew Worker("./w.ts");\n';
     expect(checkLocation(repoWith({ "packages/search/test/w.test.ts": code })).violations).toEqual(
@@ -175,8 +205,15 @@ describe("check:location", () => {
           "const dir = import.meta.dir;",
           "const url = new URL(import.meta.url);",
           "loader.require(x);",
-          "const flags = { require: true, Worker: 1, plugin: 2 };",
-          "type Opts = { require?: boolean };",
+          "const flags = { require: true, Worker: 1, plugin: 2, module: 3 };",
+          "type Opts = { require?: boolean; module: string };",
+          "// module.require and process.mainModule are banned",
+          'const why = "module.require(x) and mainModule";',
+          "const name = spec.module;",
+          'import * as path from "node:module";',
+          'declare module "*.gz" {',
+          "  const path: string;",
+          "}",
           "worker.postMessage(x);",
           "const p = build.plugin;",
         ].join("\n"),

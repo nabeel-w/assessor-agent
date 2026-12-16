@@ -28,6 +28,7 @@ export function listManifests(repo: Repo): Manifest[] {
   const workspaceManifests = WORKSPACE_ROOTS.flatMap((root) =>
     [...repo.listDir(root)]
       .sort()
+      .filter((name) => repo.isDir(`${root}/${name}`))
       .map((name) => `${root}/${name}/package.json`)
       .filter((path) => repo.readText(path) !== undefined),
   );
