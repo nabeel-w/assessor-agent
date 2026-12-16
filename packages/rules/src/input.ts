@@ -1,4 +1,4 @@
-import type { Chunk, EvidenceFile } from "@aa/core";
+import type { Chunk, ConfirmedColumnMapping, EvidenceFile } from "@aa/core";
 
 /**
  * What the rules read: the engagement's evidence, decrypted in memory only (BUILD-SPEC,
@@ -10,6 +10,8 @@ import type { Chunk, EvidenceFile } from "@aa/core";
 export interface RuleInput {
   /** Every evidence file with its text, in the order ingest stored them. */
   readonly documents: readonly RuleDocument[];
+  /** FR-42: the column mappings the assessor confirmed, one per control spreadsheet. */
+  readonly columnMappings?: readonly ConfirmedColumnMapping[];
 }
 
 /** One evidence file and its chunks, in order. */

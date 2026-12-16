@@ -11,6 +11,7 @@ throw.
 | `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory. `ownLines(document)` gives a file's own text as trimmed lines. |
 | `src/load.ts` | `loadRuleInput(store)`: the `RuleInput` of an unlocked engagement. |
 | `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. |
+| `src/own-text.ts` | `pagedLines(document)`: a file's own lines with their page, each once (the lines neighbouring chunks share are dropped); `isTabular(document)`. |
 | `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark). Reuse it; do not parse front pages again. |
 | `src/run.ts` | FR-50: `runRules` and `runTask`. A task runs every rule first, then its model step (if any) with the rule outputs; its engine record lists which engine made each part. |
 | `src/views/` | `toMarkdown(outputs)` and `toXlsx(outputs)`: the two views every rule gets for free. |
@@ -57,6 +58,8 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | Rule | File | Finds |
 |---|---|---|
 | FR-40 Evidence register | `src/rules/evidence-register.ts` | one row per file with its front-page facts and protective marking; `duplicate` (byte-for-byte, or the same text in another file) and `draft` findings |
+| FR-42 Client control matrix | `src/rules/control-matrix.ts` | the client's control spreadsheet, in its own columns, as one row per control with its ISM id (`control-columns.ts` proposes the column mapping; `RuleInput.columnMappings` holds the assessor's confirmed one); `id-normalised` findings |
+| FR-44 Cross-references | `src/rules/cross-references.ts` | every "document X, section Y" followed to its section (`references.ts`), quoting what it says; `reference-missing` and `reference-unsupported` findings |
 | FR-50 Engine record | `src/run.ts` | which engine produced each step of a task, and how it ended |
 
 ## Data handling

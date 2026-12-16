@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
-import type { EvidenceRegisterRow, FileLabel, RuleFinding, RuleFindingLabel } from "@aa/core";
+import type { EvidenceRegisterRow, FileLabel } from "@aa/core";
 import { evidenceRegister, type RuleOutput } from "@aa/rules";
+import { expectLabelledFindings } from "./golden.ts";
 import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
 
 /**
@@ -18,24 +19,9 @@ beforeAll(async () => {
   register = unwrap(await evidenceRegister.run(pack.input));
 }, 60_000);
 
-/** A finding as the labels compare it: pack paths, no free-text detail. */
-const comparable = (finding: RuleFinding | RuleFindingLabel) => ({
-  ruleId: finding.ruleId,
-  kind: finding.kind,
-  subject: packPath(finding.subject),
-  paths: finding.paths.map(packPath),
-  quotes: finding.quotes.map((quote) => ({ path: packPath(quote.path), quote: quote.quote })),
-});
-
-const sortedJson = (items: readonly unknown[]) => items.map((item) => JSON.stringify(item)).sort();
-
 describe("FR-40 evidence register on the synthetic pack", () => {
   test("its findings are the labelled FR-40 findings", () => {
-    const expected = pack.labels.findings.filter((finding) => finding.ruleId === "FR-40");
-    expect(expected.length).toBeGreaterThan(0);
-    expect(sortedJson(register.findings.map(comparable))).toEqual(
-      sortedJson(expected.map(comparable)),
-    );
+    expectLabelledFindings(pack, register);
   });
 
   test("it lists every file once", () => {
