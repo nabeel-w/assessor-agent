@@ -32,21 +32,21 @@ export interface IngestInput {
   /** Parses one file: `sandboxParser` in the product. */
   readonly parse: EvidenceParser;
   /** The media type a file name claims, sent with its bytes; without it no file claims any. */
-  readonly claimMediaType?: MediaTypeClaim;
+  readonly claimMediaType?: MediaTypeClaim | undefined;
   /** The classification of this evidence (FR-12); by default the engagement's own. */
-  readonly label?: Classification;
+  readonly label?: Classification | undefined;
   /** Who supplied it (FR-12), as the assessor typed it. */
-  readonly suppliedBy?: string;
-  readonly includeHidden?: boolean;
+  readonly suppliedBy?: string | undefined;
+  readonly includeHidden?: boolean | undefined;
   /**
    * Files larger than this are copied and hashed as a stream but not parsed (recorded as failed,
    * `input_too_large`); it must match the parser's input limit. By default the sandbox's 200 MB.
    */
-  readonly maxParseBytes?: number;
-  readonly clock?: ClockPort;
+  readonly maxParseBytes?: number | undefined;
+  readonly clock?: ClockPort | undefined;
   /** Stops the run before its next file; the files done so far stay stored. */
-  readonly signal?: AbortSignal;
-  readonly onProgress?: (progress: IngestProgress) => void;
+  readonly signal?: AbortSignal | undefined;
+  readonly onProgress?: ((progress: IngestProgress) => void) | undefined;
 }
 
 const BAD_SUPPLIER = aaError(

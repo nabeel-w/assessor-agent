@@ -19,11 +19,13 @@ export const NO_CLAIM: MediaType = "application/octet-stream";
 
 /**
  * The most text one file may send back from the parse child. The sandbox's own cap is 256 MiB,
- * but the parent holds a reply several times over while it decodes, checks and chunks it, which
- * at that size alone would break ingest's 600 MB budget (principle P6; #86, #89). A file whose
- * text is longer fails with `output_limit` and is recorded as failed; its encrypted copy is kept.
+ * but the parent holds a reply several times over while it decodes, checks, chunks and seals it
+ * (about 4 MB of memory for each MB of text, measured), on top of the 130 MB an unlock leaves
+ * behind (Argon2id), so 32 MiB keeps one file's peak near 350 MB with its parse child, inside
+ * ingest's 600 MB budget (principle P6; #86, #89). A file with more text fails with
+ * `output_limit` and is recorded as failed; its encrypted copy is kept.
  */
-export const INGEST_OUTPUT_BYTES = 64 * MiB;
+export const INGEST_OUTPUT_BYTES = 32 * MiB;
 
 /** The parser ingest uses: each file in its own sandbox child, with ingest's output cap. */
 export function sandboxParser(options: SandboxOptions): EvidenceParser {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { unwrap } from "@aa/audit/testing";
-import { sandboxParser } from "#src/index.ts";
+import { MiB } from "@aa/core";
+import { INGEST_OUTPUT_BYTES, sandboxParser } from "#src/index.ts";
 import { evidenceFolder, ingest, ingestEngagement, storedFiles } from "./support/engagement.ts";
 
 const command: [string, ...string[]] = [
@@ -29,5 +30,16 @@ describe("ingestEvidence through the real sandbox", () => {
     ]);
     const files = await storedFiles(engagement);
     expect(files.get("evidence/a.txt")?.parseStatus).toBe("parsed");
+  });
+
+  test("by default refuses a file whose text is over ingest's 32 MiB output cap", async () => {
+    const engagement = await ingestEngagement();
+    const root = await evidenceFolder({ "huge.txt": "HUGE synthetic", "small.txt": "MUCH text" });
+    const report = unwrap(await ingest(engagement, root, { parse: sandboxParser({ command }) }));
+    expect(INGEST_OUTPUT_BYTES).toBe(32 * MiB);
+    expect(report).toMatchObject({ stored: 2 });
+    expect(report.problems).toEqual([
+      { path: "evidence/huge.txt", status: "failed", reason: "output_limit" },
+    ]);
   });
 });
