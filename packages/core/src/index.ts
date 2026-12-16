@@ -34,6 +34,7 @@ export * from "#src/schemas/ism.ts";
 export * from "#src/schemas/matrix-lint.ts";
 export * from "#src/schemas/model-provider.ts";
 export * from "#src/schemas/model-report.ts";
+export * from "#src/schemas/proposal.ts";
 export * from "#src/schemas/records.ts";
 export * from "#src/schemas/rules.ts";
 export * from "#src/schemas/rules-annex.ts";

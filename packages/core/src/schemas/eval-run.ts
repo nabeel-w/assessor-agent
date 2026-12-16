@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { PackPath, RuleFindingKind } from "#src/schemas/eval-labels.ts";
 import { IsmId } from "#src/schemas/ism.ts";
+import { GuardName } from "#src/schemas/proposal.ts";
 import { Count, IsoInstant } from "#src/schemas/records.ts";
 
 /**
@@ -10,17 +11,6 @@ import { Count, IsoInstant } from "#src/schemas/records.ts";
  * rules-only run) writes one `EvalRun` as JSON; the harness scores it against the labels. Every
  * citation names a pack file by its path, so a runner maps its span ids back to pack paths.
  */
-
-/** The guards that check a proposal before it is recorded (BUILD-SPEC, Agent loop, Verify; P5-T2). */
-export const GuardName = z.enum([
-  "citation-exists",
-  "quote-match",
-  "vocabulary",
-  "evidence-quality",
-  "unsupported-effective",
-  "injection",
-]);
-export type GuardName = z.infer<typeof GuardName>;
 
 /** One guard's verdict on one attempt at a proposal; a failed first attempt is retried once. */
 export const GuardCheck = z.strictObject({
