@@ -5,6 +5,7 @@ import { throwingLlm } from "@aa/core/testing";
 import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
 import { labelledFindings } from "./golden.ts";
+import { modelStep } from "./model-step.ts";
 import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
 /**
@@ -17,18 +18,6 @@ let pack: PackRun;
 beforeAll(async () => {
   pack = await ingestPack();
 }, 60_000);
-
-/** A model step that asks the stubbed client, as a P5 task's step would. */
-function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
-  return {
-    step: "Gap proposals",
-    engine: { kind: "model", model: "stub", promptVersion: unwrap(promptVersion("gaps@1")) },
-    run: async () => {
-      const reply = await llm.chat({ messages: [{ role: "user", content: "synthetic" }] });
-      return reply.ok ? { ok: true, value: reply.value.content ?? "" } : reply;
-    },
-  };
-}
 
 /** The labelled findings of every rule in `RULES` (two rules may share a requirement id). */
 const allLabelled = () =>

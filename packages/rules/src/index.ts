@@ -38,13 +38,17 @@ export {
   controlCoverage,
   controlMatrix,
   crossReferences,
+  DEFAULT_HOUSE_STYLE,
   documentSet,
   documentsReviewed,
   evidenceRegister,
+  interviewPacks,
+  justificationWording,
   lintErrors,
   matrixLint,
   RULES,
   redactionCheck,
+  rfiLog,
 } from "#src/rules/index.ts";
 export {
   type ModelStep,

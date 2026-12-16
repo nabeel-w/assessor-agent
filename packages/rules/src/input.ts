@@ -1,4 +1,12 @@
-import type { Chunk, ConfirmedColumnMapping, EvidenceFile, LintRuleSet } from "@aa/core";
+import type {
+  Chunk,
+  ConfirmedColumnMapping,
+  EvidenceFile,
+  InterviewQuestion,
+  JustificationInput,
+  LintRuleSet,
+  RfiLogInput,
+} from "@aa/core";
 import type { CoverageInput } from "#src/rules/control-coverage.ts";
 import type { DocumentSetInput } from "#src/rules/document-set.ts";
 
@@ -20,6 +28,12 @@ export interface RuleInput {
   readonly columnMappings?: readonly ConfirmedColumnMapping[];
   /** The firm's matrix lint rule set (FR-48), from its configuration; the built-in checks alone if absent. */
   readonly lintRules?: LintRuleSet;
+  /** FR-45: the requests for information raised so far, and the day of the chase list. */
+  readonly rfiLog?: RfiLogInput | undefined;
+  /** FR-46: the open questions for interviews, by role, from gaps and the agent's proposals. */
+  readonly interviews?: readonly InterviewQuestion[] | undefined;
+  /** FR-47: the controls whose justification is worded in the firm's house style. */
+  readonly justifications?: JustificationInput | undefined;
 }
 
 /** One evidence file and its chunks, in order. */

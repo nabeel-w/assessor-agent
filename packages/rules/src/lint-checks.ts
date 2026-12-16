@@ -5,6 +5,7 @@ import {
   type LintSeverity,
 } from "@aa/core";
 import type { ControlRow } from "#src/control-columns.ts";
+import { evenText } from "#src/text.ts";
 
 /**
  * The checks of matrix lint (FR-48, PRD task 12): the built-in ones, and the firm's own made from
@@ -44,8 +45,6 @@ const OUTCOMES = AssessmentOutcome.options;
 /** The framework's outcome a cell names, in any case. */
 const outcomeOf = (cell: string) => OUTCOMES.find((o) => o.toLowerCase() === cell.toLowerCase());
 
-const sameText = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
-
 /** The row's control, as lint names it in a message: its ISM id, else as written. */
 export const controlName = (row: ControlRow) => row.ismId ?? row.writtenAs;
 
@@ -79,9 +78,9 @@ const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
   },
 
   "copied-justification": (row, rows) => {
-    const text = sameText(row.cells.justification);
+    const text = evenText(row.cells.justification);
     if (text.length < MIN_COPIED) return undefined;
-    const original = rows.find((other) => sameText(other.cells.justification) === text);
+    const original = rows.find((other) => evenText(other.cells.justification) === text);
     return original === undefined || original === row
       ? undefined
       : {

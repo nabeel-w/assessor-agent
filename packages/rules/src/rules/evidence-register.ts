@@ -3,6 +3,7 @@ import { ownLines, type RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata } from "#src/metadata.ts";
 import { inPathOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
+import { evenText } from "#src/text.ts";
 
 /**
  * FR-40, PRD task 1: the evidence register. One row per evidence file with the facts its front
@@ -19,8 +20,7 @@ const MIN_SAME_TEXT = 200;
 const pathOf = (document: RuleDocument) => document.file.originalPath;
 
 /** The file's own text with case and white space evened out, for spotting a re-saved copy. */
-const sameText = (document: RuleDocument) =>
-  ownLines(document).join(" ").replace(/\s+/g, " ").toLowerCase();
+const sameText = (document: RuleDocument) => evenText(ownLines(document).join(" "));
 
 /** Groups of two or more documents with the same key, the original first. */
 function groupsBy(

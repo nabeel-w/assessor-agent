@@ -28,6 +28,7 @@ export * from "#src/schemas/eval-labels.ts";
 export * from "#src/schemas/eval-report.ts";
 export * from "#src/schemas/eval-run.ts";
 export * from "#src/schemas/export-checks.ts";
+export * from "#src/schemas/fieldwork.ts";
 export * from "#src/schemas/ingest.ts";
 export * from "#src/schemas/ism.ts";
 export * from "#src/schemas/matrix-lint.ts";

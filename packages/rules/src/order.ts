@@ -11,3 +11,7 @@ export const originalFirst = (a: string, b: string): number => a.length - b.leng
 /** Documents in path order, the order every rule lists files in. */
 export const inPathOrder = (documents: readonly RuleDocument[]): RuleDocument[] =>
   [...documents].sort((a, b) => inOrder(a.file.originalPath, b.file.originalPath));
+
+/** The distinct values, in code-unit order. */
+export const distinctSorted = (values: Iterable<string>): string[] =>
+  [...new Set(values)].sort(inOrder);
