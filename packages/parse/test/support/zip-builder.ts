@@ -128,3 +128,21 @@ export function repeatLastRecord(zip: Uint8Array, copies: number): Uint8Array {
 /** A zip of one entry whose central record is there `copies` times: see `repeatLastRecord`. */
 export const overlappingZip = (data: Uint8Array, copies: number): Uint8Array =>
   repeatLastRecord(buildZip([{ name: "a.txt", data }]), copies);
+
+/**
+ * `zip` (as `buildZip` writes it) with its first central record taken out: the first entry's local
+ * record and data stay where they were, so a streaming reader still finds it, but the directory
+ * no longer lists it.
+ */
+export function dropFirstRecord(zip: Uint8Array): Uint8Array {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const endAt = zip.byteLength - 22;
+  const directoryAt = view.getUint32(endAt + 16, true);
+  const recordEnd = directoryAt + 46 + view.getUint16(directoryAt + 28, true);
+  const end = zip.slice(endAt);
+  const endView = new DataView(end.buffer);
+  endView.setUint16(8, view.getUint16(endAt + 8, true) - 1, true);
+  endView.setUint16(10, view.getUint16(endAt + 10, true) - 1, true);
+  endView.setUint32(12, endAt - recordEnd, true);
+  return concat([zip.subarray(0, directoryAt), zip.subarray(recordEnd, endAt), end]);
+}

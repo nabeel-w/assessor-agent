@@ -1,13 +1,12 @@
+import { LOCAL_BYTES, LOCAL_SIGNATURE } from "#src/zip/local-header.ts";
 import type { ZipItem } from "#src/zip/verify.ts";
+import { U32_MAX } from "#src/zip/zip64.ts";
 
-const LOCAL_SIGNATURE = 0x04034b50;
 const CENTRAL_SIGNATURE = 0x02014b50;
 const EOCD_SIGNATURE = 0x06054b50;
-const LOCAL_BYTES = 30;
 const CENTRAL_BYTES = 46;
 const EOCD_BYTES = 22;
 const U16_MAX = 0xffff;
-const U32_MAX = 0xffffffff;
 /** "Version needed to extract" 2.0: deflate, folders, no Zip64. */
 const VERSION = 20;
 /** Flags kept: the deflate option bits 1 and 2, and the UTF-8 flag (bit 11). Bit 3 never is. */

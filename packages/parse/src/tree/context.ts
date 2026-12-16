@@ -14,11 +14,12 @@ export interface ContainerContext {
   readonly budget: ExpansionBudget;
   /**
    * Sniffs, parses and records one file inside, with everything inside it in turn. A file whose
-   * name is unsafe is recorded as refused and not read. Returns an error only when a hard limit
-   * breaks, which ends the whole parse; a child that fails otherwise is recorded as failed.
+   * name is unsafe or undecodable is read all the same, recorded under `entry-N` with its name
+   * withheld. Returns an error only when a hard limit breaks, which ends the whole parse; a child
+   * that fails otherwise is recorded as failed.
    */
   addChild(child: ChildFile): Promise<Result<void>>;
-  /** Records a file inside that is not read: refused instead if its name is unsafe. */
+  /** Records a file inside that is not read, under `entry-N` if its name is withheld. */
   recordUnread(name: string | undefined, status: Exclude<EntryStatus, "parsed">): Result<void>;
 }
 
