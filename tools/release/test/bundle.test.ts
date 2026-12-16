@@ -31,8 +31,12 @@ describe("bundle layout", () => {
     expect(missingFiles(requiredFiles())).toEqual([]);
   });
 
-  test("ships the install guide and the model setup guide from docs/", async () => {
-    expect(BUNDLE_DOCS.map((doc) => doc.target)).toEqual(["INSTALL.md", "MODEL-SETUP.md"]);
+  test("ships the install, model setup and support guides from docs/", async () => {
+    expect(BUNDLE_DOCS.map((doc) => doc.target)).toEqual([
+      "INSTALL.md",
+      "MODEL-SETUP.md",
+      "SUPPORT.md",
+    ]);
     for (const doc of BUNDLE_DOCS) {
       expect(await Bun.file(join(REPO_ROOT, doc.source)).exists()).toBe(true);
     }

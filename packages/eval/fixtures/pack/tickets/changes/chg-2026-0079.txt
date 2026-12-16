@@ -1,0 +1,12 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Change ticket: CHG-2026-0079
+Title: Apply vendor security update VSU-2026-079
+Type: Security patch
+Severity: High
+Systems: ws-001 to ws-020
+Vendor release date: 2026-11-17
+Requested by: Casey Lindqvist
+Approved by: Sam Okonkwo-Vale, change board, 2026-11-18
+Implemented: 2026-11-25
+Result: Successful
+Notes: Patched 8 days after the vendor released the update.

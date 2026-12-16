@@ -9,6 +9,7 @@ import { registerIngest } from "#src/commands/ingest.ts";
 import { registerInit } from "#src/commands/init.ts";
 import { registerModel } from "#src/commands/model.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
+import { registerSupport } from "#src/commands/support.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
 import type { Env } from "#src/data-root.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
@@ -52,6 +53,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerAudit(program, deps);
   registerControls(program, deps.assets);
   registerDoctor(program, deps);
+  registerSupport(program);
   registerParseWorker(program);
   return program;
 }

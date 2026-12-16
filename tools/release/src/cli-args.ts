@@ -22,7 +22,7 @@ export const USAGE = `usage: bun tools/release/src/cli.ts <command>
   sbom [--out <dir>]                write the CycloneDX SBOM
   licences [--out <dir>]            write the licence report, licence texts and third-party notices;
                                     fails on a disallowed or missing package
-  bundle [--out <dir>]              add the install and model setup guides to a built release
+  bundle [--out <dir>]              add the install, model setup and support guides to a release
                                     folder; fails unless every target, the SBOM and licences are in it
   checksums [--out <dir>]           write <dir>/SHA256SUMS over every file in <dir>
   compare <SHA256SUMS> <SHA256SUMS> fail unless the two checksum files list the same files and hashes

@@ -1,0 +1,32 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 899 >>
+stream
+BT /F1 12 Tf 72 760 Td (SYNTHETIC EVALUATION DATA - fictional organisation, not real client information) Tj 0 -16 Td (Quillfeather Synthetic Services) Tj 0 -16 Td (Business Continuity and Disaster Recovery Plan) Tj 0 -16 Td (Document ID: BCP-001) Tj 0 -16 Td (Version: 1.0) Tj 0 -16 Td (Status: Approved) Tj 0 -16 Td (Approved: 2026-05-11) Tj 0 -16 Td (Next review due: 2027-05-11) Tj 0 -16 Td (Owner: Sam Okonkwo-Vale, IT Operations Manager) Tj 0 -16 Td (1 Recovery objectives) Tj 0 -16 Td (The case database must be recovered within 8 hours with no more than 24 hours of data) Tj 0 -16 Td (lost.) Tj 0 -16 Td (2 Exercises) Tj 0 -16 Td (The disaster recovery exercise in May 2026 restored the case database from backup to the) Tj 0 -16 Td (second site in 3 hours and 40 minutes.) Tj 0 -16 Td (3 Contacts) Tj 0 -16 Td (The IT Operations Manager leads recovery and keeps the call tree current.) Tj ET
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000185 00000 n 
+0000000311 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1261
+%%EOF

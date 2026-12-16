@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0012
+Requested for: Oakley Pemberton
+Access: Server administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-05-08
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-05-09
+Account created: 2026-05-10

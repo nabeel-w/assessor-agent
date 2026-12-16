@@ -38,6 +38,7 @@ Assessor Agent takes on the repetitive, rule-following work deterministically, u
 | `aa export --out <path>` | Controls matrix (XLSX) and report drafts (DOCX, Markdown) | no |
 | `aa seal` / `aa audit verify` | Sign the engagement and verify it offline | no |
 | `aa doctor` | Check platform, keychain, SQLite and model endpoint | no |
+| `aa support` | Prepare an issue report with no client data; nothing is sent | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 
 Every command supports `--json` and stable exit codes (0 success, 1 user error, 2 security refusal, 3 internal error).
@@ -96,6 +97,7 @@ docs/                build spec, PRD, implementation plan, decision records
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md): why TypeScript on Bun, and the milestones.
 - [Model providers](docs/providers.md): pointing `aa` at a local model server, or at a hosted provider by API key (NC engagements only).
 - [Model server setup](docs/model-setup.md): installing a local model server offline.
+- [Getting help during the pilot](docs/pilot-support.md) and the [pilot checklist](docs/pilot-checklist.md).
 - [Decision records](docs/decisions/).
 
 ## Contributing

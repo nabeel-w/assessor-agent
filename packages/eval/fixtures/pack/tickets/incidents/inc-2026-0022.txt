@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0022
+Category: Repeated account lockouts
+Severity: Low
+Detected: 2026-08-20 17:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-08-20 17:20
+Resolution: Contained and closed; no data was affected.

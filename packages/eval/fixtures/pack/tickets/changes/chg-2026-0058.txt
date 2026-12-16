@@ -1,0 +1,12 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Change ticket: CHG-2026-0058
+Title: Apply vendor security update VSU-2026-058
+Type: Security patch
+Severity: Critical
+Systems: db-01 to db-06
+Vendor release date: 2026-08-25
+Requested by: Casey Lindqvist
+Approved by: Sam Okonkwo-Vale, change board, 2026-08-26
+Implemented: 2026-09-05
+Result: Successful
+Notes: Patched 11 days after the vendor released the update.

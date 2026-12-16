@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0001
+Category: Malware alert on a workstation
+Severity: Medium
+Detected: 2026-01-22 16:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-01-22 16:34
+Resolution: Contained and closed; no data was affected.

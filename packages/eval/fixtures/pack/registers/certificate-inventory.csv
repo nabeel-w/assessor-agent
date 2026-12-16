@@ -1,0 +1,6 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Certificate,Issuer,Expires,Owner
+portal.qss.example,Example Public CA,2027-04-30,Drew Moreau-Patel
+api.qss.example,Example Public CA,2027-02-11,Drew Moreau-Patel
+reports.qss.example,Example Public CA,2026-10-14,Drew Moreau-Patel
+logs.qss.example,QSS internal CA,2028-01-09,Taylor Brandvold
