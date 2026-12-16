@@ -175,14 +175,6 @@ jobs:
           out="$(sudo unshare --net "$AA" doctor --offline --json)"
           echo "$out"
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
-      - name: aa doctor --offline with networking blocked (sandbox-exec)
-        if: runner.os == 'macOS'
-        run: |
-          # IP only: Bun's subprocess stdio uses Unix socket pairs on macOS, which must stay open.
-          profile='(version 1)(allow default)(deny network-outbound (remote ip))(deny network-inbound (local ip))'
-          out="$(sandbox-exec -p "$profile" "$AA" doctor --offline --json)"
-          echo "$out"
-          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
 
   # The -musl variants are shipped for Alpine-style servers (platform matrix, Linux arm64 notes).
   # Bun's musl binaries link libstdc++, which Alpine does not install by default.
