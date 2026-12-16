@@ -14,7 +14,9 @@ import { parseEml } from "#src/email/eml-parser.ts";
 import { parseMsg } from "#src/email/msg-parser.ts";
 import { type LeafParser, PASS_THROUGH_GUARD } from "#src/leaf.ts";
 import { markdownParser } from "#src/markdown.ts";
-import { MEDIA } from "#src/media-types.ts";
+import { MEDIA, OCR_MEDIA_TYPES } from "#src/media-types.ts";
+import type { OcrEngine } from "#src/ocr/engine.ts";
+import { imageLeafParsers } from "#src/ocr/image-parser.ts";
 import { pdfParser } from "#src/pdf.ts";
 import { resolveMediaType } from "#src/sniff.ts";
 import { textPlainParser } from "#src/text-plain.ts";
@@ -38,6 +40,14 @@ export const LEAF_PARSERS: readonly LeafParser[] = [
   docxParser,
   xlsxParser,
 ];
+
+/**
+ * The leaf parsers the parse worker registers: the built-in ones, and with an OCR engine (the
+ * OCR pack) the image leaves too. Without one, images are recorded as `needs_ocr`.
+ */
+export function parseLeaves(ocr?: OcrEngine): readonly LeafParser[] {
+  return ocr === undefined ? LEAF_PARSERS : [...LEAF_PARSERS, ...imageLeafParsers(ocr)];
+}
 
 /** Parsers of files that hold other files. */
 export const CONTAINER_PARSERS: ReadonlyMap<MediaType, ContainerParser> = new Map([
@@ -63,22 +73,25 @@ export async function parseFileBytes(
     budget: new ExpansionBudget(limits, bytes.byteLength),
     containers: CONTAINER_PARSERS,
     leaves: new Map(leaves.map((parser) => [parser.mediaType, parser])),
-    leafContext: { guard },
+    leafContext: { guard, limits },
   };
   const resolved = resolveMediaType(bytes, declared, canParse(walk));
   const parsed = await parseResolved(bytes, resolved, walk, []);
   if (!parsed.ok) return parsed;
-  const { segments, entries } = parsed.value;
+  const { status, segments, entries } = parsed.value;
+  const head = status === "needs_ocr" ? { ...resolved, status } : resolved;
   return ok(
     walk.containers.has(resolved.mediaType) || entries.length > 0
-      ? { ...resolved, segments, entries }
-      : { ...resolved, segments },
+      ? { ...head, segments, entries }
+      : { ...head, segments },
   );
 }
 
 /**
  * The parsers the sandbox worker registers: one per media type that can be claimed, each of
- * which sniffs the bytes it is given rather than trusting the claim it was chosen by. The parse
+ * which sniffs the bytes it is given rather than trusting the claim it was chosen by. Image types
+ * can be claimed with or without the OCR pack, so a build without it still answers `needs_ocr`
+ * for a declared image. The parse
  * child passes the sandbox's `failOnStrayRejection` as `guard` (apps/cli, parse-worker); the
  * pass-through default watches for nothing and is for this package's tests.
  */
@@ -90,6 +103,7 @@ export function createParsers(
   const claimable = new Set<MediaType>([
     ...leaves.map((parser) => parser.mediaType),
     ...CONTAINER_PARSERS.keys(),
+    ...OCR_MEDIA_TYPES,
     MEDIA.unknown,
   ]);
   return [...claimable].map((mediaType) => ({

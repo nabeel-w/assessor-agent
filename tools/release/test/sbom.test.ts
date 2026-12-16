@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { REPO_ROOT } from "@aa/tools-build/run";
+import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
 import { readInventory } from "#src/inventory.ts";
-import { disallowed, formatLicenceReport } from "#src/licence-report.ts";
+import {
+  disallowed,
+  embeddedLicences,
+  formatLicenceReport,
+  LICENCE_TEXTS,
+} from "#src/licence-report.ts";
 import { buildSbom, formatSbom, integrityHash, npmPurl, runtimePurl } from "#src/sbom.ts";
 import { fixtureRepo, sri } from "./support.ts";
 
@@ -76,6 +84,34 @@ describe("buildSbom", () => {
 describe("licence report", () => {
   test("matches the golden report", async () => {
     expect(formatLicenceReport(PRODUCT, RUNTIME, packages())).toBe(await golden("LICENCES.md"));
+  });
+
+  test("lists embedded data under its own licence, with the text shipped beside it", () => {
+    const record = {
+      package: "ocr-data",
+      version: "1.0.0",
+      file: "eng.gz",
+      importedBy: "packages/assets/src/embedded.ts",
+      sha256: "0",
+      licence: "Apache-2.0",
+      source: "synthetic",
+    };
+    const report = formatLicenceReport(PRODUCT, RUNTIME, packages(), [record]);
+    expect(report).toContain(
+      "| ocr-data | 1.0.0 | eng.gz | Apache-2.0 | LICENCE-Apache-2.0.txt |\n",
+    );
+    expect(embeddedLicences([record, { ...record, file: "osd.gz" }])).toEqual(["Apache-2.0"]);
+  });
+
+  test("ships the canonical Apache-2.0 text, and a text for every embedded data licence", async () => {
+    for (const spdx of embeddedLicences(EMBEDDED_DATA)) {
+      expect(LICENCE_TEXTS.has(spdx)).toBe(true);
+    }
+    const apache = await Bun.file(join(REPO_ROOT, LICENCE_TEXTS.get("Apache-2.0") ?? "")).bytes();
+    // SHA-256 of https://www.apache.org/licenses/LICENSE-2.0.txt
+    expect(new Bun.CryptoHasher("sha256").update(apache).digest("hex")).toBe(
+      "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    );
   });
 
   test("flags installed packages whose licence is not allowed", () => {

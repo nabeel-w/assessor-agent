@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { bundledAssets, createAssetReader } from "@aa/assets";
 import { classifyLibc } from "#src/doctor/libc.ts";
+import { checkOcr } from "#src/doctor/ocr-check.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
 import {
   computeDoctorReport,
@@ -20,6 +22,7 @@ const input: DoctorInput = {
   env: {},
   homedir: "/home/alex",
   sandbox: { name: "sandbox", status: "ok", detail: "parse worker answered" },
+  ocr: { name: "ocr", status: "ok", detail: "self-test image read" },
 };
 
 describe("computeDoctorReport", () => {
@@ -40,10 +43,18 @@ describe("computeDoctorReport", () => {
 
   test("includes the parse sandbox check and flags a failed check", () => {
     const report = computeDoctorReport(input);
-    expect(report.checks.map((c) => c.name)).toEqual(["keychain", "sqlite", "sandbox", "endpoint"]);
+    expect(report.checks.map((c) => c.name)).toEqual([
+      "keychain",
+      "sqlite",
+      "sandbox",
+      "ocr",
+      "endpoint",
+    ]);
     expect(hasFailedCheck(report)).toBe(false);
     const failed: DoctorCheck = { name: "sandbox", status: "failed", detail: "worker failed" };
     expect(hasFailedCheck(computeDoctorReport({ ...input, sandbox: failed }))).toBe(true);
+    const ocr: DoctorCheck = { name: "ocr", status: "failed", detail: "wrong text" };
+    expect(hasFailedCheck(computeDoctorReport({ ...input, ocr }))).toBe(true);
   });
 
   test("skips the endpoint check offline and defers it online", () => {
@@ -103,5 +114,29 @@ describe("sandbox check", () => {
       status: "failed",
       detail: "memory watchdog cannot read process memory",
     });
+  });
+});
+
+describe("OCR check", () => {
+  test("is skipped in a build without the OCR pack", async () => {
+    const check = await checkOcr({
+      command: ["/nonexistent/aa", "__parse"],
+      assets: createAssetReader({}),
+    });
+    expect(check).toEqual({
+      name: "ocr",
+      status: "skipped",
+      detail: "no OCR pack in this build; images are recorded as needing OCR",
+    });
+  });
+
+  test("fails when the parse worker cannot start", async () => {
+    const check = await checkOcr({
+      command: ["/nonexistent/aa", "__parse"],
+      assets: bundledAssets,
+    });
+    expect(check.name).toBe("ocr");
+    expect(check.status).toBe("failed");
+    expect(check.detail).toStartWith("OCR self-test failed");
   });
 });

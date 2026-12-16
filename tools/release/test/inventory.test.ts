@@ -72,7 +72,12 @@ describe("readInventory", () => {
 
   test("is undefined without a bun.lock", () => {
     expect(
-      readInventory({ readText: () => undefined, listDir: () => [], isDir: () => false }),
+      readInventory({
+        readText: () => undefined,
+        readBytes: () => undefined,
+        listDir: () => [],
+        isDir: () => false,
+      }),
     ).toBe(undefined);
   });
 });

@@ -61,7 +61,7 @@ Six targets, all first class. A feature is not done until it passes on all six.
 **Build rules**
 
 - Bun version pinned in `.bun-version` and `package.json` `engines` (at least 1.4.4). Upgrades are their own pull request with a full six-platform run.
-- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour.
+- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour. Since P2-T5 (#77) `tools/build` runs the same options through `Bun.build` in process, adding the OCR worker thread's script as a second entrypoint (`ocr-worker.js` next to the entry) and a plugin that compiles in tesseract.js-core's inlined-WASM builds (one SIMD, one plain). It is the one build runner: `bun run build:*` call it in process, and `tools/release` runs it in a child process with its own output folder and reproducible environment. The build sets `root` to the repo root and defines `import.meta.url`, `import.meta.dir` and the other module-location globals (and CommonJS `__filename`/`__dirname`) to the binary's embedded root, so no build-machine path is compiled in and two checkouts in different folders build identical binaries; product code must not depend on its own source path.
 - Do not use Bun's experimental `--aot` mode; it cannot cross-compile.
 - **No native addons (****`.node`**** files) and no ****`bun:ffi`**** in product code.** They break cross-compiling or need per-platform shared libraries. The only exception is the optional OS memory-limit helper described in the Security section, and only after a separate decision.
 - Embedded assets (ISM OSCAL snapshot, OCR language data, report templates) are added with `with { type: "file" }` imports and read through one `assets` module.
@@ -98,7 +98,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | DOCX write | docx | 9.16.2 | MIT | Standard choice |  |
 | Zip | fflate | 0.8.4 | MIT | Streaming, makes zip-bomb caps easy | yauzl |
 | Email | postal-mime (.eml), @kenjiuno/msgreader (.msg) | 4.2.1 / 1.29.0 | MIT-0 / Apache-2.0 | Cheap, pure JavaScript (verify in compiled binary) |  |
-| OCR (optional pack) | tesseract.js with bundled `eng` data | 7.0.0 | Apache-2.0 | Only pure-WASM OCR; must never download (verify offline start) |  |
+| OCR (optional pack) | tesseract.js with bundled `eng` data (`@tesseract.js-data/eng` 1.0.0, `4.0.0_best_int`, SHA-256 recorded in tools/checks; owner decision in #75) | 7.0.0 | Apache-2.0 | Only pure-WASM OCR; must never download (verify offline start) |  |
 | Logging | Own JSONL logger (about 100 lines) with redaction | own code |  | No worker threads, no secrets in logs | pino (worker threads) |
 | IDs, config, time | `Bun.randomUUIDv7()`, `Bun.TOML`, `Temporal` | built in |  | No dependencies | ulid, smol-toml, date-fns |
 | Lint and format | Biome | 2.6.11 | MIT | One fast tool | ESLint + Prettier |
@@ -129,7 +129,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
     "postal-mime": "4.2.1",
     "@kenjiuno/msgreader": "1.29.0"
   },
-  "optionalDependencies": { "tesseract.js": "7.0.0" },
+  "optionalDependencies": { "tesseract.js": "7.0.0", "@tesseract.js-data/eng": "1.0.0" },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "typescript": "7.0.2",
@@ -237,6 +237,7 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 - Each file is parsed by `aa __parse`, started with `Bun.spawn(process.execPath, ...)`, an empty environment except `AA_PARSE=1`, length-prefixed framing over stdin and stdout, a 60-second timeout with `SIGKILL`, and a watchdog that kills the child when RSS passes 512 MB.
 - Hard limits before parsing: 200 MB per file, 10,000 zip entries, 2 GB total uncompressed, compression ratio 100:1, nesting depth 3, 5,000 PDF pages.
   - *Note on the ratio grace (P2-T4, for the security owner to sign off):* the 100:1 ratio holds for each archive entry and for the whole parsed file, meaning everything inflated or decoded at every nesting level and from every attachment, measured against the file's own bytes. One grace of 100 KiB per parsed file (after Apache POI's `GRACE_ENTRY_SIZE`) lets tiny, repetitive files through, such as a sheet of blank cells. It is added once to the whole-file bound, and it is the only pool that entries above their own 100:1 draw their excess from, so it never multiplies with entries, archives or nesting: a file can never expand past 100 × its size + 100 KiB. Zip-based documents (DOCX, XLSX, PPTX) pass the same zip checks, with every part's real size measured, and their leaf parser is then given only a canonical copy rebuilt from the records that were checked (fresh local headers and directory, no extra fields, no data descriptors, no comment, never larger than the file), so the leaf's zip reader cannot find a directory, header or size the checks did not read. Layouts no honest writer produces (bytes between the directory and its end record, an end-record signature after the one used, two Zip64 fields in one record, local headers that disagree with their central record, a data-descriptor entry that claims no data) are refused outright. The limits cap bytes inflated, not text returned; P2-T6 should budget total segment text per file below the sandbox's 256 MiB output frame (see #89).
+- OCR limits per image (P2-T5): 20 million pixels and 16,384 pixels a side, read from the image's own header before anything decodes it, and 30 seconds of OCR. They bound one image, not the file's expansion: an image inside a zip or an email that breaks one is recorded as a `failed` entry and the files beside it are still read; an image parsed as the top file breaks a parse limit.
 - The parent validates every child response against its zod schema and drops anything that does not match.
 - OS-level limits (rlimit on Linux and macOS, a Job Object on Windows) through a small FFI helper are a later, separately approved step; until then the watchdog is the limit.
 

@@ -21,10 +21,11 @@
     "check:approved-deps": "bun tools/checks/src/cli.ts approved-deps",
     "check:licence": "bun tools/checks/src/cli.ts licence",
     "check:file-size": "bun tools/checks/src/cli.ts file-size",
+    "check:embedded-data": "bun tools/checks/src/cli.ts embedded-data",
     "check": "bun tools/checks/src/cli.ts all",
     "verify": "bun run typecheck && bun run lint && bun run test && bun run check",
     "aa": "bun apps/cli/src/main.ts",
-    "build:host": "bun build apps/cli/src/main.ts --compile --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/host/aa",
+    "build:host": "bun tools/build/src/build.ts --host",
     "build:all": "bun tools/build/src/build.ts --all",
     "build:target": "bun tools/build/src/build.ts --target",
     "release": "bun tools/release/src/cli.ts"
@@ -46,7 +47,8 @@
     "@kenjiuno/msgreader": "1.29.0"
   },
   "optionalDependencies": {
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "@tesseract.js-data/eng": "1.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

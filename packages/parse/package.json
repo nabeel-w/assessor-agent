@@ -6,6 +6,7 @@
   "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
   "exports": {
     ".": "./src/index.ts",
+    "./ocr-worker": "./src/ocr/ocr-worker.ts",
     "./testing": "./test/support/testing.ts"
   },
   "imports": {
@@ -18,6 +19,10 @@
     "hucre": "1.4.0",
     "mammoth": "1.13.1",
     "postal-mime": "4.2.1",
+    "tesseract.js": "7.0.0",
     "unpdf": "3.1.0"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/eng": "1.0.0"
   }
 }

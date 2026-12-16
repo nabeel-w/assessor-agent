@@ -59,7 +59,7 @@ describe("zip-based documents pass the zip checks before their leaf parser", () 
         budget: new ExpansionBudget(PARSE_LIMITS, bytes.byteLength),
         containers: CONTAINER_PARSERS,
         leaves: new Map([[odt, leaf.parser]]),
-        leafContext: { guard: PASS_THROUGH_GUARD },
+        leafContext: { guard: PASS_THROUGH_GUARD, limits: PARSE_LIMITS },
       };
       return { result: parseResolved(bytes, { mediaType: odt }, walk, []), calls: leaf.calls };
     };
