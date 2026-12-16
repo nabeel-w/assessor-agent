@@ -355,12 +355,34 @@ jobs:
           $program = (Resolve-Path $env:AA).Path
           New-NetFirewallRule -DisplayName "aa offline check" -Direction Outbound -Action Block -Program $program | Out-Null
           Get-NetFirewallRule -DisplayName "aa offline check" | Format-List DisplayName, Enabled, Action
+      # macOS: a pf rule drops every TCP and UDP packet sent by the user `nobody`, who runs aa.
+      # (A sandbox-exec profile cannot be used: the parse sandbox's memory watchdog runs the
+      # setuid `ps`, which a sandboxed process may not start.) curl as nobody proves the rule
+      # works: it connects before the rule is loaded and must fail after.
+      - name: block outbound networking for the user running aa (macOS pf)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/aa-bundle && mkdir -p /tmp/aa-bundle
+          cp -R SHA256SUMS "$TARGET" /tmp/aa-bundle/
+          chmod -R a+rX /tmp/aa-bundle
+          probe() { sudo -u nobody curl -sS --max-time 10 -o /dev/null https://github.com; }
+          probe
+          echo 'block drop out quick proto { tcp, udp } from any to any user nobody' > "$RUNNER_TEMP/aa-offline.pf"
+          sudo pfctl -E || true
+          sudo pfctl -a com.apple/aa-offline -f "$RUNNER_TEMP/aa-offline.pf"
+          sudo pfctl -a com.apple/aa-offline -s rules
+          if probe; then
+            echo "::error title=Offline install::the pf rule did not block networking for nobody"
+            exit 1
+          fi
+          echo "AA=/tmp/aa-bundle/$AA" >> "$GITHUB_ENV"
       - name: aa --version and aa doctor --offline with networking blocked
         run: |
           set -euo pipefail
           case "$RUNNER_OS" in
             Linux) offline=(sudo unshare --net) ;;
-            macOS) offline=(sandbox-exec -p '(version 1) (allow default) (deny network*)') ;;
+            macOS) offline=(sudo -u nobody env HOME=/tmp/aa-home TMPDIR=/tmp/) ;;
             Windows) offline=() ;;
           esac
           "${offline[@]}" "$AA" --version

@@ -74,7 +74,7 @@ What stops an unreviewed commit from being signed:
    bundle's `INSTALL.md` on each platform. It checks that platform's files against `SHA256SUMS`
    with the platform's own tools (`sha256sum`, `shasum`, PowerShell `Get-FileHash`), then runs
    `aa --version` and `aa doctor --offline` with networking blocked (`sudo unshare --net` on
-   Linux, a `sandbox-exec` profile that denies networking on macOS, an outbound firewall rule for
+   Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound firewall rule for
    the binary on Windows). The `bundle`, `sandbox` and `ocr` checks must be `ok`. This is the
    P7-T2 acceptance criterion "installs and verifies on all six platforms with networking off".
 9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign

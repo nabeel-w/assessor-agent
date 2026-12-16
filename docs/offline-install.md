@@ -182,7 +182,7 @@ Where unprivileged user namespaces are turned off (Ubuntu 24.04 by default), use
 `sudo unshare --net "$(command -v aa)" doctor --offline` instead.
 
 The release workflow runs steps 2 and 4 on each of the six platforms with networking blocked
-(`unshare` on Linux, a `sandbox-exec` profile that denies networking on macOS, an outbound
+(`unshare` on Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound
 firewall rule on Windows) before it signs `SHA256SUMS`. The musl builds are checked in an
 `alpine:3` container with `--network none` by the project's CI.
 
