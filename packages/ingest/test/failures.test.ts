@@ -22,6 +22,7 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
     let appends = 0;
     const log: AuditLog = {
       created: engagement.log.created,
+      modelConfig: engagement.log.modelConfig,
       append: (actor, event) =>
         ++appends === 2 ? Promise.resolve(err(BROKEN)) : engagement.log.append(actor, event),
     };
@@ -56,6 +57,7 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
     const refused = aaError("INTERNAL_UNEXPECTED", "synthetic log failure");
     const log: AuditLog = {
       created: engagement.log.created,
+      modelConfig: engagement.log.modelConfig,
       append: (actor, event) =>
         event.action === "evidence.discarded"
           ? Promise.resolve(err(refused))

@@ -1,3 +1,4 @@
+import type { ModelConfigReport } from "@aa/core";
 import { type DataRoot, type Env, resolveDataRoot } from "#src/data-root.ts";
 import type { Libc } from "#src/doctor/libc.ts";
 
@@ -16,6 +17,8 @@ export interface DoctorReport {
   bun: string;
   dataRoot: DataRoot;
   checks: DoctorCheck[];
+  /** With `--engagement`: the models in force, never a key (Amendment A1, A1-T4). */
+  model?: ModelConfigReport;
 }
 
 export interface DoctorInput {

@@ -1,5 +1,11 @@
 import { afterEach } from "bun:test";
-import { ApiKey, type LlmStreamEvent, type ModelCallOutcome, type ModelEndpoint } from "@aa/core";
+import {
+  ApiKey,
+  type LlmStreamEvent,
+  type ModelCallOutcome,
+  type ModelEndpoint,
+  type ModelProvider,
+} from "@aa/core";
 import type { RetryPolicy } from "#src/call.ts";
 import { createLlmClient, type LlmClientOptions } from "#src/client.ts";
 import {
@@ -50,11 +56,12 @@ export function connect(endpoint: ModelEndpoint, overrides: Partial<LlmClientOpt
   return { client, audit, retry, outcomes };
 }
 
-/** A started mock server (stopped after the test) and a client for it. */
-export function setup(overrides: Partial<LlmClientOptions> = {}) {
+/** A started mock server (stopped after the test) and a client for it, as a local `provider`. */
+export function setup(overrides: Partial<LlmClientOptions> = {}, provider?: ModelProvider) {
   const server = mockModelServer();
   servers.push(server);
-  return { server, ...connect(localEndpoint(server.baseUrl), overrides) };
+  const endpoint = { ...localEndpoint(server.baseUrl), ...(provider && { provider }) };
+  return { server, ...connect(endpoint, overrides) };
 }
 
 /** A second server, stopped after the test; for "never contacted" checks. */
