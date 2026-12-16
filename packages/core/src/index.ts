@@ -17,6 +17,7 @@ export * from "#src/parse-limits.ts";
 export * from "#src/ports/index.ts";
 export * from "#src/result.ts";
 export * from "#src/schemas/audit.ts";
+export * from "#src/schemas/engagement.ts";
 export * from "#src/schemas/ingest.ts";
 export * from "#src/schemas/ism.ts";
 export * from "#src/schemas/model-provider.ts";

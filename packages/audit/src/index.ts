@@ -1,8 +1,15 @@
 /**
  * @aa/audit: the hash-chained, signed audit log (BUILD-SPEC P8, P1-T5). `createAuditLog` starts a
  * new engagement's log and `openAuditLog` an existing one's, to append typed events while the
- * engagement is unlocked; `verifyAuditLog` checks a log offline with only its public key.
+ * engagement is unlocked; `verifyAuditLog` checks a log offline with only its public key. The
+ * destruction record `aa destroy` keeps (P1-T6, SR-13) is signed and checked here with the same key.
  */
+export {
+  checkDestructionRecord,
+  type DestructionFacts,
+  destructionRecordText,
+  signDestructionRecord,
+} from "#src/destruction.ts";
 export {
   type AuditHead,
   type AuditLog,

@@ -1,24 +1,49 @@
-import { type AssetReader, bundledAssets } from "@aa/assets";
+import type { AssetReader } from "@aa/assets";
+import type { ClockPort, KeyStorePort } from "@aa/core";
 import { Command } from "@commander-js/extra-typings";
 import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
+import { registerDestroy } from "#src/commands/destroy.ts";
 import { registerDoctor } from "#src/commands/doctor.ts";
+import { registerInit } from "#src/commands/init.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
+import { registerUnlockAndLock } from "#src/commands/unlock.ts";
+import type { Env } from "#src/data-root.ts";
+import type { Prompter } from "#src/prompt/prompter.ts";
 import { VERSION } from "#src/version.ts";
+import { productionDeps } from "#src/wiring.ts";
 
 /** What the command tree reads from outside itself; tests swap in fixtures. */
 export interface ProgramDeps {
   readonly assets: AssetReader;
+  readonly keyStore: KeyStorePort;
+  readonly prompter: Prompter;
+  readonly env: Env;
+  readonly clock: ClockPort;
 }
 
-/** Builds the `aa` command tree. Kept separate from main.ts so tests can drive it. */
-export function buildProgram(deps: ProgramDeps = { assets: bundledAssets }): Command {
+/** What a command gets: the program's dependencies and where warnings go. */
+export interface CommandDeps extends ProgramDeps {
+  readonly warn: (line: string) => void;
+}
+
+const warn = (line: string): void => void process.stderr.write(line);
+
+/**
+ * Builds the `aa` command tree. Kept separate from main.ts so tests can drive it; any dependency
+ * not given is the real one (wiring.ts).
+ */
+export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
+  const deps: CommandDeps = { ...productionDeps(), ...overrides, warn };
   const program = new Command()
     .name("aa")
     .description("Assessor Agent: a local-first assistant for IRAP assessors")
     .version(VERSION, "-v, --version", "print the version")
     .showHelpAfterError();
-  registerAudit(program);
+  registerInit(program, deps);
+  registerUnlockAndLock(program, deps);
+  registerDestroy(program, deps);
+  registerAudit(program, deps);
   registerControls(program, deps.assets);
   registerDoctor(program);
   registerParseWorker(program);

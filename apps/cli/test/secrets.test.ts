@@ -1,0 +1,84 @@
+import { describe, expect, test } from "bun:test";
+import { chmod, mkdir, symlink } from "node:fs/promises";
+import { join } from "node:path";
+import { tempDataRoot } from "@aa/store/testing";
+import { PASSPHRASE_FILE_WARNING, readPassphrase } from "#src/engagement/secrets.ts";
+import { nonInteractivePrompter } from "#src/prompt/prompter.ts";
+import { PASSPHRASE, privateFile, scriptedPrompter } from "./engagement-support.ts";
+
+const POSIX = process.platform !== "win32";
+
+/** Reads with `AA_PASSPHRASE_FILE` set to `path` (or unset), recording the warnings. */
+async function read(path: string | undefined, answers: readonly string[] = []) {
+  const warnings: string[] = [];
+  const prompter = answers.length === 0 ? nonInteractivePrompter : scriptedPrompter(answers);
+  const env = path === undefined ? {} : { AA_PASSPHRASE_FILE: path };
+  const result = await readPassphrase(
+    { env, prompter, warn: (line) => warnings.push(line) },
+    "new",
+  );
+  return { result, warnings };
+}
+
+describe("the passphrase (AA_PASSPHRASE_FILE, or the terminal)", () => {
+  test("a private file is read with one line break removed, and a warning", async () => {
+    const folder = await tempDataRoot();
+    for (const text of [`${PASSPHRASE}\n`, `${PASSPHRASE}\r\n`, PASSPHRASE]) {
+      const { result, warnings } = await read(await privateFile(folder, text));
+      expect(result).toEqual({ ok: true, value: PASSPHRASE });
+      expect(warnings).toEqual([PASSPHRASE_FILE_WARNING]);
+    }
+    const twoBreaks = await read(await privateFile(folder, `${PASSPHRASE}\n\n`));
+    expect(twoBreaks.result).toEqual({ ok: true, value: `${PASSPHRASE}\n` });
+  });
+
+  test.skipIf(!POSIX)("a file others can read is refused", async () => {
+    const path = await privateFile(await tempDataRoot(), PASSPHRASE);
+    for (const mode of [0o640, 0o604, 0o644]) {
+      await chmod(path, mode);
+      const { result } = await read(path);
+      expect(!result.ok && result.error.code).toBe("SECURITY_REFUSED");
+    }
+  });
+
+  test("an empty, oversized, missing or non-regular file is refused", async () => {
+    const folder = await tempDataRoot();
+    const codeOf = async (path: string) => {
+      const { result } = await read(path);
+      return !result.ok && result.error.code;
+    };
+    expect(await codeOf(await privateFile(folder, "\n"))).toBe("USER_INVALID_ARGUMENT");
+    expect(await codeOf(await privateFile(folder, "x".repeat(4097)))).toBe("USER_INVALID_ARGUMENT");
+    expect(await codeOf(join(folder, "absent"))).toBe("USER_NOT_FOUND");
+    const directory = join(folder, "a-folder");
+    await mkdir(directory, { mode: 0o700 });
+    expect(await codeOf(directory)).toBe("USER_INVALID_ARGUMENT");
+    const target = await privateFile(folder, PASSPHRASE);
+    const link = join(folder, "a-link");
+    await symlink(target, link);
+    expect(await codeOf(link)).toBe("USER_INVALID_ARGUMENT");
+  });
+
+  test("an empty AA_PASSPHRASE_FILE is unset: the terminal is asked, twice for a new one", async () => {
+    const prompter = scriptedPrompter([PASSPHRASE, PASSPHRASE]);
+    const deps = { env: { AA_PASSPHRASE_FILE: "" }, prompter, warn: () => undefined };
+    expect(await readPassphrase(deps, "new")).toEqual({ ok: true, value: PASSPHRASE });
+    expect(prompter.asked).toEqual([
+      "New passphrase (at least 12 characters)",
+      "The same passphrase again",
+    ]);
+    const mismatch = await read(undefined, [PASSPHRASE, `${PASSPHRASE}!`]);
+    expect(!mismatch.result.ok && mismatch.result.error.message).toBe(
+      "The two passphrases do not match",
+    );
+  });
+
+  test("an unlock asks once, and with no terminal says to give one", async () => {
+    const prompter = scriptedPrompter([PASSPHRASE]);
+    const deps = { env: {}, prompter, warn: () => undefined };
+    expect(await readPassphrase(deps, "unlock")).toEqual({ ok: true, value: PASSPHRASE });
+    expect(prompter.asked).toEqual(["Passphrase"]);
+    const { result } = await read(undefined);
+    expect(!result.ok && result.error.code).toBe("USER_INVALID_ARGUMENT");
+  });
+});
