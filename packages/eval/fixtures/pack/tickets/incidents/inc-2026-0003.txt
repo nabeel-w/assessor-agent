@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0003
+Category: Suspicious sign-in from a new country
+Severity: Medium
+Detected: 2026-02-11 14:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-02-11 14:30
+Resolution: Contained and closed; no data was affected.

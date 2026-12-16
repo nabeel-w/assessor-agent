@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0026
+Requested for: Harper Ingleby
+Access: Log platform administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-09-11
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-09-12
+Account created: 2026-09-13

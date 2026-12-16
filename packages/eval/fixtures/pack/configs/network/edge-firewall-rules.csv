@@ -1,0 +1,6 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Rule,Source,Destination,Port,Action,Comment
+R001,Any,203.0.113.11-203.0.113.16,443/tcp,Allow,Public web traffic
+R002,Any,203.0.113.11-203.0.113.16,80/tcp,Allow,Redirect to HTTPS
+R003,192.0.2.0/24,198.51.100.61,3389/tcp,Allow,Vendor support access approved by the change board
+R004,Any,Any,Any,Deny,Default deny

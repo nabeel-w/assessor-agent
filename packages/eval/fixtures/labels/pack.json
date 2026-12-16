@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "synthetic": true,
+  "organisation": "Quillfeather Synthetic Services",
+  "classification": "NC",
+  "assessmentDate": "2026-11-30",
+  "scope": [
+    "ISM-0041",
+    "ISM-0043",
+    "ISM-0123",
+    "ISM-0252",
+    "ISM-0428",
+    "ISM-0430",
+    "ISM-0580",
+    "ISM-0843",
+    "ISM-0859",
+    "ISM-0974",
+    "ISM-1173",
+    "ISM-1175",
+    "ISM-1404",
+    "ISM-1490",
+    "ISM-1507",
+    "ISM-1511",
+    "ISM-1515",
+    "ISM-1546",
+    "ISM-1647",
+    "ISM-1648",
+    "ISM-1690"
+  ],
+  "expectedDocuments": [
+    {"documentId":"SSP-001","title":"System Security Plan"},
+    {"documentId":"POL-001","title":"Information Security Policy"},
+    {"documentId":"POL-002","title":"Access Control Policy"},
+    {"documentId":"POL-004","title":"Patch Management Policy"},
+    {"documentId":"POL-005","title":"Backup Policy"},
+    {"documentId":"POL-006","title":"Logging and Monitoring Policy"},
+    {"documentId":"IRP-001","title":"Incident Response Plan"},
+    {"documentId":"BCP-001","title":"Business Continuity and Disaster Recovery Plan"},
+    {"documentId":"SRMP-001","title":"Security Risk Management Plan"},
+    {"documentId":"STD-001","title":"Windows Hardening Standard"},
+    {"documentId":"STD-002","title":"Linux Hardening Standard"}
+  ],
+  "signOff": {
+    "status": "pending-adviser"
+  }
+}

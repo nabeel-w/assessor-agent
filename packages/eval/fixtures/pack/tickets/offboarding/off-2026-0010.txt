@@ -1,0 +1,7 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Offboarding ticket: OFF-2026-0010
+Leaver: Marlowe Nettleford
+Last working day: 2026-11-13
+Raised by: Jordan Whitlock
+Accounts disabled: 2026-11-13 17:30
+Accounts disabled on the last working day.

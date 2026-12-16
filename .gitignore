@@ -4,3 +4,5 @@ dist/
 .DS_Store
 coverage/
 .tmp/
+# The evaluation pack holds synthetic log files as evidence.
+!packages/eval/fixtures/pack/**/*.log

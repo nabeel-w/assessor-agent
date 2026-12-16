@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0003
+Requested for: Dakota Fenwick
+Access: Network administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-02-16
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-02-17
+Account created: 2026-02-18

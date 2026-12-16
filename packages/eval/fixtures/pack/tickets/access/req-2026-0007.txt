@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0007
+Requested for: Indigo Jarrow
+Access: Network administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-03-24
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-03-25
+Account created: 2026-03-26

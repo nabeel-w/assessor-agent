@@ -137,6 +137,9 @@
         "@aa/ui": "workspace:*",
         "@aa/vector": "workspace:*",
       },
+      "devDependencies": {
+        "hucre": "1.4.0",
+      },
     },
     "packages/export": {
       "name": "@aa/export",

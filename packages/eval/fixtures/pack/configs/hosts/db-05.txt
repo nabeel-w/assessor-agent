@@ -1,0 +1,16 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Configuration export: db-05
+Generated: 2026-11-02
+Role: Database server
+Address: 198.51.100.45
+
+[sshd]
+PermitRootLogin no
+PasswordAuthentication no
+[pwquality]
+minlen = 14
+[auditd]
+active = yes
+remote_server = 198.51.100.50
+[session]
+TMOUT = 900
