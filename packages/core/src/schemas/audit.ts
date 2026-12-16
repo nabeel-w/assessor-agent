@@ -16,6 +16,7 @@ import {
   IsoInstant,
   Sha256Hex,
 } from "#src/schemas/records.ts";
+import { MAX_SEARCH_HITS, SearchBackend, SearchMatch, SearchMode } from "#src/schemas/search.ts";
 import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
 
 /**
@@ -146,6 +147,20 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * prompt, the reply or a key. A repair turn of structured output is its own call.
    */
   event("model.called", ModelCalledPayload),
+  /**
+   * `aa search` (P3-T1, FR-26): that a search ran, how, and how many chunks it indexed and found.
+   * Counts only: never the query, which is the assessor's words about the client's evidence.
+   */
+  event(
+    "search.ran",
+    z.strictObject({
+      mode: SearchMode,
+      backend: SearchBackend,
+      match: SearchMatch,
+      indexed: Count,
+      hits: Count.max(MAX_SEARCH_HITS),
+    }),
+  ),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

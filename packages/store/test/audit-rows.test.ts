@@ -73,6 +73,7 @@ describe("the audit table", () => {
         durationMs: 1,
         outcome: "ok",
       },
+      "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
     };
     const sizes = new Set<string>();
     let seq = 0;

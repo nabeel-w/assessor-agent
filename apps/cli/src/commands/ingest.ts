@@ -1,10 +1,11 @@
-import { Classification, EXIT_CODE, err } from "@aa/core";
+import { Classification, EXIT_CODE, err, ok, type Result } from "@aa/core";
 import { checkEvidencePath, checkIngestOptions, ingestEvidence, sandboxParser } from "@aa/ingest";
 import { mediaTypeForName } from "@aa/parse";
+import { openKeywordIndex } from "@aa/search";
 import { type Command, Option } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { loadManifest } from "#src/engagement/manifest.ts";
-import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
+import { closeEngagement, type OpenEngagement, openEngagement } from "#src/engagement/session.ts";
 import { notStored, renderIngestText } from "#src/ingest/render.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
@@ -26,10 +27,20 @@ function progressLine(enabled: boolean) {
 }
 
 /**
+ * Adds the chunks just stored to the keyword index (BUILD-SPEC: the index is built during
+ * `aa ingest`). A run stopped with Ctrl-C leaves them for the next ingest or search to index.
+ */
+async function indexChunks(opened: OpenEngagement): Promise<Result<void>> {
+  const index = await openKeywordIndex(opened.store, opened.session);
+  const synced = index.ok ? await index.value.sync() : index;
+  return synced.ok ? ok(undefined) : synced;
+}
+
+/**
  * `aa ingest <path> --engagement <id> [--label] [--from] [--include-hidden] [--recovery]
  * [--data-dir] [--json]` (FR-10 to FR-13): unlocks the engagement, takes a folder or file of
  * evidence into it (@aa/ingest: hashed, copied encrypted, parsed in the sandbox, chunked,
- * audited) and locks it again. Progress shows on stderr at a terminal, as counts only. Ctrl-C
+ * audited), adds the new chunks to the keyword index (blinded tokens only) and locks it again. Progress shows on stderr at a terminal, as counts only. Ctrl-C
  * stops the run and reports what was done: the sandbox kills the parse in hand, and that file is
  * not recorded (its copy is discarded) but left for the next run, so no file is stored as
  * `crashed`; a second Ctrl-C ends at once. Either way, running the same command again carries
@@ -106,9 +117,13 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
         onProgress: ({ done, total }) => progress.show(done, total),
       });
       progress.clear();
+      const indexed =
+        ingested.ok && !stop.signal.aborted ? await indexChunks(opened.value) : ok(undefined);
       process.off("SIGINT", onInterrupt);
       const closed = await closeEngagement(opened.value, "exit");
-      const report = ingested.ok && !closed.ok ? err(closed.error) : ingested;
+      const failed = [indexed, closed].find((step) => !step.ok);
+      const report =
+        ingested.ok && failed !== undefined && !failed.ok ? err(failed.error) : ingested;
       writeResult(report, options, renderIngestText);
       if (report.ok && (!report.value.complete || notStored(report.value) > 0)) {
         process.exitCode = EXIT_CODE.user;
