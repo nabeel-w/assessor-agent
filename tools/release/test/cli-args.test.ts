@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { TARGETS } from "@aa/tools-build/targets";
-import { isReleaseDir, parseCommand, RELEASE_DIR } from "#src/cli-args.ts";
+import { parseCommand, RELEASE_DIR } from "#src/cli-args.ts";
 
 describe("parseCommand", () => {
   test("build defaults to every target in dist/release", () => {
@@ -80,15 +80,5 @@ describe("usage text", () => {
     }
     const unknown = parseCommand(["reproduce", "--target", "bun-freebsd-x64"]);
     expect(unknown.ok ? "" : unknown.message).toStartWith("unknown target: bun-freebsd-x64\n");
-  });
-});
-
-describe("isReleaseDir", () => {
-  test("only folders under dist/", () => {
-    expect(isReleaseDir("dist/release")).toBe(true);
-    expect(isReleaseDir("dist")).toBe(false);
-    expect(isReleaseDir("dist/")).toBe(false);
-    expect(isReleaseDir("src/release")).toBe(false);
-    expect(isReleaseDir("dist/a/../../x")).toBe(false);
   });
 });

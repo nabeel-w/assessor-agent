@@ -1,3 +1,4 @@
+import { isSafeRelativePath } from "@aa/tools-build/paths";
 import { byCodeUnit } from "#src/order.ts";
 
 /** Name of the checksums file, in the format `sha256sum --check` reads. */
@@ -10,12 +11,6 @@ export interface FileDigest {
 }
 
 const HEX_SHA256 = /^[0-9a-f]{64}$/;
-
-/** A path a checksums file may name: relative, `/`-separated, no `.` or `..` parts, one line. */
-export function isSafeRelativePath(path: string): boolean {
-  if (path === "" || path.startsWith("/") || /[\\\r\n\0]/.test(path)) return false;
-  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
-}
 
 /** The checksums file: one `<hex>  <path>` line per file, sorted by path. */
 export function formatSums(digests: readonly FileDigest[]): string {

@@ -1,5 +1,7 @@
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
+import { OUT_DIR_OPTION } from "#src/cli-args.ts";
 import { buildConfig, DIST, outfile } from "#src/command.ts";
+import { staysInRealDist } from "#src/paths.ts";
 import type { BuildTarget } from "#src/targets.ts";
 
 /** The repository root: every build reads its inputs from here and writes under it. */
@@ -8,14 +10,17 @@ export const REPO_ROOT = resolve(import.meta.dir, "..", "..", "..");
 /** This tool's command-line script, which `runBuild` starts for each build. */
 const BUILD_SCRIPT = resolve(import.meta.dir, "build.ts");
 
-/** The option of build.ts that names the output folder (relative to the repo root). */
-export const OUT_DIR_OPTION = "--out-dir";
-
 /**
  * The one build runner: `Bun.build` with `buildConfig`, in this process. Returns false if the
- * build fails. Its environment is this process's; `runBuild` gives a build its own.
+ * build fails, or if the target's output folder leads out of dist/ through a symbolic link. Its
+ * environment is this process's; `runBuild` gives a build its own.
  */
 export async function buildInProcess(target: BuildTarget, outDir: string = DIST): Promise<boolean> {
+  const targetDir = dirname(outfile(target, outDir));
+  if (!staysInRealDist(REPO_ROOT, targetDir)) {
+    process.stderr.write(`build refused for ${target}: ${targetDir} leads out of ${DIST}/\n`);
+    return false;
+  }
   process.stdout.write(`building ${target}\n`);
   const result = await Bun.build(buildConfig(target, REPO_ROOT, outDir));
   for (const log of result.logs) process.stderr.write(`${log}\n`);

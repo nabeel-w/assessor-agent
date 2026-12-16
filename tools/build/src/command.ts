@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { inlineTesseractWasm } from "#src/plugins.ts";
+import { inlineTesseractWasm, stubInkDevtools } from "#src/plugins.ts";
 import { type BuildTarget, binaryName, isWindowsTarget } from "#src/targets.ts";
 
 /** CLI entry point compiled into the binary, relative to the repo root. */
@@ -51,10 +51,14 @@ export function compiledPathDefines(target: BuildTarget): Record<string, string>
 }
 
 /**
- * The BUILD-SPEC build command (`bun build --compile --minify --sourcemap=linked --bytecode
- * --no-compile-autoload-dotenv --no-compile-autoload-bunfig`) as `Bun.build` options, run in
- * process so the OCR pack's two needs can be met (#77 items 2 and 3): the OCR worker script as a
- * second entrypoint, and the `inlineTesseractWasm` plugin. The two `autoload` options stay off:
+ * The BUILD-SPEC build command (`bun build --compile --format=esm --minify --sourcemap=linked
+ * --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig`) as `Bun.build` options,
+ * run in process so the build can take plugins and a second entrypoint (#77, all approved by the
+ * owner on 2026-12-16): ESM output, because the default CommonJS bytecode output rejects the
+ * top-level await in Ink and yoga-layout (item 1); the `stubInkDevtools` plugin, which keeps
+ * Ink's DevTools hook out (item 2); and the OCR worker script as a second entrypoint with the
+ * `inlineTesseractWasm` plugin (item 3).
+ * The two `autoload` options stay off:
  * a stray `.env` or `bunfig.toml` in an evidence folder must not change the binary's behaviour.
  * `host` compiles for the machine running the build. `root` is the repo root; every input lies
  * under it, so the module paths the binary records are relative to it, never the checkout's
@@ -76,9 +80,10 @@ export function buildConfig(
     },
     naming: { entry: "[name].[ext]" },
     define: compiledPathDefines(target),
+    format: "esm",
     minify: true,
     sourcemap: "linked",
     bytecode: true,
-    plugins: [inlineTesseractWasm],
+    plugins: [stubInkDevtools, inlineTesseractWasm],
   };
 }
