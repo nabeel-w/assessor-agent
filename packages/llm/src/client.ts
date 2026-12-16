@@ -10,7 +10,7 @@ import {
   type LlmPort,
   type LlmStreamEvent,
   MAX_MODEL_CALL_ATTEMPTS,
-  type ModelEndpoint,
+  ModelEndpoint,
   ok,
   parseJson,
   type Result,
@@ -33,6 +33,7 @@ import {
 } from "#src/call.ts";
 import { REPLY_INVALID } from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
+import { providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
 import { chatParams, chatReply, serverReport, WireReply } from "#src/wire.ts";
 
@@ -88,6 +89,19 @@ const BAD_TIMEOUT = aaError(
   "A model call timeout is a whole number of ms from 1 to 2147483647",
 );
 
+const BAD_ENDPOINT = aaError(
+  "USER_INVALID_ARGUMENT",
+  "The model endpoint is not a valid provider, base URL, model name and key source",
+);
+
+/** A frozen, checked copy of the caller's endpoint (review N13), or null when it does not parse. */
+function frozenEndpoint(endpoint: ModelEndpoint): Readonly<ModelEndpoint> | null {
+  const parsed = ModelEndpoint.safeParse(endpoint);
+  if (!parsed.success) return null;
+  Object.freeze(parsed.data.apiKey);
+  return Object.freeze(parsed.data);
+}
+
 const isIntIn = (value: number, min: number, max: number) =>
   Number.isSafeInteger(value) && value >= min && value <= max;
 
@@ -102,19 +116,25 @@ const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
 /**
  * The `LlmPort` adapter over the openai client (chat completions only). Every call passes the
  * endpoint allow-list, is retried by our own policy and is audited; structured output is checked
- * with its zod schema and repaired once. Nothing is thrown across the port. Refused here: a
- * retry policy outside 1 to `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record
- * them) and a timeout outside 1 to 2^31 - 1 ms.
+ * with its zod schema and repaired once. Requests take the shape the endpoint's provider row in
+ * `PROVIDER_REGISTRY` gives. The endpoint is copied and frozen here, so a caller that changes its
+ * own object mid-call changes neither the request nor its audit entry. Nothing is thrown across
+ * the port. Refused here: an endpoint `ModelEndpoint` does not accept, a retry policy outside 1
+ * to `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record them) and a timeout
+ * outside 1 to 2^31 - 1 ms.
  */
 export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
+  const endpoint = frozenEndpoint(options.endpoint);
+  if (endpoint === null) return err(BAD_ENDPOINT);
   const retry = options.retry ?? DEFAULT_RETRY;
   if (!isIntIn(retry.tries, 1, MAX_MODEL_CALL_ATTEMPTS)) return err(BAD_TRIES);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isIntIn(timeoutMs, 1, MAX_TIMEOUT_MS)) return err(BAD_TIMEOUT);
   const settings: CallSettings = {
-    endpoint: options.endpoint,
+    endpoint,
+    profile: providerProfile(endpoint.provider),
     apiKey: options.apiKey,
-    policy: options.policy,
+    policy: Object.freeze({ ...options.policy }),
     audit: options.audit,
     env: options.env ?? process.env,
     timeoutMs,
@@ -139,7 +159,7 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     schema: z.ZodType | undefined,
     repair: boolean,
   ): Promise<Result<Completion>> {
-    const params = paramsOf(request, settings.endpoint.model, schema);
+    const params = paramsOf(request, settings.endpoint.model, schema, settings.profile);
     if (!params.ok) return params;
     return runCall(settings, specOf(request, "chat", repair), async (client, signal) => {
       const raw = await client.chat.completions.create(
@@ -184,7 +204,7 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
       return;
     }
     const request = fixedRequest.value;
-    const params = paramsOf(request, settings.endpoint.model, undefined);
+    const params = paramsOf(request, settings.endpoint.model, undefined, settings.profile);
     if (!params.ok) {
       yield { type: "error", error: params.error };
       return;

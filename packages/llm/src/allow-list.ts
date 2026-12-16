@@ -2,7 +2,7 @@ import { aaError, err, type ModelEndpoint, ok, parsePlainHttpUrl, type Result } 
 import type { Environment } from "#src/api-key-lookup.ts";
 import { describeEndpoint } from "#src/endpoint-host.ts";
 import { checkHostedEndpoint, type HostedPolicyContext } from "#src/hosted-policy.ts";
-import { endpointMatchesProvider } from "#src/provider-hosts.ts";
+import { endpointIsPinnedBase } from "#src/provider-hosts.ts";
 import { proxyApplies } from "#src/proxy-env.ts";
 
 /** The engagement's choices that decide where its model calls may go. */
@@ -24,7 +24,7 @@ export interface AllowedEndpoint {
 
 const refused = (message: string) => aaError("SECURITY_ENDPOINT_NOT_ALLOWED", message);
 const WRONG_PROVIDER_HOST = refused(
-  "This provider is served only from its registered https host; use openai-compatible for another host",
+  "This provider is served only from its registered https base URL; use openai-compatible for another host",
 );
 const LAN_NEEDS_TLS = refused(
   "Plain http to a LAN model server needs --insecure-lan at aa init; use https or a loopback address",
@@ -45,8 +45,8 @@ function allowed(url: URL): AllowedEndpoint {
 /**
  * The endpoint allow-list (BUILD-SPEC, `packages/llm` contract; boundary 2), checked before every
  * model call. In order: Amendment A1's hosted-provider gate (NC only, `--allow-hosted`, https);
- * a fixed provider id only on its registered host; TLS for any host that is not loopback unless
- * `--insecure-lan` was set, and never an API key over plain http off the machine (`carriesKey`);
+ * a fixed provider id only at its pinned base URL (`PROVIDER_REGISTRY`); TLS for any host that
+ * is not loopback unless `--insecure-lan` was set, and never an API key over plain http off the machine (`carriesKey`);
  * and, for a local endpoint, no proxy variable that applies to it. All refusals exit with code 2.
  */
 export function allowEndpoint(
@@ -59,7 +59,7 @@ export function allowEndpoint(
   if (!hosted.ok) return hosted;
   const url = parsePlainHttpUrl(endpoint.baseUrl);
   if (url === null) return err(BAD_URL);
-  if (!endpointMatchesProvider(endpoint.provider, url)) return err(WRONG_PROVIDER_HOST);
+  if (!endpointIsPinnedBase(endpoint.provider, url)) return err(WRONG_PROVIDER_HOST);
   const target = describeEndpoint(url.href);
   if (target.locality === "hosted") return ok(allowed(url));
   const plainLan = url.protocol === "http:" && target.locality !== "loopback";

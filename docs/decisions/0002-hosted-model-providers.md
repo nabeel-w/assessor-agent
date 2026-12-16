@@ -30,6 +30,8 @@ Provider registry (one table in `packages/llm`, the single source of truth):
 | `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | no |
 | `openai-compatible` | user-supplied https base URL | user-named variable | if the server offers it |
 
+The registry is `PROVIDER_REGISTRY` in `packages/llm/src/provider-registry.ts` (A1-T2). The `local` row above is the three local server ids `llama-cpp`, `ollama` and `vllm` (default base URLs on 127.0.0.1 ports 8080, 11434 and 8000), which take the same request shape. Each row also records the request differences of the provider's OpenAI-compatible endpoint (review N10 on #107): the length cap field (`max_completion_tokens` for `openai`, `max_tokens` elsewhere), whether `seed` is sent (local servers and `openai` only), and whether `json_schema` structured output is sent (local servers, `openai` and `gemini`; the others fall back as A1-T3 describes). Hosted base URLs are pinned: a fixed provider id is refused at any other base URL. Every provider takes the key as `Authorization: Bearer`.
+
 Chat and embeddings providers are configured separately, so a hosted chat model can pair with local embeddings.
 
 ## Guardrails

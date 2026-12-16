@@ -20,6 +20,7 @@ import { type AllowedEndpoint, allowEndpoint, type EndpointPolicy } from "#src/a
 import type { Environment } from "#src/api-key-lookup.ts";
 import { CANCELLED, type CallFailure, classify, failure } from "#src/failure.ts";
 import type { Limiter } from "#src/limiter.ts";
+import type { ProviderProfile } from "#src/provider-registry.ts";
 import { type CallMeter, guardedFetch, newMeter } from "#src/transport.ts";
 import type { ServerReport } from "#src/wire.ts";
 
@@ -58,7 +59,10 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** Everything a call needs, fixed when the client is made. */
 export interface CallSettings {
-  readonly endpoint: ModelEndpoint;
+  /** A frozen copy, so the request, the allow-list and the audit entry all read the same one. */
+  readonly endpoint: Readonly<ModelEndpoint>;
+  /** The endpoint provider's registry row. */
+  readonly profile: ProviderProfile;
   readonly apiKey: ApiKey | null;
   readonly policy: EndpointPolicy;
   readonly audit: LlmAuditSink;
@@ -115,7 +119,7 @@ const openaiClient = (allowed: AllowedEndpoint, settings: CallSettings, meter: C
     baseURL: allowed.base,
     maxRetries: 0,
     timeout: settings.timeoutMs,
-    fetch: guardedFetch(allowed, settings.apiKey, meter),
+    fetch: guardedFetch(allowed, settings.apiKey, settings.profile.auth, meter),
     logLevel: "off",
     logger: SILENT_LOGGER,
   });

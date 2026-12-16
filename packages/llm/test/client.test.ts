@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { ChunkId, promptVersion } from "@aa/core";
 import { z } from "zod";
 import { otherServer, PLANTED_KEY, plantedKey, setup, USER } from "./client-fixture.ts";
-import { completion, hang, status } from "./mock-server.ts";
+import { completion, hang, localEndpoint, status } from "./mock-server.ts";
 
 const Verdict = z.strictObject({
   outcome: z.enum(["Effective", "Ineffective"]),
@@ -184,12 +184,20 @@ describe("retries and failures", () => {
     expect(outcomes()).toEqual(["http_error"]);
   });
 
-  test.each([400, 401, 404, 429])("does not retry HTTP %d", async (code) => {
-    const { server, client } = setup();
+  test.each([
+    [400, "INTERNAL_MODEL_UNAVAILABLE"],
+    [401, "USER_INVALID_ARGUMENT"],
+    [403, "USER_INVALID_ARGUMENT"],
+    [404, "USER_NOT_FOUND"],
+    [429, "INTERNAL_MODEL_UNAVAILABLE"],
+  ])("does not retry HTTP %d, reported as %s", async (code, expected) => {
+    const { server, client, outcomes } = setup();
     server.script(status(code), completion("never"));
     const reply = await client.chat({ messages: USER });
-    expect(reply).toMatchObject({ ok: false, error: { code: "INTERNAL_MODEL_UNAVAILABLE" } });
+    expect(reply).toMatchObject({ ok: false, error: { code: expected } });
+    expect(reply.ok || reply.error.message.includes(String(code))).toBe(true);
     expect(server.requests).toHaveLength(1);
+    expect(outcomes()).toEqual(["http_error"]);
   });
 
   test("retries a connection error, then reports the server unreachable", async () => {
@@ -288,5 +296,42 @@ describe("audit", () => {
     const { server, client } = setup({ audit: async () => ({ ok: false, error: refused }) });
     server.script(completion("ok"));
     expect(await client.chat({ messages: USER })).toEqual({ ok: false, error: refused });
+  });
+});
+
+describe("endpoint", () => {
+  test("the client keeps a frozen copy, so a caller's change mid-call alters nothing (N13)", async () => {
+    const { server } = setup();
+    const endpoint = localEndpoint(server.baseUrl);
+    const { client, audit } = setup({ endpoint });
+    server.script(() => {
+      endpoint.model = "has space";
+      endpoint.baseUrl = "http://127.0.0.2:1/v1";
+      return completion("ok")(new Request(server.baseUrl));
+    }, completion("again"));
+    expect((await client.chat({ messages: USER })).ok).toBe(true);
+    expect((await client.chat({ messages: USER })).ok).toBe(true);
+    expect(server.requests.map((request) => (request.body as { model: string }).model)).toEqual([
+      "synthetic-model",
+      "synthetic-model",
+    ]);
+    for (const event of audit.events) {
+      expect(event.payload).toMatchObject({
+        model: "synthetic-model",
+        host: `127.0.0.1:${server.port}`,
+      });
+    }
+  });
+
+  test("an endpoint ModelEndpoint does not accept is refused when the client is made", () => {
+    const { server } = setup();
+    const bad = [
+      { ...localEndpoint(server.baseUrl), model: "has space" },
+      { ...localEndpoint(server.baseUrl), provider: "local" as never },
+      { ...localEndpoint(server.baseUrl), baseUrl: "ftp://127.0.0.1/v1" },
+    ];
+    for (const endpoint of bad) {
+      expect(() => setup({ endpoint })).toThrow("synthetic client refused");
+    }
   });
 });

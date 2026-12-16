@@ -1,5 +1,6 @@
 import { type AaError, type ApiKey, aaError } from "@aa/core";
 import { type AllowedEndpoint, isAllowedRequest } from "#src/allow-list.ts";
+import { type AuthStyle, authHeaders } from "#src/provider-registry.ts";
 
 /** The most a reply may carry (SR-9 resource limit); a longer body is cut off and refused. */
 export const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -65,13 +66,14 @@ function metered(response: Response, meter: CallMeter): Response {
 
 /**
  * The `fetch` the openai client is given: the last check before bytes leave. Every request must
- * be under the allowed endpoint; only allow-listed headers and the API key go out (the key is
- * revealed here and nowhere else); redirects are refused, never followed; certificates are always
+ * be under the allowed endpoint; only allow-listed headers and the API key, in the provider's
+ * `auth` style, go out (the key is revealed here and nowhere else); redirects are refused, never followed; certificates are always
  * checked, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; and the bytes each way are counted. A refusal is recorded in the meter, then thrown, so the call reports it.
  */
 export function guardedFetch(
   endpoint: AllowedEndpoint,
   apiKey: ApiKey | null,
+  auth: AuthStyle,
   meter: CallMeter,
 ): FetchLike {
   return async (input, init) => {
@@ -85,7 +87,11 @@ export function guardedFetch(
       const value = given.get(name);
       if (value !== null) headers.set(name, value);
     }
-    if (apiKey !== null) headers.set("authorization", `Bearer ${apiKey.reveal()}`);
+    if (apiKey !== null) {
+      for (const [name, value] of Object.entries(authHeaders(auth, apiKey.reveal()))) {
+        headers.set(name, value);
+      }
+    }
     meter.requestBytes += body === null ? 0 : encoder.encode(body).byteLength;
     const response = await fetch(url, {
       method: init?.method ?? "GET",

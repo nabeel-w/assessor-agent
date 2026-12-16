@@ -23,12 +23,36 @@ export const REPLY_INVALID = aaError(
   "The model server's reply was not in the expected form",
 );
 
+/**
+ * What an HTTP error status means, as hosted providers use it on their OpenAI-compatible
+ * endpoints: 401 and 403 are a key the provider refused (the assessor fixes the key), 404 a model
+ * or path it does not serve (the assessor fixes the model name), 429 a rate limit or spent quota,
+ * and anything else the server's own failure. Only 5xx is retried (BUILD-SPEC).
+ */
+function httpError(status: number): AaError {
+  if (status === 401 || status === 403) {
+    return aaError(
+      "USER_INVALID_ARGUMENT",
+      `The model provider refused the API key (HTTP ${status}); check the key and its permissions`,
+    );
+  }
+  if (status === 404) {
+    return aaError(
+      "USER_NOT_FOUND",
+      "The model provider does not serve this model or path (HTTP 404); check the model name",
+    );
+  }
+  if (status === 429) {
+    return aaError(
+      "INTERNAL_MODEL_UNAVAILABLE",
+      "The model provider's rate limit or quota was reached (HTTP 429); try again later",
+    );
+  }
+  return aaError("INTERNAL_MODEL_UNAVAILABLE", `The model server answered with HTTP ${status}`);
+}
+
 const httpFailure = (status: number): CallFailure =>
-  failure(
-    aaError("INTERNAL_MODEL_UNAVAILABLE", `The model server answered with HTTP ${status}`),
-    "http_error",
-    status >= 500,
-  );
+  failure(httpError(status), "http_error", status >= 500);
 
 /** The signals one attempt watches: the caller's, and the attempt's own timeout. */
 export interface AttemptSignals {
