@@ -1,0 +1,6 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Software,Version,Used on,Supported until
+Case platform,8.3,app-01 to app-10,2027-12-31
+Web server,2.4,web-01 to web-06,2028-06-30
+Database server,16,db-01 to db-06,2028-11-30
+Office suite,2026,Workstations,2029-10-31

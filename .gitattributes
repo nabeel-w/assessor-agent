@@ -1,0 +1,2 @@
+# The evaluation pack is compared byte for byte with its builders: never convert line endings.
+packages/eval/fixtures/** -text

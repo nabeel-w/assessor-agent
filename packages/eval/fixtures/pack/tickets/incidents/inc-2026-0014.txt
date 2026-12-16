@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0014
+Category: Lost laptop
+Severity: Low
+Detected: 2026-06-01 09:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-06-01 09:20
+Resolution: Contained and closed; no data was affected.

@@ -1,0 +1,7 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Rule,Source,Destination,Port,Action,Comment
+R010,198.51.100.61-198.51.100.62,198.51.100.21-198.51.100.46,22/tcp,Allow,Administration from jump hosts
+R011,198.51.100.21-198.51.100.30,198.51.100.41-198.51.100.46,5432/tcp,Allow,Application to database
+R012,198.51.100.61-198.51.100.62,Any external,Any,Deny,Jump hosts have no internet access
+R013,Any,198.51.100.50,514/tcp,Allow,Log forwarding
+R014,Any,Any,Any,Deny,Default deny

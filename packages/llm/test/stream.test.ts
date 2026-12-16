@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { LlmStreamEvent } from "@aa/core";
-import { setup, USER } from "./client-fixture.ts";
-import { status, streamed } from "./mock-server.ts";
-
-async function collect(events: AsyncIterable<LlmStreamEvent>): Promise<LlmStreamEvent[]> {
-  const out: LlmStreamEvent[] = [];
-  for await (const event of events) out.push(event);
-  return out;
-}
+import { collect, setup, USER } from "./client-fixture.ts";
+import { stalled, status, streamed } from "./mock-server.ts";
 
 describe("stream", () => {
   test("yields deltas in order, then the whole reply with usage", async () => {
@@ -52,6 +45,28 @@ describe("stream", () => {
     expect(events.at(-1)?.type).toBe("error");
     expect(server.requests).toHaveLength(1);
     expect(audit.events[0]?.payload).toMatchObject({ attempts: 1, outcome: "invalid_reply" });
+  });
+
+  test("a stream cut off by the timeout ends with an error, not a partial reply", async () => {
+    const { server, client, outcomes } = setup({ timeoutMs: 100 });
+    server.script(stalled(["partial "]));
+    const events = await collect(client.stream({ messages: USER }));
+    expect(events).toMatchObject([
+      { type: "delta", text: "partial " },
+      { type: "error", error: { code: "INTERNAL_MODEL_UNAVAILABLE" } },
+    ]);
+    expect(server.requests).toHaveLength(1);
+    expect(outcomes()).toEqual(["timeout"]);
+  });
+
+  test("the caller's signal cuts a stream off as a cancel", async () => {
+    const { server, client, outcomes } = setup();
+    server.script(stalled(["partial "]));
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 50);
+    const events = await collect(client.stream({ messages: USER, signal: controller.signal }));
+    expect(events.at(-1)).toMatchObject({ type: "error", error: { code: "USER_CANCELLED" } });
+    expect(outcomes()).toEqual(["cancelled"]);
   });
 
   test("a refused endpoint yields one error event", async () => {

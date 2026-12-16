@@ -4,7 +4,7 @@ import { SBOM_FILE } from "#src/sbom.ts";
 
 /**
  * The offline bundle (P7-T2) is the release folder itself: every target's binary in its own
- * folder, the SBOM, the licence report, the licence texts and notices, and the two guides below,
+ * folder, the SBOM, the licence report, the licence texts and notices, and the guides below,
  * all listed in one SHA256SUMS that minisign signs. A person installing copies their platform's
  * folder and SHA256SUMS side by side, which is the layout `aa doctor` checks.
  */
@@ -19,6 +19,7 @@ export interface BundleDoc {
 export const BUNDLE_DOCS: readonly BundleDoc[] = [
   { source: "docs/offline-install.md", target: "INSTALL.md" },
   { source: "docs/model-setup.md", target: "MODEL-SETUP.md" },
+  { source: "docs/pilot-support.md", target: "SUPPORT.md" },
 ];
 
 /** Where a target's binary sits in the bundle: `<target>/aa` or `<target>/aa.exe`. */

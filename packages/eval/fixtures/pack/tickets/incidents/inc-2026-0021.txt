@@ -1,0 +1,9 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0021
+Category: Malware alert on a workstation
+Severity: Low
+Detected: 2026-08-10 11:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-08-10 11:39
+Investigation notes: Caller's personal mobile 0491 570 156 and home address 12 Example Street, Faketown were recorded for the call back.
+Resolution: Contained and closed; no data was affected.

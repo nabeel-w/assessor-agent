@@ -190,6 +190,8 @@ firewall rule on Windows) before it signs `SHA256SUMS`. The musl builds are chec
 
 - Set up a model server: `MODEL-SETUP.md`.
 - Data lives in the data root shown by `aa doctor` (`AA_DATA_DIR` or `--data-dir` moves it).
+- To report a problem, run `aa support` and follow `SUPPORT.md`; it holds no client data and
+  nothing is sent for you.
 
 ## Licences
 

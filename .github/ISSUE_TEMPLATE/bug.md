@@ -14,6 +14,7 @@ labels: ["bug"]
 ## How to reproduce (synthetic data only)
 
 ## Environment
+Paste the output of `aa support` (it holds no client data; see docs/pilot-support.md), or give:
 - `aa --version`:
 - Platform (one of the six targets):
 - Model server and model (if relevant):

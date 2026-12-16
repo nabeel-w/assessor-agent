@@ -1,0 +1,12 @@
+From: Backup console <backup-alerts@qss.example>
+To: Casey Lindqvist <casey.lindqvist@qss.example>
+Subject: Backup job NIGHTLY-WEB failed
+Date: Mon, 14 Sep 2026 06:00:00 +1100
+Message-ID: <msg-0009@qss.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+
+Backup job NIGHTLY-WEB failed with a storage timeout.
+The job was re-run manually and completed successfully at 09:12.

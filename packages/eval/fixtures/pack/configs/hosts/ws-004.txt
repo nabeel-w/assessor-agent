@@ -1,0 +1,12 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Configuration export: ws-004
+Generated: 2026-11-02
+Role: Staff workstation
+Address: 198.51.100.104
+
+Interactive logon: Machine inactivity limit = 1800 seconds
+Application control enforcement mode = Enforced (blocking)
+Minimum password length = 8 characters (domain policy)
+Account lockout threshold = 5 invalid sign-in attempts
+Audit logon events = Success, Failure
+Local administrator account = Disabled

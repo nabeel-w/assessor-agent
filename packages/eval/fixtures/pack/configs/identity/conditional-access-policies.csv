@@ -1,0 +1,6 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Policy,State,Users included,Users excluded,Grant control
+CA-01 Require MFA for administrators,On,Role: All administrators,None,Require phishing-resistant MFA
+CA-02 Require MFA for all users,On,All users,Group: Legacy-Integration (14 members),Require MFA
+CA-03 Block legacy authentication,On,All users,Group: Legacy-Integration,Block access
+CA-04 Require compliant device for administrators,Report-only,Role: All administrators,None,Require compliant device
