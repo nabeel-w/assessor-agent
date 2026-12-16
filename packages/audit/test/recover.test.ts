@@ -9,6 +9,7 @@ import {
   type AuditedEngagement,
   auditedEngagement,
   blockSealWrites,
+  CREATED,
   errorCode,
   laterEvent,
   newEngagement,
@@ -56,9 +57,11 @@ async function editAndReopen(audited: AuditedEngagement, ...sql: string[]) {
 }
 
 describe("opening the audit log again", () => {
-  test("continues the same chain", async () => {
+  test("continues the same chain, and gives what the creation recorded", async () => {
     const audited = await auditedEngagement(3);
+    expect(audited.log.created).toEqual(CREATED.payload);
     const again = unwrap(await audited.reopen());
+    expect(again.created).toEqual(CREATED.payload);
     expect(unwrap(await again.append("system", laterEvent(3))).entries).toBe(4);
     expect(await verified(audited)).toMatchObject({ status: "intact", entries: 4 });
     unwrap(await audited.store.close());

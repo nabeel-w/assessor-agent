@@ -42,7 +42,7 @@ export function renderAuditVerifyText(report: AuditVerifyReport): string {
   if (report.signedAt !== null) lines.push(row("signed at", report.signedAt));
   if (report.publicKeyFingerprint !== null) {
     const source = report.pinned
-      ? "the key given"
+      ? "the key given, or pinned in the keychain at aa init"
       : "the seal's own key: compare with your recorded copy, or pass --public-key";
     lines.push(row("key", `${report.publicKeyFingerprint} (${source})`));
   }

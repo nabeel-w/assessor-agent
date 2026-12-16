@@ -1,13 +1,13 @@
 import { rm } from "node:fs/promises";
-import { aaError, err, fromPromise, ok, type Result } from "@aa/core";
-import { writeBytesAtomically } from "#src/atomic-file.ts";
+import { aaError, fromPromise, type Result } from "@aa/core";
 import { ioError } from "#src/io-error.ts";
+import { readPlainFile, writePlainFile } from "#src/plain-file.ts";
 
 /**
  * `audit/seal.json`, the latest signed chain head (BUILD-SPEC, Engagement folder layout). The
  * store reads and writes its text; `@aa/audit` owns its format and checks its signature. It holds
- * no client data, so it is the one file the store writes in clear besides `engagement.toml`; its
- * fields are on the spec's plaintext list (Amendment A2).
+ * no client data, so it is kept in clear (plain-file.ts); its fields are on the spec's plaintext
+ * list (Amendment A2).
  */
 
 /** Far above any real seal (a few hundred bytes): a larger file is not one we wrote. */
@@ -18,13 +18,8 @@ const readFailed = ioError("Reading the audit seal failed");
 const writeFailed = ioError("Writing the audit seal failed");
 
 /** The seal's text, or null when there is no seal yet. */
-export async function readSealFile(path: string): Promise<Result<string | null>> {
-  const file = Bun.file(path);
-  const exists = await fromPromise(file.exists(), readFailed);
-  if (!exists.ok || !exists.value) return exists.ok ? ok(null) : exists;
-  if (file.size > MAX_SEAL_BYTES) return err(TOO_LARGE);
-  return fromPromise(file.text(), readFailed);
-}
+export const readSealFile = (path: string): Promise<Result<string | null>> =>
+  readPlainFile(path, MAX_SEAL_BYTES, TOO_LARGE, readFailed);
 
 /**
  * Replaces the seal atomically (`writeAtomically`). The audit log has one writer, which runs its
@@ -34,5 +29,5 @@ export async function readSealFile(path: string): Promise<Result<string | null>>
 export async function writeSealFile(path: string, text: string): Promise<Result<void>> {
   const stale = await fromPromise(rm(`${path}.partial`, { force: true }), writeFailed);
   if (!stale.ok) return stale;
-  return writeBytesAtomically(path, new TextEncoder().encode(text), writeFailed);
+  return writePlainFile(path, text, writeFailed);
 }

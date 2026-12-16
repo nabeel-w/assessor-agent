@@ -1,0 +1,209 @@
+import type { AssetReader } from "@aa/assets";
+import { bundledVersions } from "@aa/controls";
+import {
+  type AaError,
+  aaError,
+  Classification,
+  Engagement,
+  err,
+  IsmVersion,
+  ModelEndpointUrl,
+  ok,
+  type Result,
+} from "@aa/core";
+import { checkHostedEndpoint, classifyEndpoint } from "@aa/llm";
+import type { InitAnswers } from "#src/engagement/create.ts";
+import { readPassphrase, type SecretDeps } from "#src/engagement/secrets.ts";
+
+/** The local model server the wizard offers first: llama.cpp's `llama-server` on its own port. */
+export const DEFAULT_ENDPOINT = "http://127.0.0.1:8080/v1";
+
+/** What `aa init` was given as options; the wizard asks for the rest at a terminal. */
+export interface InitOptions {
+  readonly name?: string | undefined;
+  readonly class?: Classification | undefined;
+  readonly ism?: IsmVersion | undefined;
+  readonly endpoint?: string | undefined;
+  /** False with `--no-recovery`; the wizard asks only when it is not false. */
+  readonly recovery: boolean;
+  /** `--insecure-lan`: allows plain http to a LAN host; the choice is audited. */
+  readonly insecureLan?: boolean | undefined;
+}
+
+export interface WizardDeps extends SecretDeps {
+  readonly assets: AssetReader;
+}
+
+const BAD_NAME = aaError("USER_INVALID_ARGUMENT", "The name must have 1 to 200 characters");
+const BAD_ENDPOINT = aaError(
+  "USER_INVALID_ARGUMENT",
+  "The endpoint must be an http(s) base URL with no user name, password, query or fragment",
+);
+const needs = (option: string): AaError =>
+  aaError("USER_INVALID_ARGUMENT", `${option} is required when there is no terminal to ask on`);
+
+const nameProblem = (name: string): string | undefined =>
+  Engagement.shape.name.safeParse(name.trim()).success ? undefined : BAD_NAME.message;
+
+/** The given value, else the answer at the terminal, else the default or `missing`. */
+async function answer<T>(
+  given: T | undefined,
+  deps: WizardDeps,
+  ask: () => Promise<Result<T>>,
+  fallback: Result<T>,
+): Promise<Result<T>> {
+  if (given !== undefined) return ok(given);
+  return deps.prompter.interactive ? ask() : fallback;
+}
+
+async function askName(options: InitOptions, deps: WizardDeps): Promise<Result<string>> {
+  const name = await answer(
+    options.name,
+    deps,
+    () =>
+      deps.prompter.text({ message: "Engagement name (kept encrypted)", validate: nameProblem }),
+    err(needs("--name")),
+  );
+  if (!name.ok) return name;
+  return nameProblem(name.value) === undefined ? ok(name.value.trim()) : err(BAD_NAME);
+}
+
+const NO_RELEASE = aaError(
+  "USER_INVALID_ARGUMENT",
+  "This build bundles no ISM release (issue #21): give the release to pin with --ism",
+);
+const notBundled = (version: IsmVersion) =>
+  `aa: warning: this build does not bundle ISM ${version}; aa controls list needs a build that does\n`;
+
+const BAD_ISM = aaError("USER_INVALID_ARGUMENT", "The ISM release must be YYYY.MM or YYYY.MM.DD");
+const ismProblem = (text: string): string | undefined =>
+  IsmVersion.safeParse(text).success ? undefined : BAD_ISM.message;
+
+/**
+ * The ISM release to pin (FR-3): one of the bundled releases, newest first; or, as an option or
+ * when the build bundles none (issue #21), any well-formed release, with a warning that this
+ * build cannot list its controls. The pin is never changed afterwards.
+ */
+async function askIsmVersion(options: InitOptions, deps: WizardDeps): Promise<Result<IsmVersion>> {
+  const versions = bundledVersions(deps.assets);
+  if (!versions.ok) return versions;
+  const newest = versions.value.at(-1);
+  const choices = versions.value.toReversed().map((version) => ({
+    value: version,
+    label: version === newest ? `${version} (newest)` : version,
+  }));
+  const ask = (): Promise<Result<string>> =>
+    newest === undefined
+      ? deps.prompter.text({ message: "ISM release to pin (YYYY.MM)", validate: ismProblem })
+      : deps.prompter.select({ message: "ISM release to pin", choices, initialValue: newest });
+  const picked = await answer<string>(
+    options.ism,
+    deps,
+    ask,
+    newest === undefined ? err(NO_RELEASE) : ok(newest),
+  );
+  if (!picked.ok) return picked;
+  const version = IsmVersion.safeParse(picked.value);
+  if (!version.success) return err(BAD_ISM);
+  if (!versions.value.includes(version.data)) deps.warn(notBundled(version.data));
+  return ok(version.data);
+}
+
+const NEEDS_TLS = aaError(
+  "SECURITY_ENDPOINT_NOT_ALLOWED",
+  "Plain http is only for a model server on this machine: use https, or pass --insecure-lan to send to a LAN host unencrypted",
+);
+const INSECURE_LAN_WARNING =
+  "aa: warning: --insecure-lan: prompts and evidence go to the model server unencrypted over the LAN; this choice is recorded in the audit log\n";
+
+/**
+ * TLS for any host but this machine (BUILD-SPEC, `packages/llm` contract): plain http to a LAN
+ * host needs `--insecure-lan`, with a warning, and the choice is audited at creation. True when
+ * the endpoint uses that allowance (plain http, not loopback); `--insecure-lan` given for https or
+ * loopback allows nothing, so it is not recorded as used.
+ */
+function checkTransport(
+  url: ModelEndpointUrl,
+  insecureLan: boolean,
+  deps: WizardDeps,
+): Result<boolean> {
+  if (new URL(url).protocol === "https:" || classifyEndpoint(url) === "loopback") return ok(false);
+  if (!insecureLan) return err(NEEDS_TLS);
+  deps.warn(INSECURE_LAN_WARNING);
+  return ok(true);
+}
+
+/** The endpoint, and whether it is plain http to a LAN host that `--insecure-lan` allowed. */
+interface EndpointAnswer {
+  readonly endpoint: ModelEndpointUrl;
+  readonly insecureLan: boolean;
+}
+
+/** The endpoint, parsed and passed through the hosted-provider gate (Amendment A1) and TLS. */
+async function askEndpoint(
+  options: InitOptions,
+  classification: Classification,
+  deps: WizardDeps,
+): Promise<Result<EndpointAnswer>> {
+  const text = await answer(
+    options.endpoint,
+    deps,
+    () => deps.prompter.text({ message: "Model server base URL", defaultValue: DEFAULT_ENDPOINT }),
+    ok(DEFAULT_ENDPOINT),
+  );
+  if (!text.ok) return text;
+  const url = ModelEndpointUrl.safeParse(text.value);
+  if (!url.success) return err(BAD_ENDPOINT);
+  // Hosted providers and --allow-hosted come with A1-T4 (#68); until then only a local server.
+  const gate = checkHostedEndpoint({ classification, allowHosted: false }, url.data);
+  if (!gate.ok) return gate;
+  const transport = checkTransport(url.data, options.insecureLan === true, deps);
+  return transport.ok ? ok({ endpoint: url.data, insecureLan: transport.value }) : transport;
+}
+
+/**
+ * The `aa init` wizard (FR-1): name, classification, ISM release, model endpoint, passphrase and
+ * recovery key, in that order. Each comes from its option when given, else is asked at a
+ * terminal; with no terminal, the name and the classification are required (and the ISM release
+ * while no release is bundled), the newest bundled ISM release and the local endpoint are the
+ * defaults, a recovery key is made, and the passphrase is read from `AA_PASSPHRASE_FILE`.
+ */
+export async function askInitAnswers(
+  options: InitOptions,
+  deps: WizardDeps,
+): Promise<Result<InitAnswers>> {
+  const name = await askName(options, deps);
+  if (!name.ok) return name;
+  const classification = await answer(
+    options.class,
+    deps,
+    () =>
+      deps.prompter.select({
+        message: "System classification",
+        choices: Classification.options.map((value) => ({ value, label: value })),
+      }),
+    err(needs("--class")),
+  );
+  if (!classification.ok) return classification;
+  const ismVersion = await askIsmVersion(options, deps);
+  if (!ismVersion.ok) return ismVersion;
+  const endpoint = await askEndpoint(options, classification.value, deps);
+  if (!endpoint.ok) return endpoint;
+  const passphrase = await readPassphrase(deps, "new");
+  if (!passphrase.ok) return passphrase;
+  const recovery = await answer(
+    options.recovery ? undefined : false,
+    deps,
+    () => deps.prompter.confirm({ message: "Make a recovery key (recommended)?" }),
+    ok(true),
+  );
+  if (!recovery.ok) return recovery;
+  return ok({
+    name: name.value,
+    classification: classification.value,
+    ismVersion: ismVersion.value,
+    ...endpoint.value,
+    passphrase: passphrase.value,
+    recovery: recovery.value,
+  });
+}

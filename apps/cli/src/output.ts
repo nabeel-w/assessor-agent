@@ -6,6 +6,12 @@ export interface OutputOptions {
   readonly json?: boolean | undefined;
 }
 
+/** An error as `--json` prints it: its code and fixed message, never its cause. */
+export const errorJson = (error: AaError): AaErrorJson => ({
+  code: error.code,
+  message: error.message,
+});
+
 /**
  * The CLI's one error path. Sets the exit code from the error's code (Appendix B). With `--json`,
  * prints one `AaErrorJson` document on stdout, so `aa … --json | jq` always gets JSON; otherwise
@@ -13,8 +19,7 @@ export interface OutputOptions {
  */
 export function reportError(error: AaError, { json }: OutputOptions): void {
   if (json === true) {
-    const document: AaErrorJson = { code: error.code, message: error.message };
-    process.stdout.write(`${JSON.stringify(document)}\n`);
+    process.stdout.write(`${JSON.stringify(errorJson(error))}\n`);
   } else {
     process.stderr.write(`aa: ${error.message} (${error.code})\n`);
   }

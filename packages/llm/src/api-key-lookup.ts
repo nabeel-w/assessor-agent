@@ -7,6 +7,7 @@ import {
   base32,
   err,
   fromBase32,
+  isKeychainUnavailable,
   KeyStoreEntryName,
   type KeyStorePort,
   type ModelEndpoint,
@@ -87,7 +88,7 @@ export function apiKeyEntryOrigin(name: string): string | null {
  * be given (issue #93). The platform error stays the non-enumerable cause, for `aa doctor`.
  */
 const withEnvHint = (error: AaError): AaError =>
-  error.code === "INTERNAL_KEYCHAIN_UNAVAILABLE"
+  isKeychainUnavailable(error)
     ? aaError(
         error.code,
         "The OS keychain is not available; name an environment variable that holds the API key instead",

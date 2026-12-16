@@ -17,7 +17,7 @@ const NO_FOLDER_SYNC = new Set(["EISDIR", "EINVAL", "ENOTSUP", "EPERM", "EACCES"
  * Syncs the folder that holds a renamed file, so the rename itself survives a crash. Windows
  * cannot open a folder for this and some file systems refuse; there it is skipped.
  */
-async function syncFolder(path: string): Promise<void> {
+export async function syncFolder(path: string): Promise<void> {
   if (process.platform === "win32") return;
   let folder: FileHandle | undefined;
   try {

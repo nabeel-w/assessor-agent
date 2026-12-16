@@ -25,7 +25,8 @@
     "@aa/search": "workspace:*",
     "@aa/store": "workspace:*",
     "@aa/ui": "workspace:*",
-    "@aa/vector": "workspace:*"
+    "@aa/vector": "workspace:*",
+    "@clack/prompts": "1.9.0"
   },
   "imports": {
     "#src/*": "./src/*"

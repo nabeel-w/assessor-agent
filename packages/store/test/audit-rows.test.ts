@@ -42,9 +42,12 @@ describe("the audit table", () => {
         name: "Synthetic Pty Ltd",
         classification: "P",
         ismVersion: "2026.12",
+        endpoint: "http://127.0.0.1:8080/v1",
+        insecureLan: false,
       },
       "engagement.unlocked": { via: "recovery" },
       "engagement.locked": { reason: "manual" },
+      "destroy.record_removed": {},
       "audit.resealed": { entries: 1, signedEntries: 1, signedHead: "a".repeat(64) },
       "model.called": {
         role: "chat",

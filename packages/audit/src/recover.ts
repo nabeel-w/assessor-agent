@@ -39,9 +39,16 @@ export interface ChainState {
   head: Uint8Array<ArrayBuffer>;
 }
 
+/** The first event of every log: the engagement's creation. */
+export type GenesisAuditEvent = Extract<AuditEvent, { action: typeof GENESIS_AUDIT_ACTION }>;
+/** What the creation recorded. */
+export type CreatedPayload = GenesisAuditEvent["payload"];
+
 /** A checked log: where it stands, and the recovery event to append when its tail is unsigned. */
 export interface LoadedChain {
   readonly state: ChainState;
+  /** What the first entry, sealed and signed into the chain, recorded at `aa init`. */
+  readonly created: CreatedPayload;
   readonly recovery: Extract<AuditEvent, { action: typeof RESEALED_ACTION }> | null;
 }
 
@@ -76,6 +83,13 @@ async function openEntries(
   return ok(entries);
 }
 
+/** The creation's payload when the first entry is the engagement's creation, else null. */
+function createdPayload(entries: readonly AuditEntry[]): CreatedPayload | null {
+  const first = entries[0];
+  const event = AuditEvent.safeParse({ action: first?.action, payload: first?.payload });
+  return event.success && event.data.action === GENESIS_AUDIT_ACTION ? event.data.payload : null;
+}
+
 /**
  * What only the data key shows (`aa audit verify` reads no sealed column): the first entry is the
  * engagement's creation; after the signed head comes at most one entry of any kind, then only
@@ -84,7 +98,7 @@ async function openEntries(
  * which catches a writer that recorded them wrong.
  */
 function entriesAddUp(entries: readonly AuditEntry[], signedEntries: number, hashes: Hashes) {
-  if (entries[0]?.action !== GENESIS_AUDIT_ACTION) return false;
+  if (createdPayload(entries) === null) return false;
   const tail = entries.slice(signedEntries + 1);
   if (!tail.every((entry) => entry.action === RESEALED_ACTION)) return false;
   return entries.every((entry) => entry.action !== RESEALED_ACTION || resealAddsUp(entry, hashes));
@@ -112,7 +126,10 @@ export async function loadChain(
   if (head === undefined || signedEntries === null || signedHead === null) return err(TAMPERED);
   const entries = await openEntries(store, rows.value);
   if (!entries.ok) return entries;
-  if (!entriesAddUp(entries.value, signedEntries, chain.hashes)) return err(TAMPERED);
+  const created = createdPayload(entries.value);
+  if (created === null || !entriesAddUp(entries.value, signedEntries, chain.hashes)) {
+    return err(TAMPERED);
+  }
   const unsigned = rows.value.length - signedEntries;
   const recovery =
     unsigned === 0
@@ -121,5 +138,5 @@ export async function loadChain(
           action: RESEALED_ACTION,
           payload: { entries: unsigned, signedEntries, signedHead },
         };
-  return ok({ state: { entries: rows.value.length, head }, recovery });
+  return ok({ state: { entries: rows.value.length, head }, created, recovery });
 }

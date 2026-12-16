@@ -19,7 +19,13 @@ export { errorCode, rawSql, unwrap } from "@aa/store/testing";
 
 export const CREATED: GenesisAuditEvent = {
   action: "engagement.created",
-  payload: { name: "Synthetic Pty Ltd", classification: "P", ismVersion: "2026.12" },
+  payload: {
+    name: "Synthetic Pty Ltd",
+    classification: "P",
+    ismVersion: "2026.12",
+    endpoint: "http://127.0.0.1:8080/v1",
+    insecureLan: false,
+  },
 };
 
 /** The n-th synthetic event after the creation: unlocks and locks, alternating. */

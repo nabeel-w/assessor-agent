@@ -153,7 +153,9 @@ describe("renderAuditVerifyText", () => {
       pinned: true,
     });
     expect(text).toContain(": intact\n");
-    expect(text).toContain(`  key         ${"b".repeat(64)} (the key given)\n`);
+    expect(text).toContain(
+      `  key         ${"b".repeat(64)} (the key given, or pinned in the keychain at aa init)\n`,
+    );
     expect(text).not.toContain("problem");
   });
 

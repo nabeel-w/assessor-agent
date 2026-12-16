@@ -8,7 +8,7 @@ import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
-import { ModelName, ModelRole } from "#src/schemas/model-provider.ts";
+import { ModelEndpointUrl, ModelName, ModelRole } from "#src/schemas/model-provider.ts";
 import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
 
@@ -79,22 +79,44 @@ export type LlmCallContextSnapshot = z.infer<typeof LlmCallContextSnapshot>;
 const event = <const A extends string, P extends z.ZodType>(action: A, payload: P) =>
   z.strictObject({ action: z.literal(action), payload });
 
+/** How an engagement was unlocked: which one of its key wraps opened the data key. */
+export const UnlockMethod = z.enum(["keychain", "passphrase", "recovery"]);
+export type UnlockMethod = z.infer<typeof UnlockMethod>;
+
+/**
+ * Why a session locked: the assessor locked it (`manual`), the command that unlocked it ended
+ * (`exit`), or the idle timer fired (`idle`). With no daemon (principle P6), each `aa` process is
+ * one session, which locks and drops the keys at the latest when its command ends.
+ */
+export const LockReason = z.enum(["manual", "exit", "idle"]);
+export type LockReason = z.infer<typeof LockReason>;
+
 /** Every event the audit log takes, discriminated by its action. */
 export const AuditEvent = z.discriminatedUnion("action", [
-  /** `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed. */
+  /**
+   * `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed.
+   * The endpoint is here so the one in `engagement.toml` is checked against it at every unlock,
+   * and `insecureLan` records that it is plain http to a LAN host, allowed by `--insecure-lan`
+   * (BUILD-SPEC); it is false for https or loopback, even when the flag was passed.
+   */
   event(
     "engagement.created",
     z.strictObject({
       name: Engagement.shape.name,
       classification: Classification,
       ismVersion: IsmVersion,
+      endpoint: ModelEndpointUrl,
+      insecureLan: z.boolean(),
     }),
   ),
-  event(
-    "engagement.unlocked",
-    z.strictObject({ via: z.enum(["keychain", "passphrase", "recovery"]) }),
-  ),
-  event("engagement.locked", z.strictObject({ reason: z.enum(["manual", "idle"]) })),
+  event("engagement.unlocked", z.strictObject({ via: UnlockMethod })),
+  event("engagement.locked", z.strictObject({ reason: LockReason })),
+  /**
+   * An unlock found a destruction record kept for this engagement, whose manifest still loads, and
+   * removed it: a destroy stopped before its point of no return and could not withdraw it. Left
+   * there, it would let a later re-run finish an erase that never began.
+   */
+  event("destroy.record_removed", z.strictObject({})),
   /**
    * One model call (BUILD-SPEC, `packages/llm` contract; P5-T1): where it went, the model the
    * server reported, the prompt version, the chunk ids sent, sizes and token counts. Never the
@@ -172,7 +194,7 @@ export type AuditEntry = z.infer<typeof AuditEntry>;
 
 /** Ed25519 public keys and signatures, as the plaintext files and `--public-key` give them. */
 export const AuditPublicKey = Base64Bytes(32);
-const Signature = Base64Bytes(64);
+export const AuditSignature = Base64Bytes(64);
 
 export const AUDIT_SEAL_FORMAT_VERSION = 1;
 
@@ -189,7 +211,7 @@ export const AuditSeal = z.strictObject({
   head: Sha256Hex,
   at: IsoInstant,
   publicKey: AuditPublicKey,
-  signature: Signature,
+  signature: AuditSignature,
 });
 export type AuditSeal = z.infer<typeof AuditSeal>;
 
