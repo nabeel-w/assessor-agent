@@ -29,9 +29,12 @@ function refused(): never {
   throw new Error(NETWORK_REFUSED);
 }
 
-/** Replaces `name` on `target` with the refusal, read-only, so later code cannot put it back. */
+/**
+ * Replaces `name` on `target` with the refusal, read-only and non-configurable, so later code can
+ * put it back neither by assignment nor with `Object.defineProperty` (a polyfill's usual way in).
+ */
 function pin(target: object, name: string): void {
-  Object.defineProperty(target, name, { value: refused, writable: false });
+  Object.defineProperty(target, name, { value: refused, writable: false, configurable: false });
 }
 
 /** Takes the network away from this process (or worker thread), for good. */

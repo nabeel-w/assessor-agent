@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { firstImport } from "@aa/core/testing";
 import { parseInSandbox } from "@aa/sandbox";
 import { isCompiledEntryPath, parseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
@@ -67,6 +68,11 @@ describe("aa __parse from source", () => {
     expect(code).toBe(1);
     expect(stdout).toBe("");
     expect(stderr).toContain("internal to the parse sandbox");
+  });
+
+  test("main.ts loads the network preamble before any other module", async () => {
+    const source = await Bun.file(MAIN).text();
+    expect(firstImport(source)).toBe('import "#src/parse-child-offline.ts";');
   });
 
   test("has no network in the parse child, and keeps it in every other command", async () => {
