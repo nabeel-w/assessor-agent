@@ -5,6 +5,7 @@ import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
 import { registerDestroy } from "#src/commands/destroy.ts";
 import { registerDoctor } from "#src/commands/doctor.ts";
+import { registerIngest } from "#src/commands/ingest.ts";
 import { registerInit } from "#src/commands/init.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
@@ -20,6 +21,8 @@ export interface ProgramDeps {
   readonly prompter: Prompter;
   readonly env: Env;
   readonly clock: ClockPort;
+  /** argv that starts the parse worker (`aa __parse`) for the sandbox. */
+  readonly parseCommand: readonly [string, ...string[]];
 }
 
 /** What a command gets: the program's dependencies and where warnings go. */
@@ -43,6 +46,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerInit(program, deps);
   registerUnlockAndLock(program, deps);
   registerDestroy(program, deps);
+  registerIngest(program, deps);
   registerAudit(program, deps);
   registerControls(program, deps.assets);
   registerDoctor(program);

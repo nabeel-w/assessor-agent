@@ -1,0 +1,214 @@
+import type { AuditLog } from "@aa/audit";
+import {
+  aaError,
+  Classification,
+  type ClockPort,
+  err,
+  type IngestReport,
+  ok,
+  type Result,
+  SuppliedBy,
+  systemClock,
+} from "@aa/core";
+import {
+  ENGAGEMENT_TABLE,
+  type EngagementStore,
+  EVIDENCE_FILES_TABLE,
+  INGEST_ATTEMPTS_TABLE,
+} from "@aa/store";
+import { type IngestContext, ingestFile, knownKey } from "#src/ingest-file.ts";
+import type { EvidenceParser, MediaTypeClaim } from "#src/parser.ts";
+import { reportBuilder } from "#src/report.ts";
+import { isExact, type WalkTesting, walkEvidence } from "#src/walk.ts";
+
+/** Where one run of ingest has got to, after each file. */
+export interface IngestProgress {
+  readonly done: number;
+  readonly total: number;
+}
+
+export interface IngestInput extends IngestOptions {
+  /** The unlocked engagement's store and audit log. */
+  readonly store: EngagementStore;
+  readonly log: AuditLog;
+  /** A folder or one file. */
+  readonly path: string;
+  /** Parses one file: `sandboxParser` in the product. */
+  readonly parse: EvidenceParser;
+  /** The media type a file name claims, sent with its bytes; without it no file claims any. */
+  readonly claimMediaType?: MediaTypeClaim | undefined;
+  readonly includeHidden?: boolean | undefined;
+  readonly clock?: ClockPort | undefined;
+  /**
+   * Stops the run: before its next file, or with the file in hand if its parse then fails (the
+   * parse child is killed on Ctrl-C), which is then left for the next run. The files done so far
+   * stay stored.
+   */
+  readonly signal?: AbortSignal | undefined;
+  readonly onProgress?: ((progress: IngestProgress) => void) | undefined;
+  /** Tests only: change the tree during the walk, or walk as with no `/proc` (walk.ts). */
+  readonly walkTesting?: WalkTesting | undefined;
+}
+
+const BAD_SUPPLIER = aaError(
+  "USER_INVALID_ARGUMENT",
+  "The supplier must be 1 to 200 characters of text, with no control characters",
+);
+const ABOVE_ENGAGEMENT = aaError(
+  "SECURITY_REFUSED",
+  "Evidence labelled above the engagement's classification cannot be ingested into it",
+);
+const NO_ENGAGEMENT_ROW = aaError(
+  "SECURITY_TAMPER_DETECTED",
+  "The engagement's own record is missing",
+);
+
+const rank = (label: Classification) => Classification.options.indexOf(label);
+
+/** What `ingestEvidence` checks of the assessor's own options before it reads anything. */
+export interface IngestOptions {
+  /** The classification of this evidence (FR-12); by default the engagement's own. */
+  readonly label?: Classification | undefined;
+  /** Who supplied it (FR-12), as the assessor typed it. */
+  readonly suppliedBy?: string | undefined;
+}
+
+/** The options as a run uses them: the label it records, and the supplier, trimmed. */
+export interface CheckedOptions {
+  readonly label: Classification;
+  readonly suppliedBy: string | undefined;
+}
+
+/**
+ * Checks the label and supplier against the engagement's classification `ceiling`. The label is
+ * the one given or the engagement's own; evidence above the engagement's classification is refused
+ * (exit 2): the engagement, its folder and its model endpoint were set up for that classification
+ * and no higher (PRD, Evidence handled outside its authorised boundary). The CLI also calls this
+ * with the classification in the engagement's manifest before it unlocks, so a mistake costs no
+ * Argon2id unlock; `ingestEvidence` checks again against the engagement's own record.
+ */
+export function checkIngestOptions(
+  options: IngestOptions,
+  ceiling: Classification,
+): Result<CheckedOptions> {
+  const supplier =
+    options.suppliedBy === undefined ? undefined : SuppliedBy.safeParse(options.suppliedBy);
+  if (supplier?.success === false) return err(BAD_SUPPLIER);
+  const label = options.label ?? ceiling;
+  if (rank(label) > rank(ceiling)) return err(ABOVE_ENGAGEMENT);
+  return ok({ label, suppliedBy: supplier?.data });
+}
+
+/** `checkIngestOptions` against the engagement's own record, which only the data key vouches for. */
+async function runOptions(
+  store: EngagementStore,
+  options: IngestOptions,
+): Promise<Result<CheckedOptions>> {
+  const engagement = await store.get(ENGAGEMENT_TABLE, store.engagementId);
+  if (!engagement.ok) return engagement;
+  if (engagement.value === null) return err(NO_ENGAGEMENT_ROW);
+  return checkIngestOptions(options, engagement.value.classification);
+}
+
+/** Removes what an interrupted run left and records each copy removed; returns how many. */
+async function discardLeftovers(store: EngagementStore, log: AuditLog): Promise<Result<number>> {
+  const removed = await store.sweepEvidence();
+  if (!removed.ok) return removed;
+  for (const blobId of removed.value) {
+    const audited = await log.append("system", {
+      action: "evidence.discarded",
+      payload: { blobId },
+    });
+    if (!audited.ok) return audited;
+  }
+  return ok(removed.value.length);
+}
+
+/**
+ * The path and hash of every stored file, so an unchanged file is not taken twice. Only those two
+ * fields are decrypted: an archive's inventory (`entries`) can be large.
+ */
+async function knownFiles(store: EngagementStore): Promise<Result<Set<string>>> {
+  const files = await store.listFields(EVIDENCE_FILES_TABLE, ["originalPath", "sha256"]);
+  return files.ok ? ok(new Set(files.value.map(knownKey))) : files;
+}
+
+/** How many earlier runs left each file for the next (`MAX_INGEST_ATTEMPTS`), by `knownKey`. */
+async function attemptsSoFar(store: EngagementStore): Promise<Result<Map<string, number>>> {
+  const attempts = await store.listFields(INGEST_ATTEMPTS_TABLE, ["originalPath", "sha256"]);
+  if (!attempts.ok) return attempts;
+  const counts = new Map<string, number>();
+  for (const attempt of attempts.value) {
+    const key = knownKey(attempt);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return ok(counts);
+}
+
+/**
+ * `aa ingest` (P2-T6; FR-10, FR-12, FR-13): walks `path`, and for each file reads it once,
+ * hashes it (SHA-256), skips it if a file with the same path and hash is stored, else writes its
+ * encrypted copy, parses it in the sandbox, chunks its text, records `evidence.ingested` in the
+ * audit log and commits its rows, one file at a time. A run that stops (a crash, Ctrl-C, a
+ * failure) loses at most the file in hand: running it again sweeps that file's leftover copy,
+ * skips what is stored and carries on. A file that cannot be read or parsed is reported and the
+ * run goes on; a failure of the store or the audit log stops the run. A file that was not stored
+ * (it could not be read, or its parse failed for a reason of the machine's) is taken again by the
+ * next run, up to `MAX_INGEST_ATTEMPTS` runs for a parse failure; a file the parser failed on is
+ * stored as failed and is not.
+ */
+export async function ingestEvidence(input: IngestInput): Promise<Result<IngestReport>> {
+  const { store, log } = input;
+  const checked = await runOptions(store, input);
+  if (!checked.ok) return checked;
+  const { label, suppliedBy } = checked.value;
+  const walked = await walkEvidence(input.path, {
+    includeHidden: input.includeHidden,
+    testing: input.walkTesting,
+  });
+  if (!walked.ok) return walked;
+  const discarded = await discardLeftovers(store, log);
+  if (!discarded.ok) return discarded;
+  const known = await knownFiles(store);
+  if (!known.ok) return known;
+  const attempts = await attemptsSoFar(store);
+  if (!attempts.ok) return attempts;
+
+  const { files, skipped, folderProblems } = walked.value;
+  const report = reportBuilder({
+    engagementId: store.engagementId,
+    label,
+    found: files.length,
+    skipped,
+    discarded: discarded.value,
+  });
+  for (const folder of folderProblems) report.folderNotListed(folder);
+  const ctx: IngestContext = {
+    store,
+    log,
+    parse: input.parse,
+    claim: input.claimMediaType ?? (() => undefined),
+    clock: input.clock ?? systemClock,
+    label,
+    suppliedBy,
+    known: known.value,
+    attempts: attempts.value,
+    signal: input.signal,
+    exact: isExact(input.walkTesting),
+  };
+  for (const [index, file] of files.entries()) {
+    if (input.signal?.aborted === true) {
+      report.stopEarly();
+      break;
+    }
+    const outcome = await ingestFile(ctx, file);
+    if (!outcome.ok) return outcome;
+    if (outcome.value.kind === "stopped") {
+      report.stopEarly();
+      break;
+    }
+    report.add(file.storedPath, outcome.value);
+    input.onProgress?.({ done: index + 1, total: files.length });
+  }
+  return ok(report.build());
+}
