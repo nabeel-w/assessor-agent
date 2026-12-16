@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Classification, Control, IsmId, IsmSnapshotManifest, IsmVersion } from "#src/index.ts";
+import fc from "fast-check";
+import {
+  Classification,
+  Control,
+  hasIsmPrefix,
+  IsmId,
+  IsmSnapshotManifest,
+  IsmVersion,
+  normaliseIsmId,
+} from "#src/index.ts";
 
 describe("ISM schemas", () => {
   test("classifications are the five ISM baselines", () => {
@@ -20,6 +29,43 @@ describe("ISM schemas", () => {
     for (const bad of ["ism-1507", "1507", "ISM-150", "ISM-15070"]) {
       expect(IsmId.safeParse(bad).success).toBe(false);
     }
+  });
+
+  test("normaliseIsmId reads the ways a client writes a control id", () => {
+    for (const loose of [
+      "ISM-1507",
+      "ism-1507",
+      "ISM 1507",
+      "ISM1507",
+      " 1507 ",
+      "Ism\u20131507",
+    ]) {
+      expect(normaliseIsmId(loose)).toBe("ISM-1507");
+    }
+    expect(normaliseIsmId("41")).toBe("ISM-0041");
+    expect(normaliseIsmId("ism-974")).toBe("ISM-0974");
+    for (const bad of ["ISM-15070", "15070", "ISM-1507a", "Control 1507", "SSP-001", "1.5", ""]) {
+      expect(normaliseIsmId(bad)).toBeUndefined();
+    }
+  });
+
+  test("any number up to 9999, written any way a client does, reads as itself", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 9999 }),
+        fc.constantFrom("ISM-", "ism-", "ISM ", "Ism", "ISM\u2013", ""),
+        (n, prefix) => {
+          const id = `ISM-${String(n).padStart(4, "0")}`;
+          expect(normaliseIsmId(`${prefix}${String(n).padStart(4, "0")}`)).toBe(id);
+          expect(normaliseIsmId(`${prefix}${n}`)).toBe(id);
+        },
+      ),
+    );
+  });
+
+  test("hasIsmPrefix tells an id written with the ISM prefix from a bare number", () => {
+    expect(["ISM-1507", "ism 1507", " Ism1507"].map(hasIsmPrefix)).toEqual([true, true, true]);
+    expect(["1507", "41", ""].map(hasIsmPrefix)).toEqual([false, false, false]);
   });
 
   test("a control without applicability or Essential Eight levels is valid", () => {

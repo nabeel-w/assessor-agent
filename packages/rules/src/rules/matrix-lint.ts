@@ -7,6 +7,7 @@ import {
   type MatrixLintRow,
   ok,
 } from "@aa/core";
+import { controlRows } from "#src/control-columns.ts";
 import {
   builtInProblems,
   controlName,
@@ -14,12 +15,12 @@ import {
   firmProblems,
   type Problem,
 } from "#src/lint-checks.ts";
-import { matrixRows } from "#src/matrix.ts";
+import { inPathOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft, type RuleOutput } from "#src/rule.ts";
 
 /**
- * FR-48, PRD task 12: matrix lint. Every controls matrix in the evidence (a spreadsheet whose
- * header names a control and an outcome column) is checked for rows with no justification,
+ * FR-48, PRD task 12: matrix lint. Every controls matrix in the evidence (a control sheet read
+ * through `controlRows`, with an outcome column) is checked for rows with no justification,
  * Effective resting only on Poor evidence, outcomes outside the framework's terms, justifications
  * copied between rows and malformed control ids, then for the firm's own checks
  * (`RuleInput.lintRules`). Each problem is a row with its severity; an error blocks `aa seal`.
@@ -29,9 +30,8 @@ const lintRow = (problem: Problem): MatrixLintRow => ({
   check: problem.check,
   severity: problem.severity,
   path: problem.row.path,
-  sheet: problem.row.sheet,
-  control: problem.row.control,
-  ...definedFields({ ismId: problem.row.ismId }),
+  control: problem.row.writtenAs,
+  ...definedFields({ sheet: problem.row.sheet, ismId: problem.row.ismId }),
   detail: problem.detail,
 });
 
@@ -59,13 +59,16 @@ export const matrixLint = defineRule({
   title: "Matrix lint",
   kinds: BUILT_IN_LINT_CHECKS as readonly string[],
   columns: COLUMNS,
-  evaluate: ({ documents, lintRules }) => {
+  evaluate: (input) => {
+    const { lintRules } = input;
     const ruleSet = LintRuleSet.safeParse(lintRules ?? {});
     if (!ruleSet.success) {
       return err(aaError("USER_INVALID_ARGUMENT", "The firm's lint rule set is not valid"));
     }
     const { severities = {}, checks = [] } = ruleSet.data;
-    const rows = matrixRows(documents);
+    const rows = inPathOrder(input.documents)
+      .flatMap((document) => controlRows(document, input))
+      .filter((row) => row.mapped.has("status"));
     const problems = [
       ...BUILT_IN_LINT_CHECKS.flatMap((check) => {
         const severity = severities[check] ?? DEFAULT_SEVERITY[check];

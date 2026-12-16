@@ -1,4 +1,6 @@
-import type { Chunk, EvidenceFile, LintRuleSet } from "@aa/core";
+import type { Chunk, ConfirmedColumnMapping, EvidenceFile, LintRuleSet } from "@aa/core";
+import type { CoverageInput } from "#src/rules/control-coverage.ts";
+import type { DocumentSetInput } from "#src/rules/document-set.ts";
 
 /**
  * What the rules read: the engagement's evidence, decrypted in memory only (BUILD-SPEC,
@@ -10,6 +12,12 @@ import type { Chunk, EvidenceFile, LintRuleSet } from "@aa/core";
 export interface RuleInput {
   /** Every evidence file with its text, in the order ingest stored them. */
   readonly documents: readonly RuleDocument[];
+  /** FR-41: the assessment date and the assessor's expected-documents list. */
+  readonly documentSet?: DocumentSetInput;
+  /** FR-43: the pinned ISM release, the classification and the controls in scope. */
+  readonly coverage?: CoverageInput;
+  /** FR-42: the column mappings the assessor confirmed, one per control spreadsheet. */
+  readonly columnMappings?: readonly ConfirmedColumnMapping[];
   /** The firm's matrix lint rule set (FR-48), from its configuration; the built-in checks alone if absent. */
   readonly lintRules?: LintRuleSet;
 }
@@ -21,14 +29,19 @@ export interface RuleDocument {
 }
 
 /**
- * The lines of the file's own text (not of files inside an archive or email), trimmed, blank
- * lines dropped. Neighbouring chunks overlap, so a line near a chunk boundary can come twice: use
- * the first match, or de-duplicate, when it matters.
+ * The lines of the file's own text (not of files inside an archive or email), as written, with
+ * leading tabs (a table row's empty first cells) kept. Neighbouring chunks overlap, so a line
+ * near a chunk boundary can come twice: use the first match, or de-duplicate, when it matters.
  */
-export function ownLines(document: RuleDocument): string[] {
+export function ownRawLines(document: RuleDocument): string[] {
   return document.chunks
     .filter((chunk) => chunk.entryPath === undefined)
-    .flatMap((chunk) => chunk.text.split("\n"))
+    .flatMap((chunk) => chunk.text.split("\n"));
+}
+
+/** `ownRawLines`, trimmed, blank lines dropped. */
+export function ownLines(document: RuleDocument): string[] {
+  return ownRawLines(document)
     .map((line) => line.trim())
     .filter((line) => line !== "");
 }

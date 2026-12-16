@@ -3,10 +3,23 @@
  * listed in `RULES`; `runTask` runs them before any model step and records which engine made
  * each output (FR-50); `toMarkdown` and `toXlsx` are the views. See README.md.
  */
-export { ownLines, type RuleDocument, type RuleInput } from "#src/input.ts";
+
+export {
+  type ControlRow,
+  controlIdColumn,
+  controlRows,
+  proposeColumnMapping,
+} from "#src/control-columns.ts";
+export { ownLines, ownRawLines, type RuleDocument, type RuleInput } from "#src/input.ts";
 export { loadRuleInput } from "#src/load.ts";
-export { ismIdOf, type MatrixRow, matrixRows } from "#src/matrix.ts";
-export { type DocumentMetadata, documentMetadata, FRONT_LINES } from "#src/metadata.ts";
+export {
+  type DocumentMetadata,
+  documentMetadata,
+  FRONT_LINES,
+  type FrontField,
+  frontLine,
+} from "#src/metadata.ts";
+export { isTabular, type PagedLine, pagedLines, pagedRawLines } from "#src/own-text.ts";
 export {
   type Cell,
   type Column,
@@ -19,7 +32,13 @@ export {
   type Table,
   tableOf,
 } from "#src/rule.ts";
+export type { CoverageInput } from "#src/rules/control-coverage.ts";
+export type { DocumentSetInput } from "#src/rules/document-set.ts";
 export {
+  controlCoverage,
+  controlMatrix,
+  crossReferences,
+  documentSet,
   documentsReviewed,
   evidenceRegister,
   lintErrors,
@@ -35,7 +54,7 @@ export {
   type TaskRun,
 } from "#src/run.ts";
 export { findSensitive, type Sensitive } from "#src/sensitive.ts";
-export { type SheetRow, sheetRows } from "#src/sheet.ts";
+export { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 export { markdownCell, toMarkdown } from "#src/views/markdown.ts";
 export { engineText, findingsTable } from "#src/views/tables.ts";
 export { toXlsx } from "#src/views/xlsx.ts";

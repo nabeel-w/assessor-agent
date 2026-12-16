@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import type { DocumentsReviewedRow, RedactionRow } from "@aa/core";
 import { documentsReviewed, type RuleOutput, redactionCheck } from "@aa/rules";
-import { comparable, ingestPack, type PackRun, packPath, sortedJson } from "./pack-engagement.ts";
+import { expectLabelledFindings } from "./golden.ts";
+import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
 
 /**
  * FR-49 golden test on the ingested synthetic pack: the documents-reviewed appendix lists every
@@ -53,11 +54,7 @@ describe("FR-49 documents-reviewed appendix on the synthetic pack", () => {
 
 describe("FR-49 redaction check on the synthetic pack", () => {
   test("its findings are the labelled FR-49 findings", () => {
-    const expected = pack.labels.findings.filter((finding) => finding.ruleId === "FR-49");
-    expect(expected.length).toBeGreaterThan(0);
-    expect(sortedJson(redaction.findings.map(comparable))).toEqual(
-      sortedJson(expected.map(comparable)),
-    );
+    expectLabelledFindings(pack, redaction);
   });
 
   test("each row says what was found, by record", () => {

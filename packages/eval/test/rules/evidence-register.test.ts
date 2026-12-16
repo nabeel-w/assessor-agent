@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import type { EvidenceRegisterRow, FileLabel } from "@aa/core";
 import { evidenceRegister, type RuleOutput } from "@aa/rules";
-import { comparable, ingestPack, type PackRun, packPath, sortedJson } from "./pack-engagement.ts";
+import { expectLabelledFindings } from "./golden.ts";
+import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
 
 /**
  * FR-40 golden test: the evidence register of the ingested synthetic pack matches the pack's
@@ -20,11 +21,7 @@ beforeAll(async () => {
 
 describe("FR-40 evidence register on the synthetic pack", () => {
   test("its findings are the labelled FR-40 findings", () => {
-    const expected = pack.labels.findings.filter((finding) => finding.ruleId === "FR-40");
-    expect(expected.length).toBeGreaterThan(0);
-    expect(sortedJson(register.findings.map(comparable))).toEqual(
-      sortedJson(expected.map(comparable)),
-    );
+    expectLabelledFindings(pack, register);
   });
 
   test("it lists every file once", () => {

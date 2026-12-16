@@ -5,9 +5,8 @@ import { err, ok, type Result } from "#src/result.ts";
 import type { AuditEvent } from "#src/schemas/audit.ts";
 
 /**
- * `LlmPort` (BUILD-SPEC, `packages/llm` contract): the one interface to the chat model. Nothing
- * outside `packages/llm` knows which client sits behind it. Embeddings (`embed`) join the port
- * with the embeddings client (P3-T2).
+ * `LlmPort` (BUILD-SPEC, `packages/llm` contract): the one interface to the chat and embedding
+ * models. Nothing outside `packages/llm` knows which client sits behind it.
  */
 
 /**
@@ -104,12 +103,38 @@ export type LlmStreamEvent =
   | { readonly type: "done"; readonly reply: ChatReply }
   | { readonly type: "error"; readonly error: AaError };
 
+/** The most texts one `embed` call takes (BUILD-SPEC: embedding runs in batches of 64). */
+export const MAX_EMBED_TEXTS = 64;
+
+/** Texts to embed: 1 to `MAX_EMBED_TEXTS`, each non-empty; `context` names their chunks. */
+export interface EmbedRequest {
+  readonly texts: readonly string[];
+  readonly signal?: AbortSignal;
+  readonly context?: LlmCallContext;
+}
+
+/**
+ * One vector per text, in the request's order, all of one length; finite numbers as the server
+ * sent them (not yet truncated or normalised). `serverModel` is the model the server reported,
+ * recorded in the vector index header so a change of model is noticed.
+ */
+export interface EmbedReply {
+  readonly vectors: readonly Float32Array[];
+  readonly serverModel: string | null;
+  readonly promptTokens: number | null;
+}
+
 export interface LlmPort {
   /** With `schema`, the reply's JSON parsed by it is `output`. */
   chat<T>(request: StructuredChatRequest<T>): Promise<Result<StructuredChatReply<T>>>;
   chat(request: ChatRequest): Promise<Result<ChatReply>>;
   stream(request: StreamRequest): AsyncIterable<LlmStreamEvent>;
+  /** Embeddings from the server's `/v1/embeddings` (P3-T2). */
+  embed(request: EmbedRequest): Promise<Result<EmbedReply>>;
 }
+
+/** The part of the port that search and the vector index need. */
+export type Embedder = Pick<LlmPort, "embed">;
 
 /**
  * Where the client records each model call. The wiring binds it to the engagement's audit log

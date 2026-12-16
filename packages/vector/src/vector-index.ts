@@ -1,0 +1,259 @@
+import {
+  aaError,
+  type ChunkId,
+  type Embedder,
+  err,
+  MAX_EMBED_TEXTS,
+  ok,
+  type Result,
+  VECTOR_SHARD_CAPACITY,
+  VectorIndexHeader,
+} from "@aa/core";
+import {
+  type AeadKey,
+  aeadKeyLabel,
+  deriveAeadKey,
+  type EngagementSession,
+  openSignCodes,
+  signCodesOf,
+} from "@aa/crypto";
+import { CHUNKS_TABLE, type EngagementStore } from "@aa/store";
+import {
+  appendToShard,
+  type NewVector,
+  type OpenShard,
+  release,
+  shardToFill,
+} from "#src/append.ts";
+import { openHeader, sameHeader } from "#src/header.ts";
+import { nearestBySignCodes } from "#src/prefilter.ts";
+import { quantise, storedDimensions, unitVector } from "#src/quantise.ts";
+import { type Candidate, rescore } from "#src/rescore.ts";
+import { locationOf, type SignTable, signTable } from "#src/sign-table.ts";
+
+/** A vector hit: the chunk and its cosine similarity to the query (int8), -1 to 1. */
+export interface VectorHit {
+  readonly chunkId: ChunkId;
+  readonly score: number;
+}
+
+export interface VectorSearchOptions {
+  /** Hits returned: 1 to `candidates`; 100 by default (the spec's top 100). */
+  readonly limit?: number | undefined;
+  /** Prefilter candidates rescored exactly; 1,000 by default (the spec's top 1,000). */
+  readonly candidates?: number | undefined;
+}
+
+/**
+ * The vector leg of search over one unlocked engagement (P3-T2). Holds the vector key,
+ * HKDF(DK, `index/vectors`), and every vector's sign codes, decrypted at open; the int8 vectors
+ * stay sealed until a search rescores them. Use it only while the session is unlocked.
+ */
+export interface VectorIndex {
+  /** The index header, or null while the index is empty. */
+  readonly header: VectorIndexHeader | null;
+  /** Vectors stored (a deleted chunk's vector stays until the index is rebuilt). */
+  readonly size: number;
+  /**
+   * Embeds every chunk with no vector yet, a batch of up to 64 at a time (each batch's texts are
+   * the only plaintext held), and stores them under `expected`, the header the caller's model
+   * gives. Refuses with INDEX_MISMATCH when the index, or a reply, has another header. Returns
+   * how many chunks it embedded.
+   */
+  sync(embedder: Embedder, expected: VectorIndexHeader): Promise<Result<number>>;
+  /** The chunks nearest `embedding` (the query's raw embedding, of the header's model). */
+  search(embedding: Float32Array, options?: VectorSearchOptions): Promise<Result<VectorHit[]>>;
+  /** Empties the index (`aa index rebuild`). */
+  clear(): Result<void>;
+}
+
+/** The index (or a reply) belongs to another embedding model or size: rebuild it. */
+export const INDEX_MISMATCH = aaError(
+  "USER_CONFLICT",
+  "The vector index was built with another embedding model; run aa index rebuild",
+);
+const MALFORMED = aaError("INTERNAL_PARSE_FAILED", "The vector index is malformed");
+const TOO_SHORT = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The embedding model's vectors are too short to store",
+);
+const BAD_OPTIONS = aaError("USER_INVALID_ARGUMENT", "The vector search options are not valid");
+
+const DEFAULT_LIMIT = 100;
+const DEFAULT_CANDIDATES = 1000;
+
+/** The header an embedding of this length from `model` and `serverModel` gives. */
+export const headerFor = (
+  model: string,
+  serverModel: string | null,
+  length: number,
+): VectorIndexHeader => ({
+  model,
+  serverModel,
+  dimensions: storedDimensions(length),
+  quantisation: "int8",
+});
+
+/** Every shard's sign codes, opened into one table; the shards must be full but the last. */
+async function loadSigns(
+  store: EngagementStore,
+  key: AeadKey,
+  dimensions: number,
+): Promise<Result<SignTable>> {
+  const stored = store.vectorIndex.signCodes();
+  if (!stored.ok) return stored;
+  const table = signTable(dimensions / 8);
+  for (const [index, { shard, count, signCodes }] of stored.value.entries()) {
+    const last = index === stored.value.length - 1;
+    if (shard !== index || (!last && count !== VECTOR_SHARD_CAPACITY)) return err(MALFORMED);
+    const opened = await openSignCodes(key, shard, signCodes);
+    if (!opened.ok) return opened;
+    if (opened.value.count !== count || opened.value.dimensions !== dimensions) {
+      return err(MALFORMED);
+    }
+    table.append(opened.value.codes, count);
+  }
+  return ok(table);
+}
+
+/** The text of each chunk that still exists, with its id. */
+async function texts(store: EngagementStore, ids: readonly ChunkId[]) {
+  const found: { chunkId: ChunkId; text: string }[] = [];
+  for (const id of ids) {
+    const chunk = await store.get(CHUNKS_TABLE, id);
+    if (!chunk.ok) return chunk;
+    if (chunk.value !== null) found.push({ chunkId: id, text: chunk.value.text });
+  }
+  return ok(found);
+}
+
+/** The vector index of `store`, whose engagement `session` has unlocked. */
+export async function openVectorIndex(
+  store: EngagementStore,
+  session: EngagementSession,
+): Promise<Result<VectorIndex>> {
+  const root = session.rootKey();
+  if (!root.ok) return root;
+  const derived = await deriveAeadKey(root.value, aeadKeyLabel.vectors);
+  if (!derived.ok) return derived;
+  const key = derived.value;
+  const sealed = store.vectorIndex.header();
+  if (!sealed.ok) return sealed;
+  let header: VectorIndexHeader | null = null;
+  let table = signTable(1);
+  if (sealed.value !== null) {
+    const opened = await openHeader(key, sealed.value);
+    if (!opened.ok) return opened;
+    const loaded = await loadSigns(store, key, opened.value.dimensions);
+    if (!loaded.ok) return loaded;
+    header = opened.value;
+    table = loaded.value;
+  }
+
+  async function embedBatch(
+    embedder: Embedder,
+    expected: VectorIndexHeader,
+    ids: readonly ChunkId[],
+  ): Promise<Result<NewVector[]>> {
+    const batch = await texts(store, ids);
+    if (!batch.ok) return batch;
+    if (batch.value.length === 0) return ok([]);
+    const chunkIds = batch.value.map(({ chunkId }) => chunkId);
+    const reply = await embedder.embed({
+      texts: batch.value.map(({ text }) => text),
+      context: { chunkIds },
+    });
+    if (!reply.ok) return reply;
+    const length = reply.value.vectors[0]?.length ?? 0;
+    const got = headerFor(expected.model, reply.value.serverModel, length);
+    if (!sameHeader(got, expected)) return err(INDEX_MISMATCH);
+    return ok(
+      reply.value.vectors.map((vector, i) => ({
+        chunkId: chunkIds[i] as ChunkId,
+        vector: quantise(vector, expected.dimensions),
+      })),
+    );
+  }
+
+  async function sync(embedder: Embedder, expected: VectorIndexHeader): Promise<Result<number>> {
+    if (!VectorIndexHeader.safeParse(expected).success) return err(TOO_SHORT);
+    if (header !== null && !sameHeader(header, expected)) return err(INDEX_MISMATCH);
+    if (header === null) table = signTable(expected.dimensions / 8);
+    let open: OpenShard | null = null;
+    let after: ChunkId | null = null;
+    let embedded = 0;
+    try {
+      for (;;) {
+        const ids = store.vectorIndex.unembeddedChunks(after, MAX_EMBED_TEXTS);
+        if (!ids.ok) return ids;
+        if (ids.value.length === 0) return ok(embedded);
+        after = ids.value.at(-1) ?? null;
+        const vectors = await embedBatch(embedder, expected, ids.value);
+        if (!vectors.ok) return vectors;
+        let rest = vectors.value;
+        while (rest.length > 0) {
+          if (open === null || open.count === VECTOR_SHARD_CAPACITY) {
+            release(open);
+            open = null;
+            const next = await shardToFill(store, key, table, expected.dimensions);
+            if (!next.ok) return next;
+            open = next.value;
+          }
+          const fits = rest.slice(0, VECTOR_SHARD_CAPACITY - open.count);
+          const appended = await appendToShard(store, key, expected, table, open, fits);
+          if (!appended.ok) return appended;
+          header = expected;
+          embedded += fits.length;
+          rest = rest.slice(fits.length);
+        }
+      }
+    } finally {
+      release(open);
+    }
+  }
+
+  async function search(
+    embedding: Float32Array,
+    options: VectorSearchOptions = {},
+  ): Promise<Result<VectorHit[]>> {
+    const candidates = options.candidates ?? DEFAULT_CANDIDATES;
+    const limit = options.limit ?? DEFAULT_LIMIT;
+    const valid = [candidates, limit].every((n) => Number.isSafeInteger(n) && n > 0);
+    if (!valid || limit > candidates) return err(BAD_OPTIONS);
+    if (header === null || table.count === 0) return ok([]);
+    if (storedDimensions(embedding.length) !== header.dimensions) return err(INDEX_MISMATCH);
+    const { dimensions } = header;
+    const unit = unitVector(embedding, dimensions);
+    const query = signCodesOf({ dimensions, count: 1, vectors: quantise(embedding, dimensions) });
+    const nearest = nearestBySignCodes(table.codes, table.count, query.codes, candidates);
+    const locations = [...nearest].map((position) => ({ position, ...locationOf(position) }));
+    const chunks = store.vectorIndex.chunksAt(locations);
+    if (!chunks.ok) return chunks;
+    const live: Candidate[] = [];
+    locations.forEach((location, i) => {
+      const chunkId = chunks.value[i];
+      if (chunkId !== null && chunkId !== undefined) live.push({ ...location, chunkId });
+    });
+    const scored = await rescore(store, key, unit, live);
+    if (!scored.ok) return scored;
+    return ok(scored.value.slice(0, limit).map(({ chunkId, score }) => ({ chunkId, score })));
+  }
+
+  return ok({
+    get header() {
+      return header;
+    },
+    get size() {
+      return table.count;
+    },
+    sync,
+    search,
+    clear() {
+      const cleared = store.vectorIndex.clear();
+      if (!cleared.ok) return cleared;
+      header = null;
+      table.clear();
+      return ok(undefined);
+    },
+  });
+}

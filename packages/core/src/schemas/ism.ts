@@ -65,3 +65,19 @@ export const ControlsListJson = z.strictObject({
   controls: z.array(Control),
 });
 export type ControlsListJson = z.infer<typeof ControlsListJson>;
+
+/** How a client may write a control id: `ISM-1507`, `ism-1507`, `ISM 1507`, `ISM1507` or `1507`. */
+const LOOSE_ISM_ID = /^(?:ism)?\s*[-\u2010-\u2015\u2212_]?\s*(\d{1,4})$/i;
+
+/**
+ * A control id as a client wrote it, in its canonical form (`ISM-1507`), or undefined. Fewer
+ * than four digits are padded (`41` is `ISM-0041`): a spreadsheet stores an id typed as a number
+ * without its leading zeros.
+ */
+export function normaliseIsmId(text: string): IsmId | undefined {
+  const digits = LOOSE_ISM_ID.exec(text.normalize("NFKC").trim())?.[1];
+  return digits === undefined ? undefined : `ISM-${digits.padStart(4, "0")}`;
+}
+
+/** Whether a control id cell writes the `ISM` prefix, as an annex's id column does. */
+export const hasIsmPrefix = (text: string): boolean => /^\s*ism/i.test(text.normalize("NFKC"));

@@ -4,6 +4,7 @@ import { type EngineLogRow, promptVersion } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
 import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
+import { labelledFindings } from "./golden.ts";
 import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
 /**
@@ -29,11 +30,12 @@ function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
   };
 }
 
-/** How many findings the pack's labels expect from every rule in `RULES`. */
-const labelledTotal = () => {
-  const ids = new Set<string>(RULES.map((rule) => rule.id));
-  return pack.labels.findings.filter((finding) => ids.has(finding.ruleId)).length;
-};
+/** The labelled findings of every rule in `RULES` (two rules may share a requirement id). */
+const allLabelled = () =>
+  [...new Set(RULES.map((rule) => rule.id))].reduce(
+    (sum, id) => sum + labelledFindings(pack, id).length,
+    0,
+  );
 
 describe("rules before the model, on the synthetic pack", () => {
   test("every rule runs rules-only with the model client stubbed to throw", async () => {
@@ -60,7 +62,7 @@ describe("rules before the model, on the synthetic pack", () => {
     ];
     expect(run.engineRecord.rows).toEqual(expected);
     expect(run.rules.map((output) => output.engine)).toEqual(RULES.map((rule) => rule.engine));
-    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledTotal());
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 
   test("a model step that throws fails alone; the rule outputs stand", async () => {
@@ -69,7 +71,7 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(llm.calls()).toBe(1);
     expect(run.model?.ok).toBe(false);
     expect(run.engineRecord.rows.at(-1)?.status).toBe("failed");
-    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledTotal());
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 
   test("the Markdown and XLSX views name the engine of every output", async () => {
@@ -83,7 +85,7 @@ describe("rules before the model, on the synthetic pack", () => {
       ...RULES.map((rule) => `${rule.id} ${rule.title}`),
       "FR-50 Engine record",
     ]);
-    expect(book.sheets[0]?.rows).toHaveLength(1 + labelledTotal());
+    expect(book.sheets[0]?.rows).toHaveLength(1 + allLabelled());
     expect(book.sheets[1]?.rows).toHaveLength(3 + pack.labels.files.length);
   });
 });

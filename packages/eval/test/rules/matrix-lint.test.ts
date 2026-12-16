@@ -2,7 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import type { LintRuleSet, MatrixLintRow } from "@aa/core";
 import { lintErrors, matrixLint, type RuleOutput } from "@aa/rules";
-import { comparable, ingestPack, type PackRun, packPath, sortedJson } from "./pack-engagement.ts";
+import { expectLabelledFindings } from "./golden.ts";
+import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
 
 /**
  * FR-48 golden test: matrix lint over the ingested synthetic pack finds exactly the labelled
@@ -20,9 +21,7 @@ beforeAll(async () => {
 
 describe("FR-48 matrix lint on the synthetic pack", () => {
   test("its findings are the labelled FR-48 findings", () => {
-    const expected = pack.labels.findings.filter((finding) => finding.ruleId === "FR-48");
-    expect(expected.length).toBeGreaterThan(0);
-    expect(sortedJson(lint.findings.map(comparable))).toEqual(sortedJson(expected.map(comparable)));
+    expectLabelledFindings(pack, lint);
   });
 
   test("every problem is a row with its severity; the errors block sealing", () => {

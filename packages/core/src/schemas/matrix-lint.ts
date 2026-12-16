@@ -3,6 +3,7 @@ import { AssessmentOutcome } from "#src/schemas/assessment.ts";
 import { RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
 import { IsmId } from "#src/schemas/ism.ts";
 import { FindingKind } from "#src/schemas/rules.ts";
+import { ControlColumn } from "#src/schemas/rules-annex.ts";
 
 /**
  * Matrix lint (PRD FR-48, task 12): the checks a controls matrix passes before QA, and the rule
@@ -19,18 +20,6 @@ export type BuiltInLintCheck = z.infer<typeof BuiltInLintCheck>;
 export const LintSeverity = z.enum(["error", "warning"]);
 export type LintSeverity = z.infer<typeof LintSeverity>;
 
-/** The columns of a controls matrix that lint reads, whatever the sheet calls them. */
-export const MatrixColumn = z.enum([
-  "control",
-  "topic",
-  "outcome",
-  "statement",
-  "evidence",
-  "quality",
-  "justification",
-]);
-export type MatrixColumn = z.infer<typeof MatrixColumn>;
-
 /** A pattern a firm's check tests: a regular expression, matched without regard to case. */
 const LintPattern = z
   .string()
@@ -46,7 +35,8 @@ const LintPattern = z
   }, "must be a valid regular expression");
 
 /**
- * One check of the firm's own: rows (of the given outcomes, or all) whose `column` `matches` or
+ * One check of the firm's own: rows (of the given outcomes, or all) whose `column` (a field of the
+ * control sheet, as FR-42 maps it) `matches` or
  * `does-not-match` the pattern are reported with `message`. An empty cell never matches.
  */
 export const FirmLintCheck = z.strictObject({
@@ -54,7 +44,7 @@ export const FirmLintCheck = z.strictObject({
     (id) => !(BUILT_IN_LINT_CHECKS as readonly string[]).includes(id),
     "must not reuse a built-in check's name",
   ),
-  column: MatrixColumn,
+  column: ControlColumn,
   pattern: LintPattern,
   when: z.enum(["matches", "does-not-match"]),
   outcomes: z.array(AssessmentOutcome).min(1).optional(),

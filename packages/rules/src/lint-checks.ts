@@ -4,7 +4,7 @@ import {
   type FirmLintCheck,
   type LintSeverity,
 } from "@aa/core";
-import type { MatrixRow } from "#src/matrix.ts";
+import type { ControlRow } from "#src/control-columns.ts";
 
 /**
  * The checks of matrix lint (FR-48, PRD task 12): the built-in ones, and the firm's own made from
@@ -16,7 +16,7 @@ import type { MatrixRow } from "#src/matrix.ts";
 export interface Problem {
   readonly check: string;
   readonly severity: LintSeverity;
-  readonly row: MatrixRow;
+  readonly row: ControlRow;
   /** The cell text it rests on, for the finding's quotes. */
   readonly quotes: readonly string[];
   readonly detail: string;
@@ -25,7 +25,7 @@ export interface Problem {
 type Found = Omit<Problem, "check" | "severity" | "row">;
 
 /** A built-in check: what it finds in a row, given every row of the matrix. */
-type BuiltIn = (row: MatrixRow, rows: readonly MatrixRow[]) => Found | undefined;
+type BuiltIn = (row: ControlRow, rows: readonly ControlRow[]) => Found | undefined;
 
 /** The severity each built-in check has unless the firm's rule set changes it. */
 export const DEFAULT_SEVERITY: Readonly<Record<BuiltInLintCheck, LintSeverity>> = {
@@ -47,18 +47,18 @@ const outcomeOf = (cell: string) => OUTCOMES.find((o) => o.toLowerCase() === cel
 const sameText = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** The row's control, as lint names it in a message: its ISM id, else as written. */
-export const controlName = (row: MatrixRow) => row.ismId ?? row.control;
+export const controlName = (row: ControlRow) => row.ismId ?? row.writtenAs;
 
 const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
   "no-justification": ({ cells }) =>
-    cells.outcome !== "" && cells.justification === ""
-      ? { quotes: [], detail: `The row claims ${cells.outcome} with an empty justification.` }
+    cells.status !== "" && cells.justification === ""
+      ? { quotes: [], detail: `The row claims ${cells.status} with an empty justification.` }
       : undefined,
 
   "effective-on-poor-evidence": ({ cells }) => {
     const grades = cells.quality.split(/[,;/]|\band\b/i).map((grade) => grade.trim());
     const onlyPoor = grades.every((grade) => grade.toLowerCase() === "poor");
-    return outcomeOf(cells.outcome) === "Effective" && cells.quality !== "" && onlyPoor
+    return outcomeOf(cells.status) === "Effective" && cells.quality !== "" && onlyPoor
       ? {
           quotes: [cells.quality],
           detail: "The row claims Effective resting only on Poor evidence.",
@@ -67,14 +67,14 @@ const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
   },
 
   "inconsistent-term": ({ cells }) => {
-    const outcome = outcomeOf(cells.outcome);
-    if (cells.outcome === "" || outcome === cells.outcome) return undefined;
+    const outcome = outcomeOf(cells.status);
+    if (cells.status === "" || outcome === cells.status) return undefined;
     return {
-      quotes: [cells.outcome],
+      quotes: [cells.status],
       detail:
         outcome === undefined
-          ? `${cells.outcome} is not an outcome in the assessment framework.`
-          : `${cells.outcome} is written ${outcome} in the assessment framework.`,
+          ? `${cells.status} is not an outcome in the assessment framework.`
+          : `${cells.status} is written ${outcome} in the assessment framework.`,
     };
   },
 
@@ -90,12 +90,12 @@ const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
         };
   },
 
-  "malformed-id": ({ control, ismId }) =>
-    ismId === control
+  "malformed-id": ({ writtenAs, ismId }) =>
+    ismId === writtenAs
       ? undefined
       : {
-          quotes: [control],
-          detail: `"${control}" is not a well-formed control id.`,
+          quotes: [writtenAs],
+          detail: `"${writtenAs}" is not a well-formed control id.`,
         },
 };
 
@@ -103,7 +103,7 @@ const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
 export const builtInProblems = (
   check: BuiltInLintCheck,
   severity: LintSeverity,
-  rows: readonly MatrixRow[],
+  rows: readonly ControlRow[],
 ): Problem[] =>
   rows.flatMap((row) => {
     const found = BUILT_IN[check](row, rows);
@@ -111,11 +111,11 @@ export const builtInProblems = (
   });
 
 /** A firm's check over every row: rows of its outcomes whose cell matches, or does not. */
-export function firmProblems(check: FirmLintCheck, rows: readonly MatrixRow[]): Problem[] {
+export function firmProblems(check: FirmLintCheck, rows: readonly ControlRow[]): Problem[] {
   const pattern = new RegExp(check.pattern, "iu");
   const outcomes = check.outcomes;
   return rows.flatMap((row) => {
-    const outcome = outcomeOf(row.cells.outcome);
+    const outcome = outcomeOf(row.cells.status);
     if (outcomes !== undefined && (outcome === undefined || !outcomes.includes(outcome))) {
       return [];
     }
