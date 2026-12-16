@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
-import { AuditEntryId, EngagementId } from "#src/ids.ts";
+import { AuditEntryId, BlobId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
-import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+import { Engagement, EVIDENCE_FILE_FIELDS, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
  * The audit log (BUILD-SPEC Appendix A `AuditEntry`, principle P8, FR-36, SR-6). Every action is
@@ -18,6 +18,9 @@ const count = z.int().nonnegative();
 /** Who acted (Appendix A). */
 export const AuditActor = z.enum(["assessor", "agent", "system"]);
 export type AuditActor = z.infer<typeof AuditActor>;
+
+/** What `evidence.ingested` records of the file (its `ingestedAt` is the entry's own time). */
+const { ingestedAt: _ingestedAt, ...ingestedFields } = EVIDENCE_FILE_FIELDS;
 
 const event = <const A extends string, P extends z.ZodType>(action: A, payload: P) =>
   z.strictObject({ action: z.literal(action), payload });
@@ -38,6 +41,22 @@ export const AuditEvent = z.discriminatedUnion("action", [
     z.strictObject({ via: z.enum(["keychain", "passphrase", "recovery"]) }),
   ),
   event("engagement.locked", z.strictObject({ reason: z.enum(["manual", "idle"]) })),
+  /**
+   * `aa ingest` (FR-10, FR-12): one evidence file, with its hash, label and supplier (PRD, What
+   * is logged), written just before its rows are committed. If the commit never happens (a crash,
+   * a failed write), the next ingest finds the copy no row names and records `evidence.discarded`
+   * for its blob, so the trail never claims a file the store does not hold.
+   */
+  event(
+    "evidence.ingested",
+    z.strictObject({
+      ...ingestedFields,
+      chunks: count,
+      entries: count,
+    }),
+  ),
+  /** An evidence copy that no stored file names (an ingest cut short) was removed. */
+  event("evidence.discarded", z.strictObject({ blobId: BlobId })),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

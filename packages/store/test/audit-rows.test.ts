@@ -7,6 +7,7 @@ import {
   AuditActor,
   AuditEntry,
   type AuditEvent,
+  BlobId,
   EngagementId,
   type RecordSchema,
 } from "@aa/core";
@@ -15,7 +16,7 @@ import { defineTable } from "#src/codec.ts";
 import { ENGAGEMENT_TABLE, openSealedReader, openStore, type TableCodec } from "#src/index.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
-import { auditRecord } from "./support/records.ts";
+import { auditRecord, evidenceRecord } from "./support/records.ts";
 import { errorCode, newStore, reusableSession, tempDataRoot, unwrap } from "./support/session.ts";
 
 const posix = process.platform !== "win32";
@@ -46,6 +47,10 @@ describe("the audit table", () => {
       "engagement.unlocked": { via: "recovery" },
       "engagement.locked": { reason: "manual" },
       "audit.resealed": { entries: 1, signedEntries: 1, signedHead: "a".repeat(64) },
+      "evidence.ingested": (({ ingestedAt: _, ...file }) => ({ ...file, chunks: 1, entries: 0 }))(
+        evidenceRecord(),
+      ),
+      "evidence.discarded": { blobId: BlobId.generate() },
     };
     const sizes = new Set<string>();
     let seq = 0;

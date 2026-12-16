@@ -1,7 +1,15 @@
 import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { BlobId, ChunkId, EngagementId, EvidenceFileId } from "#src/ids.ts";
-import { LINES_IN_ORDER, MediaType, SegmentFields } from "#src/parse.ts";
+import {
+  EntryPath,
+  EvidenceEntry,
+  LINES_IN_ORDER,
+  MediaType,
+  ParseFailure,
+  SegmentFields,
+} from "#src/parse.ts";
+import { PARSE_LIMITS } from "#src/parse-limits.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 
 /**
@@ -34,11 +42,17 @@ export type Engagement = z.infer<typeof Engagement>;
 export const ParseStatus = z.enum(["pending", "parsed", "failed", "needs_ocr"]);
 export type ParseStatus = z.infer<typeof ParseStatus>;
 
+/** Who supplied evidence, as the assessor typed it (FR-12): the client's words, so encrypted. */
+export const SuppliedBy = z.string().trim().min(1).max(200);
+
 /**
  * One ingested evidence file. Its encrypted copy is `evidence/<blobId>.enc`; the blob id is random,
  * never the hash. Hash, path, media type and size come from the client's file, so all are encrypted.
+ * `label` is the file's classification and `suppliedBy` who handed it over (FR-12). `parseFailure`
+ * says why a `failed` file has no text, and is given only then. `entries` lists the files inside
+ * an archive or email (their text is in the file's chunks), given only for such a file.
  */
-export const EvidenceFile = z.strictObject({
+const EvidenceFileFields = z.strictObject({
   id: plaintextAtRest(EvidenceFileId),
   blobId: plaintextAtRest(BlobId),
   sha256: Sha256Hex,
@@ -47,14 +61,31 @@ export const EvidenceFile = z.strictObject({
   sizeBytes: z.int().nonnegative(),
   ingestedAt: plaintextAtRest(IsoInstant),
   parseStatus: plaintextAtRest(ParseStatus),
+  label: Classification,
+  suppliedBy: SuppliedBy.optional(),
+  parseFailure: ParseFailure.optional(),
+  entries: z.array(EvidenceEntry).max(PARSE_LIMITS.maxEntries).optional(),
 });
+
+/** The field schemas of `EvidenceFile`, for a schema that records some of them (audit). */
+export const EVIDENCE_FILE_FIELDS = EvidenceFileFields.shape;
+
+export const EvidenceFile = EvidenceFileFields.refine(
+  (file) => (file.parseFailure !== undefined) === (file.parseStatus === "failed"),
+  "a failed file says why, and only a failed file",
+);
 export type EvidenceFile = z.infer<typeof EvidenceFile>;
 
-/** One searchable piece of an evidence file: a parsed segment plus its ids and token count. */
+/**
+ * One searchable piece of an evidence file: parsed text plus its ids and token count. `entryPath`
+ * names the file inside an archive or email the text came from (`ParsedEntry.path`); absent for
+ * text of the evidence file itself.
+ */
 export const Chunk = z
   .strictObject({
     id: plaintextAtRest(ChunkId),
     fileId: plaintextAtRest(EvidenceFileId),
+    entryPath: EntryPath.optional(),
     ...SegmentFields,
     tokens: z.int().nonnegative(),
   })
