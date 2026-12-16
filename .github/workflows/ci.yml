@@ -178,7 +178,9 @@ jobs:
       - name: aa doctor --offline with networking blocked (sandbox-exec)
         if: runner.os == 'macOS'
         run: |
-          out="$(sandbox-exec -p '(version 1)(allow default)(deny network*)' "$AA" doctor --offline --json)"
+          # IP only: Bun's subprocess stdio uses Unix socket pairs on macOS, which must stay open.
+          profile='(version 1)(allow default)(deny network-outbound (remote ip))(deny network-inbound (local ip))'
+          out="$(sandbox-exec -p "$profile" "$AA" doctor --offline --json)"
           echo "$out"
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
 
