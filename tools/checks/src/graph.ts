@@ -55,3 +55,27 @@ export function aaPackageOf(specifier: string): string | undefined {
   const match = /^@aa\/[^/]+/.exec(specifier);
   return match?.[0];
 }
+
+/** A package entry that only one workspace's product code may import. */
+export interface RestrictedEntry {
+  /** The workspace that exports it. */
+  readonly owner: string;
+  /** Its `exports` key in the owner's package.json. */
+  readonly key: string;
+  /** The file it loads, relative to the owner; no other `exports` key may point at it. */
+  readonly target: string;
+  /** The one workspace whose product code may import it. */
+  readonly only: string;
+}
+
+/**
+ * `@aa/store/audit` holds the audit table and the seal writer: any other package could break
+ * the audit log with them.
+ */
+export const RESTRICTED_ENTRIES: readonly RestrictedEntry[] = [
+  { owner: "packages/store", key: "./audit", target: "./src/audit.ts", only: "packages/audit" },
+];
+
+/** The specifier of a restricted entry: `@aa/store/audit` for store's `./audit`. */
+export const specifierOf = ({ owner, key }: RestrictedEntry) =>
+  `@aa/${owner.slice(owner.lastIndexOf("/") + 1)}${key.slice(1)}`;

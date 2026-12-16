@@ -1,5 +1,11 @@
 import { resolutionViolations } from "#src/checks/resolution.ts";
-import { aaPackageOf, allowedImports, WORKSPACE_GRAPH } from "#src/graph.ts";
+import {
+  aaPackageOf,
+  allowedImports,
+  RESTRICTED_ENTRIES,
+  specifierOf,
+  WORKSPACE_GRAPH,
+} from "#src/graph.ts";
 import { extractImports } from "#src/imports.ts";
 import { dependencyEntries, readManifest } from "#src/manifests.ts";
 import type { Repo } from "#src/repo.ts";
@@ -20,19 +26,14 @@ const ABSOLUTE = /^(?:\/|file:|[A-Za-z]:\/)/;
 /** A package's test-support entry, for example `@aa/controls/testing`; test code only. */
 const TEST_SUPPORT = /^@aa\/[^/]+\/testing(?:\/|$)/;
 
-/**
- * Package entries that only one workspace's product code may import. `@aa/store/audit` holds
- * the audit table and the seal writer: any other package could break the audit log with them.
- */
-const RESTRICTED_ENTRIES: readonly { readonly entry: string; readonly only: string }[] = [
-  { entry: "@aa/store/audit", only: "packages/audit" },
-];
-
 /** A subpath import (`#name`) other than `#src/<path>`, the only one Amendment A1 allows. */
 const OTHER_SUBPATH = /^#(?!src\/)/;
 
 const restrictedEntryOf = (specifier: string) =>
-  RESTRICTED_ENTRIES.find(({ entry }) => specifier === entry || specifier.startsWith(`${entry}/`));
+  RESTRICTED_ENTRIES.find((restricted) => {
+    const entry = specifierOf(restricted);
+    return specifier === entry || specifier.startsWith(`${entry}/`);
+  });
 
 const nodeModulesViolation = (file: SourceFile, line: number, specifier: string): Violation => ({
   file: file.path,

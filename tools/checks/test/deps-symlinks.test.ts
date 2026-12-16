@@ -94,6 +94,17 @@ describe("check:deps follows symlinks on disk", () => {
     expect(() => checkDeps(repo)).toThrow("symlink loop: packages/ingest/src/loop leads back to");
   });
 
+  test("refuses an exports key whose target is a symlink out of the workspace", () => {
+    const manifest = JSON.parse(cleanFiles()["packages/ingest/package.json"] ?? "{}");
+    const exports = { ".": "./src/index.ts", "./zz": "./src/zz.ts" };
+    const files = {
+      "packages/ingest/package.json": JSON.stringify({ ...manifest, exports }),
+      "apps/cli/src/zz.ts": 'import { PACKAGE } from "@aa/ingest/zz";\n',
+    };
+    const links = { "packages/ingest/src/zz.ts": "../../store/src/index.ts" };
+    expect(findings(files, links)).toEqual(["packages/ingest/package.json deps/resolution-config"]);
+  });
+
   test("allows a symlink that stays inside the package", () => {
     const files = { "packages/ingest/src/real/x.ts": "export {};\n" };
     const links = { "packages/ingest/src/alias": "real" };

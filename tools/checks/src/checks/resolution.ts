@@ -1,15 +1,19 @@
+import { posix } from "node:path";
+import { RESTRICTED_ENTRIES } from "#src/graph.ts";
 import { isRecord, readJson } from "#src/json.ts";
-import { listManifests } from "#src/manifests.ts";
+import { listManifests, type Manifest } from "#src/manifests.ts";
 import { BUILD_DIRS, type Repo, walkFiles } from "#src/repo.ts";
 import { PRODUCT_ROOTS } from "#src/sources.ts";
+import { hasBuildOutput, hasNodeModules, leaves, realTargets, withSlashes } from "#src/targets.ts";
 import type { Violation } from "#src/types.ts";
 
 /**
  * Module resolution config can map a bare name to any file (`"#audit": "@aa/store/audit"` in
  * package.json `imports`, `paths` in a tsconfig), so no import check sees what really loads.
- * Every workspace keeps the one `imports` entry, no other package.json and no tsconfig, jsconfig
- * or bunfig lives under packages/ or apps/ (Bun reads `imports` from the nearest package.json),
- * and the root tsconfig files set no path mapping.
+ * Every workspace keeps the one `imports` entry, its `exports` map only literal keys to its own
+ * source (or test support), no other package.json and no tsconfig, jsconfig or bunfig lives
+ * under packages/ or apps/ (Bun reads `imports` from the nearest package.json), and the root
+ * tsconfig files set no path mapping.
  */
 const RULE = "deps/resolution-config";
 
@@ -49,6 +53,76 @@ function importsViolations(repo: Repo): Violation[] {
         manifest.path,
         `"imports" must be exactly ${JSON.stringify(WORKSPACE_IMPORTS)}; import other packages as @aa/<name>`,
       ),
+    );
+}
+
+/** A literal `exports` key: `.` or `./<path>`, with no `*` pattern. */
+const LITERAL_EXPORT_KEY = /^\.(?:\/[^*]+)?$/;
+
+/** The test-support key, whose target lies under `./test/`; every other target is under `./src/`. */
+const TESTING_KEY = "./testing";
+
+/**
+ * A repo path compared as a case-insensitive file system with Windows' trailing dots and spaces
+ * dropped would see it, without a code extension (Bun tries them in its place).
+ */
+const fileKey = (path: string) =>
+  path
+    .split("/")
+    .map((segment) => segment.toLowerCase().replace(/[. ]+$/, ""))
+    .join("/")
+    .replace(/\.(?:[cm]?[jt]sx?|json)$/, "");
+
+/** The files a restricted entry loads that this export also loads, if it is not that entry. */
+function restrictedTargetOf(repo: Repo, workspace: string, key: string, path: string) {
+  const loads = [path, ...realTargets(repo, path)].map(fileKey);
+  return RESTRICTED_ENTRIES.find(
+    (entry) =>
+      !(workspace === entry.owner && key === entry.key) &&
+      loads.includes(fileKey(posix.join(entry.owner, entry.target))),
+  );
+}
+
+/** What is wrong with one `exports` entry of `workspace`, if anything. */
+function exportProblem(repo: Repo, workspace: string, key: string, target: unknown) {
+  if (!LITERAL_EXPORT_KEY.test(key)) return `key "${key}" must be "." or "./<path>", with no "*"`;
+  if (typeof target !== "string") return `"${key}" must map to one path, with no conditions`;
+  const path = withSlashes(target);
+  const base = key === TESTING_KEY ? "./test/" : "./src/";
+  if (!path.startsWith(base)) return `"${key}" must point under ${base}`;
+  if (path.split("/").includes("..") || hasBuildOutput(path) || hasNodeModules(path)) {
+    return `"${key}" may not have a "..", dist or node_modules segment`;
+  }
+  const realWorkspace = repo.realPath(workspace) ?? workspace;
+  if (realTargets(repo, posix.join(workspace, path)).some((real) => leaves(real, realWorkspace))) {
+    return `"${key}" leads out of ${workspace} through a symlink`;
+  }
+  const restricted = restrictedTargetOf(repo, workspace, key, posix.join(workspace, path));
+  if (restricted === undefined) return undefined;
+  const file = posix.join(restricted.owner, restricted.target);
+  return `"${key}" loads ${file}, which only ${restricted.owner}'s "${restricted.key}" may export`;
+}
+
+function manifestExportProblems(repo: Repo, manifest: Manifest): string[] {
+  const exports = manifest.data?.exports;
+  if (exports === undefined) return [];
+  if (!isRecord(exports)) return ['"exports" must be an object of "./<path>" keys'];
+  const workspace = posix.dirname(manifest.path);
+  return Object.entries(exports)
+    .map(([key, target]) => exportProblem(repo, workspace, key, target))
+    .filter((problem): problem is string => problem !== undefined);
+}
+
+/**
+ * Every workspace's `exports` keys are literal, `./testing` points under `./test/` and every
+ * other key under `./src/`, never into `dist` or out through `..`, and a restricted entry's file
+ * is exported under its own key only, so `deps/restricted-entry` sees every import of it.
+ */
+function exportsViolations(repo: Repo): Violation[] {
+  return listManifests(repo)
+    .filter((manifest) => manifest.path !== "package.json")
+    .flatMap((manifest) =>
+      manifestExportProblems(repo, manifest).map((problem) => violation(manifest.path, problem)),
     );
 }
 
@@ -100,6 +174,7 @@ export function resolutionViolations(repo: Repo): Violation[] {
     .filter((name) => ROOT_CONFIG.test(name) && !repo.isDir(name));
   return [
     ...importsViolations(repo),
+    ...exportsViolations(repo),
     ...nestedConfigViolations(repo),
     ...rootConfigs.flatMap((path) => rootConfigViolations(repo, path)),
   ];
