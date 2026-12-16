@@ -382,7 +382,8 @@ jobs:
           set -euo pipefail
           case "$RUNNER_OS" in
             Linux) offline=(sudo unshare --net) ;;
-            macOS) offline=(sudo -u nobody env HOME=/tmp/aa-home TMPDIR=/tmp/) ;;
+            # nobody cannot open the runner's workspace, so it starts in /tmp.
+            macOS) offline=(sudo -u nobody env HOME=/tmp/aa-home TMPDIR=/tmp/) && cd /tmp ;;
             Windows) offline=() ;;
           esac
           "${offline[@]}" "$AA" --version
