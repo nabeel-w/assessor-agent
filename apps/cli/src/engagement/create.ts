@@ -31,6 +31,7 @@ import {
 } from "@aa/store";
 import { manifestText } from "#src/engagement/manifest.ts";
 import { pinAuditKey } from "#src/engagement/pin.ts";
+import { type PreparedConfig, recordConfig } from "#src/model/record.ts";
 
 /** Everything the `aa init` wizard collects (FR-1). */
 export interface InitAnswers {
@@ -40,6 +41,8 @@ export interface InitAnswers {
   readonly endpoint: ModelEndpointUrl;
   /** The endpoint is plain http to a LAN host, which `--insecure-lan` allowed; that is audited. */
   readonly insecureLan: boolean;
+  /** The chat model chosen at init, checked; null keeps the local server (`endpoint`). */
+  readonly model: PreparedConfig | null;
   readonly passphrase: string;
   readonly recovery: boolean;
 }
@@ -57,7 +60,7 @@ interface Built {
 /**
  * The engagement's files, in an order that makes it exist only once all are in place: the audit
  * log is started first (its creation entry and first seal; the engagement row must not exist
- * yet), then the row, then the session's lock is recorded, the store closed, the public key
+ * yet), then the row, then the chosen model (if any), then the session's lock is recorded, the store closed, the public key
  * pinned, and `engagement.toml` written last.
  */
 async function build(
@@ -94,6 +97,10 @@ async function build(
   const row = { id, name, classification, ismVersion, createdAt };
   const inserted = await store.value.insert(ENGAGEMENT_TABLE, row);
   if (!inserted.ok) return inserted;
+  if (answers.model !== null) {
+    const recorded = await recordConfig(answers.model, log.value, deps.keyStore);
+    if (!recorded.ok) return recorded;
+  }
   const locked = await log.value.append("system", {
     action: "engagement.locked",
     payload: { reason: "exit" },
