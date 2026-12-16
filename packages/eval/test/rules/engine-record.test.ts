@@ -4,6 +4,7 @@ import { type EngineLogRow, promptVersion } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
 import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
+import { labelledFindings } from "./golden.ts";
 import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
 /**
@@ -29,11 +30,9 @@ function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
   };
 }
 
-const labelledCount = (ruleId: string) =>
-  pack.labels.findings.filter((finding) => finding.ruleId === ruleId).length;
-
 /** The labelled findings of every rule in `RULES`. */
-const allLabelled = () => RULES.reduce((sum, rule) => sum + labelledCount(rule.id), 0);
+const allLabelled = () =>
+  RULES.reduce((sum, rule) => sum + labelledFindings(pack, rule.id).length, 0);
 
 describe("rules before the model, on the synthetic pack", () => {
   test("every rule runs rules-only with the model client stubbed to throw", async () => {
@@ -49,7 +48,7 @@ describe("rules before the model, on the synthetic pack", () => {
         step: `${rule.id} ${rule.title}`,
         engine: rule.engine,
         status: "done" as const,
-        findings: labelledCount(rule.id),
+        findings: labelledFindings(pack, rule.id).length,
       })),
       {
         step: "Gap proposals",

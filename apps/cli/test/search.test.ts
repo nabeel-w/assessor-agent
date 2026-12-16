@@ -1,36 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { AuditVerifyReport, SearchReport } from "@aa/core";
+import { AuditVerifyReport } from "@aa/core";
 import { scanForCanaries } from "@aa/store/testing";
 import { jsonErrorCode, newWorld } from "./engagement-support.ts";
-import { evidencePack } from "./ingest-support.ts";
-import { SOURCE } from "./parse-fixtures.ts";
 import { runAa } from "./run-aa.ts";
-
-/** Synthetic evidence only (guardrail 6); the canary must never reach the disk in clear. */
-const CANARY = "Canaryp3t1searchword";
-const PACK = {
-  "policies/patching.md": "# Patching\n\nApplications are patched within two weeks (ISM-1690).\n",
-  "policies/mfa.txt": `Multi-factor authentication (MFA) protects privileged accounts, see ISM-1173.\nThe ${CANARY} applies.\n`,
-  "registers/tls.csv": "Service,Protocol\nPortal,TLS 1.3\n",
-};
-const fromSource = { parseCommand: SOURCE };
-const report = (stdout: string) => SearchReport.parse(JSON.parse(stdout));
-
-async function ingestedWorld() {
-  const world = await newWorld();
-  const { engagementId: id } = await world.init();
-  const root = await evidencePack(PACK);
-  const ingest = await world.run(["ingest", root, "--engagement", id, "--json"], fromSource);
-  expect(ingest.code).toBe(0);
-  const search = (...args: string[]) => world.run(["search", ...args, "--engagement", id]);
-  return { world, id, search };
-}
+import { CANARY, ingestedWorld, searchReport as report } from "./search-support.ts";
 
 describe("aa search", () => {
   test("finds ISM ids, acronyms and phrases in ingested evidence, with citations", async () => {
     const { world, id, search } = await ingestedWorld();
     const ism = report((await search("ISM-1173", "--json")).stdout);
     expect(ism).toMatchObject({ engagementId: id, mode: "keyword", backend: "fts5", match: "all" });
+    // No `aa model set` yet: no embeddings model to ask, so the keyword leg ran alone.
+    expect(ism).toMatchObject({ keywordOnly: "not_configured", embedded: 0 });
     // `aa ingest` indexed every chunk, so the search had none left to index.
     expect(ism.indexed).toBe(0);
     expect(ism.hits.map((hit) => hit.path)).toEqual(["evidence/policies/mfa.txt"]);

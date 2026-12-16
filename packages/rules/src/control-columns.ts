@@ -1,9 +1,19 @@
-import { type ColumnMapping, type ControlColumn, IsmId, only } from "@aa/core";
+import {
+  type ColumnMapping,
+  ControlColumn,
+  hasIsmPrefix,
+  type IsmId,
+  type MappingState,
+  normaliseIsmId,
+} from "@aa/core";
+import type { RuleDocument, RuleInput } from "#src/input.ts";
+import { type TextTable, textTables } from "#src/text-tables.ts";
 
 /**
- * FR-42's reading of a client control spreadsheet, whatever its layout: which column holds each
- * field (proposed from the headers, for the assessor to confirm), and each control id in ISM
- * form (`1507`, `ism-1507` and `ISM 1507` all read as `ISM-1507`).
+ * The client's control spreadsheet (the annex, or any controls matrix), whatever its layout:
+ * which column holds each field (proposed from the headers, for the assessor to confirm), and
+ * each row's cells by field, with its control id in ISM form. FR-42, FR-43 and FR-48 read
+ * control sheets only through here.
  */
 
 /** A header in a comparable form: lower case, punctuation as spaces, spaces evened out. */
@@ -22,19 +32,54 @@ const headerKey = (header: string): string =>
 const HEADERS: readonly (readonly [ControlColumn, readonly string[], RegExp])[] = [
   [
     "controlId",
-    ["control", "control id", "control no", "control number", "ism id", "ism control", "ism ref"],
+    [
+      "control",
+      "control id",
+      "control identifier",
+      "control no",
+      "control number",
+      "identifier",
+      "ism id",
+      "ism identifier",
+      "ism control",
+      "ism control id",
+      "ism ref",
+    ],
     /\b(?:ism|control) (?:id|identifier|no|number|ref|reference)\b/,
   ],
   ["statement", ["implementation statement", "statement", "implementation"], /\bstatement\b/],
-  ["justification", ["justification", "rationale", "reason"], /\bjustif|\brationale\b/],
-  ["quality", ["evidence quality", "quality", "evidence grade", "grade"], /\bquality\b|\bgrade\b/],
-  ["evidence", ["evidence", "evidence reference", "artefact", "artefacts"], /\bevidence\b/],
+  [
+    "justification",
+    ["justification", "rationale", "reason", "assessor comments", "assessor comment"],
+    /\bjustif|\brationale\b/,
+  ],
+  [
+    "quality",
+    ["evidence quality", "quality", "quality of evidence", "evidence grade", "grade"],
+    /\bquality\b|\bgrade\b/,
+  ],
+  [
+    "evidence",
+    ["evidence", "evidence reference", "evidence references", "evidence reviewed", "artefacts"],
+    /\bevidence\b/,
+  ],
   [
     "status",
-    ["implementation status", "status", "outcome", "compliance", "assessment outcome"],
+    [
+      "implementation status",
+      "status",
+      "outcome",
+      "compliance",
+      "assessment outcome",
+      "effectiveness",
+    ],
     /\bstatus\b|\boutcome\b/,
   ],
-  ["title", ["topic", "title", "control title", "control name", "name"], /\btopic\b|\btitle\b/],
+  [
+    "title",
+    ["topic", "title", "control title", "control name", "name", "description"],
+    /\btopic\b|\btitle\b/,
+  ],
 ];
 
 /** The field `header` names, if any: an exact known header first, then a telling word. */
@@ -48,8 +93,8 @@ function fieldOf(header: string, taken: ReadonlySet<ControlColumn>): ControlColu
 }
 
 /**
- * The mapping a header row suggests: each field to the first header that names it. The rule
- * reads with it until the assessor confirms a mapping (`RuleInput.columnMappings`).
+ * The mapping a header row suggests: each field to the first header that names it. The rules
+ * read with it until the assessor confirms a mapping (`RuleInput.columnMappings`).
  */
 export function proposeColumnMapping(headers: readonly string[]): ColumnMapping {
   const mapping: ColumnMapping = {};
@@ -60,23 +105,81 @@ export function proposeColumnMapping(headers: readonly string[]): ColumnMapping 
   return mapping;
 }
 
-const DASHES = "\\-\\u2010-\\u2015\\u2212_";
-const CONTROL_ID = new RegExp(`^(ISM)?\\s*[${DASHES}]?\\s*(\\d{1,4})$`, "i");
+/** The index of the header that names the control id column, if any. */
+export function controlIdColumn(headers: readonly string[]): number | undefined {
+  const header = proposeColumnMapping(headers).controlId;
+  return header === undefined ? undefined : headers.indexOf(header);
+}
 
-/** A control id in ISM form, and whether the cell wrote it with the ISM prefix. */
-export interface NormalisedId {
-  readonly ismId: IsmId;
-  readonly prefixed: boolean;
+/** One row of a control sheet with a control cell: its cells by field ("" when empty). */
+export interface ControlRow {
+  readonly path: string;
+  /** The page (sheet) of the workbook. */
+  readonly sheet: number | undefined;
+  /** The control id cell as the row writes it. */
+  readonly writtenAs: string;
+  /** The control in ISM form, where the cell reads as one. */
+  readonly ismId?: IsmId;
+  readonly cells: Readonly<Record<ControlColumn, string>>;
+  readonly mapping: MappingState;
+  /** The fields the sheet's mapping names a column for. */
+  readonly mapped: ReadonlySet<ControlColumn>;
+}
+
+const lowerKeys = (headers: readonly string[]) => headers.map((header) => header.toLowerCase());
+
+/**
+ * The rows of one table read with `mapping` (headers as the sheet writes them), or none when
+ * the mapping's control id column is not in it.
+ */
+function tableRows(table: TextTable, mapping: ColumnMapping, state: MappingState): ControlRow[] {
+  const at = (field: ControlColumn) => {
+    const header = mapping[field];
+    return header === undefined ? -1 : lowerKeys(table.headerCells).indexOf(header.toLowerCase());
+  };
+  const columns = ControlColumn.options.map((field) => [field, at(field)] as const);
+  const mapped = new Set(columns.filter(([, column]) => column !== -1).map(([field]) => field));
+  if (!mapped.has("controlId")) return [];
+  return table.rows.flatMap((cells) => {
+    const byField = Object.fromEntries(
+      columns.map(([field, column]) => [field, column === -1 ? "" : (cells[column] ?? "")]),
+    ) as Record<ControlColumn, string>;
+    const writtenAs = byField.controlId;
+    if (writtenAs === "") return [];
+    const ismId = normaliseIsmId(writtenAs);
+    return [
+      {
+        path: table.path,
+        sheet: table.page,
+        writtenAs,
+        ...(ismId === undefined ? {} : { ismId }),
+        cells: byField,
+        mapping: state,
+        mapped,
+      },
+    ];
+  });
 }
 
 /**
- * A control id cell in ISM form: `ISM-1507` from `ISM-1507`, `ism-1507`, `ISM 1507`, `ISM1507`
- * or `1507`, and `ISM-0041` from `41` (a spreadsheet stores a number without its leading zeros).
- * Anything else is not a control id.
+ * Every control row of `document`, table by table: read with the mapping the assessor confirmed
+ * for the file, or else with the one each table's headers suggest. A proposed table must give at
+ * least one id with the ISM prefix, so a column of plain numbers alone never makes a control
+ * sheet.
  */
-export function normaliseIsmId(cell: string): NormalisedId | undefined {
-  const match = CONTROL_ID.exec(cell.normalize("NFKC").trim());
-  if (match === null) return undefined;
-  const ismId = only(IsmId, `ISM-${(match[2] ?? "").padStart(4, "0")}`);
-  return ismId === undefined ? undefined : { ismId, prefixed: match[1] !== undefined };
+export function controlRows(document: RuleDocument, input: RuleInput): ControlRow[] {
+  const path = document.file.originalPath;
+  const confirmed = input.columnMappings?.find((mapping) => mapping.path === path)?.columns;
+  if (confirmed !== undefined) {
+    const idHeader = confirmed.controlId?.toLowerCase() ?? "";
+    return textTables(document, (headers) => headers.includes(idHeader)).flatMap((table) =>
+      tableRows(table, confirmed, "confirmed"),
+    );
+  }
+  return textTables(document, (headers) => controlIdColumn(headers) !== undefined).flatMap(
+    (table) => {
+      const rows = tableRows(table, proposeColumnMapping(table.headerCells), "proposed");
+      return rows.some((row) => row.ismId !== undefined && hasIsmPrefix(row.writtenAs)) ? rows : [];
+    },
+  );
 }

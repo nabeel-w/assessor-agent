@@ -36,7 +36,10 @@ const FIELDS = {
   subject: /^subject\s*:\s*(.+)$/i,
 } as const;
 
-type Field = keyof typeof FIELDS;
+/** A front-page field `documentMetadata` reads. */
+export type FrontField = keyof typeof FIELDS;
+
+type FoundFields = Partial<Record<FrontField, { value: string; line: number }>>;
 
 /** A title's last word to the kind of evidence it names. */
 const KIND_BY_LAST_WORD: ReadonlyMap<string, EvidenceKind> = new Map([
@@ -61,16 +64,31 @@ function kindOf(title: string | undefined): EvidenceKind | undefined {
   return lastWord === undefined ? undefined : KIND_BY_LAST_WORD.get(lastWord);
 }
 
-/** The front-page facts of `document`, from its first `FRONT_LINES` lines. */
-export function documentMetadata(document: RuleDocument): DocumentMetadata {
-  const lines = ownLines(document).slice(0, FRONT_LINES);
-  const found: Partial<Record<Field, { value: string; line: number }>> = {};
+const frontLines = (document: RuleDocument) => ownLines(document).slice(0, FRONT_LINES);
+
+/** Each field's first value in `lines`, and the index of the line that states it. */
+function frontFields(lines: readonly string[]): FoundFields {
+  const found: FoundFields = {};
   lines.forEach((line, index) => {
-    for (const [field, pattern] of Object.entries(FIELDS) as [Field, RegExp][]) {
+    for (const [field, pattern] of Object.entries(FIELDS) as [FrontField, RegExp][]) {
       const value = pattern.exec(line)?.[1]?.trim();
       if (value !== undefined && found[field] === undefined) found[field] = { value, line: index };
     }
   });
+  return found;
+}
+
+/** The front-page line that states `field`, as the document writes it, for a finding's quote. */
+export function frontLine(document: RuleDocument, field: FrontField): string | undefined {
+  const lines = frontLines(document);
+  const index = frontFields(lines)[field]?.line;
+  return index === undefined ? undefined : lines[index];
+}
+
+/** The front-page facts of `document`, from its first `FRONT_LINES` lines. */
+export function documentMetadata(document: RuleDocument): DocumentMetadata {
+  const lines = frontLines(document);
+  const found = frontFields(lines);
   const idLine = found.documentId?.line;
   const heading = idLine === undefined || idLine === 0 ? undefined : lines[idLine - 1];
   const title = heading === undefined ? found.subject?.value : titleOf(heading);

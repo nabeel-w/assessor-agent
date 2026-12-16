@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/store/testing";
-import fc from "fast-check";
-import { normaliseIsmId, proposeColumnMapping } from "#src/control-columns.ts";
+import { proposeColumnMapping } from "#src/control-columns.ts";
 import type { RuleDocument } from "#src/input.ts";
 import { controlMatrix } from "#src/rules/control-matrix.ts";
 import { document, inputOf } from "./support.ts";
@@ -20,36 +19,6 @@ function sheet(path: string, pages: readonly (readonly string[])[]): RuleDocumen
 }
 
 const HEADER = row("Control", "Topic", "Implementation status", "Implementation statement");
-
-describe("control ids", () => {
-  test("every way a sheet writes an id reads in ISM form", () => {
-    for (const written of ["ISM-1507", "ism-1507", "ISM 1507", "ISM1507", "ISM–1507", " 1507 "]) {
-      expect(normaliseIsmId(written)?.ismId).toBe("ISM-1507");
-    }
-    expect(normaliseIsmId("41")).toEqual({ ismId: "ISM-0041", prefixed: false });
-    expect(normaliseIsmId("ism-0041")).toEqual({ ismId: "ISM-0041", prefixed: true });
-  });
-
-  test("anything else is not a control id", () => {
-    for (const cell of ["", "Control", "R-01", "ISM-15070", "POL-004", "1.5", "ISO 27001"]) {
-      expect(normaliseIsmId(cell)).toBeUndefined();
-    }
-  });
-
-  test("any number up to 9999, written any of those ways, reads as itself", () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 0, max: 9999 }),
-        fc.constantFrom("ISM-", "ism-", "ISM ", "Ism", ""),
-        (n, prefix) => {
-          const id = `ISM-${String(n).padStart(4, "0")}`;
-          expect(normaliseIsmId(`${prefix}${String(n).padStart(4, "0")}`)?.ismId).toBe(id);
-          expect(normaliseIsmId(`${prefix}${n}`)?.ismId).toBe(id);
-        },
-      ),
-    );
-  });
-});
 
 describe("proposed column mapping", () => {
   test("the annex's own headers map to every field", () => {

@@ -1,4 +1,4 @@
-import { ownLines, type RuleDocument } from "#src/input.ts";
+import { ownRawLines, type RuleDocument } from "#src/input.ts";
 
 /**
  * A file's own text, line by line, with each line taken once. Ingest carries the last few
@@ -25,13 +25,18 @@ function sharedLines(before: readonly string[], after: readonly string[]): numbe
 export const isTabular = (document: RuleDocument): boolean =>
   document.chunks.some((chunk) => chunk.entryPath === undefined && chunk.cellRange !== undefined);
 
-/** The file's own lines, trimmed, blank lines dropped, each once, with their page. */
-export function pagedLines(document: RuleDocument): PagedLine[] {
+/**
+ * The file's own lines as written (a table row's leading tabs kept), blank lines dropped, each
+ * once, with their page.
+ */
+export function pagedRawLines(document: RuleDocument): PagedLine[] {
   const lines: PagedLine[] = [];
   let before: { page: number | undefined; lines: string[] } | undefined;
   for (const chunk of document.chunks) {
     if (chunk.entryPath !== undefined) continue;
-    const own = ownLines({ file: document.file, chunks: [chunk] });
+    const own = ownRawLines({ file: document.file, chunks: [chunk] })
+      .map((line) => line.replace(/\r$/, ""))
+      .filter((line) => line.trim() !== "");
     const shared =
       before !== undefined && before.page === chunk.page ? sharedLines(before.lines, own) : 0;
     for (const text of own.slice(shared)) lines.push({ page: chunk.page, text });
@@ -39,3 +44,7 @@ export function pagedLines(document: RuleDocument): PagedLine[] {
   }
   return lines;
 }
+
+/** `pagedRawLines`, trimmed. */
+export const pagedLines = (document: RuleDocument): PagedLine[] =>
+  pagedRawLines(document).map(({ page, text }) => ({ page, text: text.trim() }));
