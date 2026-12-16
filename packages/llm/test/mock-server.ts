@@ -133,6 +133,19 @@ export const streamed =
     return new Response(body.join(""), { headers: { "content-type": "text/event-stream" } });
   };
 
+/** Streams `deltas`, then sends nothing more until the request is aborted. */
+export const stalled =
+  (deltas: readonly string[]): Handler =>
+  (request) => {
+    const body = new ReadableStream<string>({
+      start(controller) {
+        for (const text of deltas) controller.enqueue(sseLine(chunk({ content: text }, null)));
+        request.signal.addEventListener("abort", () => controller.close());
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  };
+
 export const status =
   (code: number, headers: Record<string, string> = {}): Handler =>
   () =>

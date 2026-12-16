@@ -44,6 +44,9 @@ export async function streamAttempt(
       finish = choice.finish_reason ?? finish;
     }
   }
+  // The openai stream ends quietly when its signal aborts: a cut-off stream is a cancel or a
+  // timeout, never a whole reply (found by the llama-server contract tests, #110).
+  signal.throwIfAborted();
   const report = serverReport({ model, system_fingerprint: fingerprint, usage });
   const { promptTokens, completionTokens } = report;
   const finishReason = finishReasonOf(finish);
