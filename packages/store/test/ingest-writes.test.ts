@@ -137,7 +137,7 @@ describe("migration 3", () => {
     expect(errorCode(migrate(db, MIGRATIONS))).toBe("INTERNAL_IO");
     expect(schemaVersion(db)).toBe(2);
     db.query("DELETE FROM evidence_files").run();
-    expect(unwrap(migrate(db, MIGRATIONS))).toBe(3);
+    expect(unwrap(migrate(db, MIGRATIONS, 3))).toBe(3);
 
     const row = `INSERT INTO evidence_files
       VALUES ('f', 'b', x'', x'', x'', x'', 't', 's', x'', x'', x'', x'')`;
@@ -153,6 +153,24 @@ describe("migration 3", () => {
     const db = unwrap(openDatabase(join(await tempDataRoot(), "db.sqlite")));
     unwrap(migrate(db, MIGRATIONS));
     expect(db.query("SELECT name FROM temp.sqlite_schema").values()).toEqual([]);
+    db.close();
+  });
+});
+
+describe("migration 4", () => {
+  test("adds the ingest attempts table beside rows that exist, and drops it going down", async () => {
+    const db = unwrap(openDatabase(join(await tempDataRoot(), "db.sqlite")));
+    unwrap(migrate(db, MIGRATIONS, 3));
+    const row = `INSERT INTO evidence_files
+      VALUES ('f', 'b', x'', x'', x'', x'', 't', 's', x'', x'', x'', x'')`;
+    db.query(row).run();
+    expect(unwrap(migrate(db, MIGRATIONS))).toBe(4);
+    db.query("INSERT INTO ingest_attempts VALUES ('a', x'', x'', x'')").run();
+    expect(db.query("SELECT count(*) FROM evidence_files").values()).toEqual([[1]]);
+    expect(unwrap(migrate(db, MIGRATIONS, 3))).toBe(3);
+    expect(db.query("SELECT name FROM sqlite_schema WHERE name = 'ingest_attempts'").all()).toEqual(
+      [],
+    );
     db.close();
   });
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
-import { BlobId, ChunkId, EngagementId, EvidenceFileId } from "#src/ids.ts";
+import { BlobId, ChunkId, EngagementId, EvidenceFileId, IngestAttemptId } from "#src/ids.ts";
 import {
   EntryPath,
   EvidenceEntry,
@@ -45,8 +45,23 @@ export const Count = z.int().nonnegative();
 export const ParseStatus = z.enum(["pending", "parsed", "failed", "needs_ocr"]);
 export type ParseStatus = z.infer<typeof ParseStatus>;
 
-/** Who supplied evidence, as the assessor typed it (FR-12): the client's words, so encrypted. */
-export const SuppliedBy = z.string().trim().min(1).max(200);
+/**
+ * Controls that could change how a line shows when the text is shown: C0 and C1 controls (ESC
+ * starts terminal sequences), line and paragraph separators, and the bidi embeddings, overrides,
+ * isolates and marks. Other format characters (the zero-width joiners some scripts need) stay.
+ */
+const LINE_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * Who supplied evidence, as the assessor typed it (FR-12): the client's words, so encrypted; one
+ * line of text with no controls, as it will be shown.
+ */
+export const SuppliedBy = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .refine((text) => !LINE_CONTROLS.test(text), "must hold no control characters");
 
 /**
  * One ingested evidence file. Its encrypted copy is `evidence/<blobId>.enc`; the blob id is random,
@@ -78,6 +93,28 @@ export const EvidenceFile = EvidenceFileFields.refine(
   "a failed file says why, and only a failed file",
 );
 export type EvidenceFile = z.infer<typeof EvidenceFile>;
+
+/**
+ * How many runs of `aa ingest` take a file whose parse fails for a reason of the machine's
+ * (`TRANSIENT_PARSE_FAILURES`) before it is stored as failed with that reason: the runs before
+ * leave it `not_stored`, for the next run, and record an `IngestAttempt`. A file that hits a time
+ * or memory limit on every run (such as a decompression bomb under the ratio) is thus settled,
+ * rather than parsed again up to the limit by every run.
+ */
+export const MAX_INGEST_ATTEMPTS = 3;
+
+/**
+ * One run that took an evidence file and did not store it because its parse failed for a reason
+ * of the machine's. Counted by path and SHA-256 (a changed file starts again); the client's path
+ * and hash, and the failure, are encrypted.
+ */
+export const IngestAttempt = z.strictObject({
+  id: plaintextAtRest(IngestAttemptId),
+  originalPath: EVIDENCE_FILE_FIELDS.originalPath,
+  sha256: EVIDENCE_FILE_FIELDS.sha256,
+  parseFailure: ParseFailure,
+});
+export type IngestAttempt = z.infer<typeof IngestAttempt>;
 
 /**
  * One searchable piece of an evidence file: parsed text plus its ids and token count. `entryPath`

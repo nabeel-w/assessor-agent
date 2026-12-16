@@ -1,5 +1,5 @@
 import { Classification, EXIT_CODE, err } from "@aa/core";
-import { checkIngestOptions, ingestEvidence, sandboxParser } from "@aa/ingest";
+import { checkEvidencePath, checkIngestOptions, ingestEvidence, sandboxParser } from "@aa/ingest";
 import { mediaTypeForName } from "@aa/parse";
 import { type Command, Option } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
@@ -32,13 +32,16 @@ function progressLine(enabled: boolean) {
  * audited) and locks it again. Progress shows on stderr at a terminal, as counts only. Ctrl-C
  * stops the run and reports what was done: the sandbox kills the parse in hand, and that file is
  * not recorded (its copy is discarded) but left for the next run, so no file is stored as
- * `crashed`; a second Ctrl-C ends at once. Either way, running the same command again carries on. The label and supplier are checked before the
- * unlock, against the engagement's manifest (and again after it, against its own record).
+ * `crashed`; a second Ctrl-C ends at once. Either way, running the same command again carries
+ * on. The label, the supplier and that the path exists are checked before the unlock, the label
+ * and supplier against the engagement's manifest (and again after it, against its own record).
  *
  * Exit status: 0 when every file found was stored or already stored (files that gave no text are
  * listed, and stay as they are); 1 when the run stopped early (`complete: false`) or left files
  * or folders `not_stored` (unreadable, replaced or changed while read, or a parse that failed for
- * the machine's sake), which running the same command again tries again; 130 on a second Ctrl-C.
+ * the machine's sake), which running the same command again tries again (a parse that fails for
+ * the machine's sake on `MAX_INGEST_ATTEMPTS` runs is then stored as failed); 130 on a second
+ * Ctrl-C.
  */
 export function registerIngest(program: Command, deps: CommandDeps): void {
   program
@@ -66,8 +69,9 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
             loaded.value.manifest.classification,
           )
         : loaded;
-      if (!checked.ok) {
-        reportError(checked.error, options);
+      const found = checked.ok ? await checkEvidencePath(path) : checked;
+      if (!found.ok) {
+        reportError(found.error, options);
         return;
       }
       const method = options.recovery === true ? "recovery" : "any";

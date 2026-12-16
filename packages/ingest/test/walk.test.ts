@@ -25,10 +25,10 @@ describe("walkEvidence", () => {
       ["evidence/a/z.txt", 1],
       ["evidence/b.txt", 1],
     ]);
-    expect(walked.files[0]?.absolutePath).toBe(join(root, "Z.txt"));
+    expect(walked.files[0]?.absolutePath).toBe(join(await realpath(root), "Z.txt"));
     expect(walked).toMatchObject({
       skipped: { symlink: 0, hidden: 0, special: 0 },
-      unreadableFolders: [],
+      folderProblems: [],
     });
   });
 
@@ -75,6 +75,7 @@ describe("walkEvidence", () => {
         storedPath: "report.pdf",
         sizeBytes: 4,
         identity: { dev: info.dev, ino: info.ino },
+        folders: [],
       },
     ]);
   });
@@ -113,7 +114,7 @@ describe("walkEvidence", () => {
           "evidence/a.txt",
           "evidence/z.txt",
         ]);
-        expect(walked.unreadableFolders).toEqual(["evidence/locked"]);
+        expect(walked.folderProblems).toEqual([{ path: "evidence/locked", reason: "unreadable" }]);
         expect(errorCode(await walkEvidence(join(root, "locked")))).toBe("USER_INVALID_ARGUMENT");
       } finally {
         await chmod(join(root, "locked"), 0o700);

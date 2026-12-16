@@ -117,4 +117,18 @@ export const MIGRATIONS: readonly Migration[] = [
       "CREATE INDEX chunks_by_file ON chunks (file_id)",
     ],
   },
+  {
+    version: 4,
+    // Ingest's retry cap (P2-T6): each run that left a file for the next because its parse
+    // failed for a reason of the machine's. A new table, so no row that exists is touched.
+    up: [
+      `CREATE TABLE ingest_attempts (
+        id TEXT PRIMARY KEY,
+        original_path BLOB NOT NULL,
+        sha256 BLOB NOT NULL,
+        parse_failure BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE ingest_attempts"],
+  },
 ];

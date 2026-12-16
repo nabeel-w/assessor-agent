@@ -31,5 +31,10 @@ export {
   tableRecord,
 } from "#src/store.ts";
 // The audit table and the seal writer are under `@aa/store/audit`, for `@aa/audit` only.
-export { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/tables.ts";
+export {
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  INGEST_ATTEMPTS_TABLE,
+} from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";

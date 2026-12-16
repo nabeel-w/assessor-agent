@@ -3,15 +3,17 @@ import { type FileHandle, open } from "node:fs/promises";
 import { type AaError, type BlobId, err, MiB, ok, type Result } from "@aa/core";
 import { sha256, sha256Of } from "@aa/crypto";
 import type { EngagementStore } from "@aa/store";
+import { reachedThrough } from "#src/folders.ts";
 import type { FoundFile } from "#src/walk.ts";
 
 /**
  * Reading the assessor's original files (FR-10: keep originals read-only and untouched). Each is
  * opened once, for reading only, without following a link and without waiting on a pipe, and
- * only if it is still the regular file the walk found (its device and inode); every byte hashed,
- * copied and parsed is read through that one handle, so the stored SHA-256 is of the bytes that
- * were copied and parsed, and nothing swapped in after the walk (a link out of the folder, a pipe,
- * a folder replaced by a link) can be read in its place.
+ * only if it is still the regular file the walk found (its device and inode), reached through the
+ * same folders (folders.ts); every byte hashed, copied and parsed is read through that one handle,
+ * so the stored SHA-256 is of the bytes that were copied and parsed, and nothing swapped in during
+ * or after the walk (a link out of the folder, a pipe, a folder replaced by a link) can be read in
+ * its place.
  */
 
 /**
@@ -39,11 +41,15 @@ const PIECE_BYTES = MiB;
 const codeOf = (cause: unknown) => (cause as { code?: unknown } | null)?.code;
 
 /**
- * Opens `file` for reading if it is still the regular file the walk found. A link, pipe or device
- * in its place is `not_regular`; another file (a replaced file, or one reached through a folder
- * replaced by a link) is `changed_while_reading`. The caller closes the handle.
+ * Opens `file` for reading if it is still the regular file the walk found, reached through the
+ * folders the walk listed (exactly, by its handle's own path, when `exact`). A link, pipe or
+ * device in its place is `not_regular`; another file (a replaced file, or one reached through a
+ * folder replaced by a link) is `changed_while_reading`. The caller closes the handle.
  */
-export async function openOriginal(file: FoundFile): Promise<Result<Original, ReadFailure>> {
+export async function openOriginal(
+  file: FoundFile,
+  exact: boolean,
+): Promise<Result<Original, ReadFailure>> {
   if (file.identity === null) return err("unreadable");
   let handle: FileHandle;
   try {
@@ -63,6 +69,9 @@ export async function openOriginal(file: FoundFile): Promise<Result<Original, Re
   }
   if (!info.isFile()) return refuse("not_regular");
   if (info.dev !== file.identity.dev || info.ino !== file.identity.ino) {
+    return refuse("changed_while_reading");
+  }
+  if (!(await reachedThrough(handle, file.absolutePath, file.folders, exact))) {
     return refuse("changed_while_reading");
   }
   return ok({ handle, sizeBytes: Number(info.size) });
@@ -101,16 +110,29 @@ export async function readWhole(
   return ok({ bytes, sha256: sha256Of(bytes).toHex() });
 }
 
-/** `original` from its first byte to its end, a piece at a time, each piece a new array. */
+/** Thrown by `piecesOf` when the file holds more than its size when opened. */
+class Grew extends Error {}
+
+/**
+ * `original` from its first byte to its end, a piece at a time, each piece a new array; never
+ * more than its size when opened plus one byte, so a file that keeps growing is not read on and
+ * on: that byte throws `Grew`.
+ */
 async function* piecesOf(original: Original): AsyncGenerator<Uint8Array> {
-  for (let position = 0; ; ) {
-    const piece = new Uint8Array(PIECE_BYTES);
-    const { bytesRead } = await original.handle.read(piece, 0, PIECE_BYTES, position);
+  const end = original.sizeBytes + 1;
+  for (let position = 0; position < end; ) {
+    const want = Math.min(PIECE_BYTES, end - position);
+    const piece = new Uint8Array(want);
+    const { bytesRead } = await original.handle.read(piece, 0, want, position);
     if (bytesRead === 0) return;
     position += bytesRead;
+    if (position > original.sizeBytes) throw new Grew();
     yield piece.subarray(0, bytesRead);
   }
 }
+
+const sourceFailure = (cause: unknown): ReadFailure =>
+  cause instanceof Grew ? "changed_while_reading" : "unreadable";
 
 /** The SHA-256 of a file read as a stream, for a file too large to hold. */
 export async function hashStream(original: Original): Promise<Result<string, ReadFailure>> {
@@ -118,8 +140,8 @@ export async function hashStream(original: Original): Promise<Result<string, Rea
     const hasher = sha256();
     for await (const piece of piecesOf(original)) hasher.update(piece);
     return ok(hasher.digest().toHex());
-  } catch {
-    return err("unreadable");
+  } catch (cause) {
+    return err(sourceFailure(cause));
   }
 }
 
@@ -146,7 +168,7 @@ export async function copyStream(
   expected: string,
 ): Promise<CopyOutcome> {
   const hasher = sha256();
-  let unreadable = false;
+  let failure: ReadFailure | undefined;
   let sizeBytes = 0;
   const source = async function* () {
     try {
@@ -156,12 +178,12 @@ export async function copyStream(
         yield piece;
       }
     } catch (cause) {
-      unreadable = true;
+      failure = sourceFailure(cause);
       throw cause;
     }
   };
   const written = await store.writeEvidence(blobId, source());
-  if (unreadable) return { kind: "source_failed", reason: "unreadable" };
+  if (failure !== undefined) return { kind: "source_failed", reason: failure };
   if (!written.ok) return { kind: "store_failed", error: written.error };
   if (hasher.digest().toHex() === expected) return { kind: "copied", sizeBytes };
   const removed = await store.removeEvidence(blobId);

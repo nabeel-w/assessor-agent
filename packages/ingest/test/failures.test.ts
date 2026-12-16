@@ -4,21 +4,17 @@ import { join } from "node:path";
 import type { AuditLog } from "@aa/audit";
 import { errorCode, unwrap, verified } from "@aa/audit/testing";
 import { aaError, err } from "@aa/core";
-import type { EngagementStore } from "@aa/store";
 import {
   evidenceFolder,
   ingest,
   ingestEngagement,
   recording,
   storedFiles,
+  storeWith,
 } from "./support/engagement.ts";
 
 const FILES = { "a.txt": "Synthetic first file", "b.txt": "Synthetic second file" };
 const BROKEN = aaError("INTERNAL_IO", "synthetic failure");
-
-/** The store with one method replaced. */
-const storeWith = (store: EngagementStore, name: keyof EngagementStore, value: unknown) =>
-  new Proxy(store, { get: (target, key) => (key === name ? value : Reflect.get(target, key)) });
 
 describe("ingestEvidence: a failure of the store or the log stops the run", () => {
   test("a refused audit entry leaves no copy and no row for that file", async () => {

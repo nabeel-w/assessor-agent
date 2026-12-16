@@ -314,14 +314,21 @@ describe("ingestEvidence: files that give no text", () => {
 });
 
 describe("ingestEvidence: refusals", () => {
-  test("refuses evidence labelled above the engagement, a blank supplier and a missing path", async () => {
+  test("refuses a label above the engagement, a blank supplier or one with controls, and a missing path", async () => {
     const engagement = await ingestEngagement("OS");
     const root = await evidenceFolder(FILES);
     expect(errorCode(await ingest(engagement, root, { label: "P" }))).toBe("SECURITY_REFUSED");
-    expect(errorCode(await ingest(engagement, root, { suppliedBy: "   " }))).toBe(
-      "USER_INVALID_ARGUMENT",
-    );
+    for (const suppliedBy of ["   ", "ISSO\u001b[2J", "a\nb", "ISSO\u202Eevil", "x\u2028y"]) {
+      expect(errorCode(await ingest(engagement, root, { suppliedBy }))).toBe(
+        "USER_INVALID_ARGUMENT",
+      );
+    }
     expect(errorCode(await ingest(engagement, join(root, "missing")))).toBe("USER_NOT_FOUND");
     expect((await storedFiles(engagement)).size).toBe(0);
+    // A supplier's own script may need a zero-width non-joiner; that is not a control.
+    const persian = unwrap(
+      await ingest(engagement, root, { label: "OS", suppliedBy: "شرکت نمونه\u200Cها" }),
+    );
+    expect(persian.stored).toBe(2);
   });
 });

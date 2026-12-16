@@ -14,7 +14,12 @@ import {
   type Result,
 } from "@aa/core";
 import { MAX_INPUT_BYTES, SANDBOX_ERRORS } from "@aa/sandbox";
-import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "@aa/store";
+import {
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  type EngagementStore,
+  EVIDENCE_FILES_TABLE,
+} from "@aa/store";
 import { evidenceParser, type IngestInput, ingestEvidence } from "#src/index.ts";
 
 /** Synthetic data only (guardrail 6). */
@@ -92,6 +97,10 @@ export const ingest = (
     parse: textParser().parse,
     ...input,
   });
+
+/** The store with one method replaced. */
+export const storeWith = (store: EngagementStore, name: keyof EngagementStore, value: unknown) =>
+  new Proxy(store, { get: (target, key) => (key === name ? value : Reflect.get(target, key)) });
 
 /** The stored evidence files, by stored path. */
 export async function storedFiles(engagement: IngestEngagement) {

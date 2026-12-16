@@ -10,11 +10,16 @@ import {
   SuppliedBy,
   systemClock,
 } from "@aa/core";
-import { ENGAGEMENT_TABLE, type EngagementStore, EVIDENCE_FILES_TABLE } from "@aa/store";
+import {
+  ENGAGEMENT_TABLE,
+  type EngagementStore,
+  EVIDENCE_FILES_TABLE,
+  INGEST_ATTEMPTS_TABLE,
+} from "@aa/store";
 import { type IngestContext, ingestFile, knownKey } from "#src/ingest-file.ts";
 import type { EvidenceParser, MediaTypeClaim } from "#src/parser.ts";
 import { reportBuilder } from "#src/report.ts";
-import { walkEvidence } from "#src/walk.ts";
+import { isExact, type WalkTesting, walkEvidence } from "#src/walk.ts";
 
 /** Where one run of ingest has got to, after each file. */
 export interface IngestProgress {
@@ -41,11 +46,13 @@ export interface IngestInput extends IngestOptions {
    */
   readonly signal?: AbortSignal | undefined;
   readonly onProgress?: ((progress: IngestProgress) => void) | undefined;
+  /** Tests only: change the tree during the walk, or walk as with no `/proc` (walk.ts). */
+  readonly walkTesting?: WalkTesting | undefined;
 }
 
 const BAD_SUPPLIER = aaError(
   "USER_INVALID_ARGUMENT",
-  "The supplier must be 1 to 200 characters of text",
+  "The supplier must be 1 to 200 characters of text, with no control characters",
 );
 const ABOVE_ENGAGEMENT = aaError(
   "SECURITY_REFUSED",
@@ -126,6 +133,18 @@ async function knownFiles(store: EngagementStore): Promise<Result<Set<string>>> 
   return files.ok ? ok(new Set(files.value.map(knownKey))) : files;
 }
 
+/** How many earlier runs left each file for the next (`MAX_INGEST_ATTEMPTS`), by `knownKey`. */
+async function attemptsSoFar(store: EngagementStore): Promise<Result<Map<string, number>>> {
+  const attempts = await store.listFields(INGEST_ATTEMPTS_TABLE, ["originalPath", "sha256"]);
+  if (!attempts.ok) return attempts;
+  const counts = new Map<string, number>();
+  for (const attempt of attempts.value) {
+    const key = knownKey(attempt);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return ok(counts);
+}
+
 /**
  * `aa ingest` (P2-T6; FR-10, FR-12, FR-13): walks `path`, and for each file reads it once,
  * hashes it (SHA-256), skips it if a file with the same path and hash is stored, else writes its
@@ -135,21 +154,27 @@ async function knownFiles(store: EngagementStore): Promise<Result<Set<string>>> 
  * skips what is stored and carries on. A file that cannot be read or parsed is reported and the
  * run goes on; a failure of the store or the audit log stops the run. A file that was not stored
  * (it could not be read, or its parse failed for a reason of the machine's) is taken again by the
- * next run; a file the parser failed on is stored as failed and is not.
+ * next run, up to `MAX_INGEST_ATTEMPTS` runs for a parse failure; a file the parser failed on is
+ * stored as failed and is not.
  */
 export async function ingestEvidence(input: IngestInput): Promise<Result<IngestReport>> {
   const { store, log } = input;
   const checked = await runOptions(store, input);
   if (!checked.ok) return checked;
   const { label, suppliedBy } = checked.value;
-  const walked = await walkEvidence(input.path, { includeHidden: input.includeHidden });
+  const walked = await walkEvidence(input.path, {
+    includeHidden: input.includeHidden,
+    testing: input.walkTesting,
+  });
   if (!walked.ok) return walked;
   const discarded = await discardLeftovers(store, log);
   if (!discarded.ok) return discarded;
   const known = await knownFiles(store);
   if (!known.ok) return known;
+  const attempts = await attemptsSoFar(store);
+  if (!attempts.ok) return attempts;
 
-  const { files, skipped, unreadableFolders } = walked.value;
+  const { files, skipped, folderProblems } = walked.value;
   const report = reportBuilder({
     engagementId: store.engagementId,
     label,
@@ -157,7 +182,7 @@ export async function ingestEvidence(input: IngestInput): Promise<Result<IngestR
     skipped,
     discarded: discarded.value,
   });
-  for (const folder of unreadableFolders) report.unreadableFolder(folder);
+  for (const folder of folderProblems) report.folderNotListed(folder);
   const ctx: IngestContext = {
     store,
     log,
@@ -167,7 +192,9 @@ export async function ingestEvidence(input: IngestInput): Promise<Result<IngestR
     label,
     suppliedBy,
     known: known.value,
+    attempts: attempts.value,
     signal: input.signal,
+    exact: isExact(input.walkTesting),
   };
   for (const [index, file] of files.entries()) {
     if (input.signal?.aborted === true) {

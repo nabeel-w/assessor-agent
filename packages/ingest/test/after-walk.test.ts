@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { appendFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, open, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { unwrap } from "@aa/audit/testing";
+import { BlobId, err } from "@aa/core";
 import { evidenceParser } from "#src/index.ts";
+import { copyStream, hashStream } from "#src/source.ts";
 import {
   evidenceFolder,
   ingest,
@@ -126,5 +128,26 @@ describe("ingestEvidence: a file replaced after the walk", () => {
     expect(again.problems).toEqual([
       { path: "evidence/z.txt", status: "failed", reason: "input_too_large" },
     ]);
+  });
+});
+
+describe("a large original read as a stream", () => {
+  test("is read no further than its size when opened plus one byte", async () => {
+    const engagement = await ingestEngagement();
+    const root = await evidenceFolder({ "big.txt": "synthetic ".repeat(50) });
+    const handle = await open(join(root, "big.txt"), "r");
+    try {
+      // As if it grew by 10 bytes after it was opened.
+      const original = { handle, sizeBytes: 490 };
+      expect(await hashStream(original)).toEqual(err("changed_while_reading"));
+      const blobId = BlobId.generate();
+      const copied = await copyStream(engagement.store, blobId, original, "0".repeat(64));
+      expect(copied).toEqual({ kind: "source_failed", reason: "changed_while_reading" });
+      expect(await readdir(engagement.store.paths.evidence)).toEqual([]);
+      const whole = { handle, sizeBytes: 500 };
+      expect((await hashStream(whole)).ok).toBe(true);
+    } finally {
+      await handle.close();
+    }
   });
 });

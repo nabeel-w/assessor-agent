@@ -9,6 +9,7 @@ export {
   countTokens,
   OVERLAP_TOKENS,
 } from "#src/chunk.ts";
+export type { FolderIdentity, WalkHooks } from "#src/folders.ts";
 export {
   type CheckedOptions,
   checkIngestOptions,
@@ -24,4 +25,11 @@ export {
   type MediaTypeClaim,
   sandboxParser,
 } from "#src/parser.ts";
-export { type FoundFile, type WalkResult, walkEvidence } from "#src/walk.ts";
+export {
+  checkEvidencePath,
+  type FolderProblem,
+  type FoundFile,
+  type WalkResult,
+  type WalkTesting,
+  walkEvidence,
+} from "#src/walk.ts";

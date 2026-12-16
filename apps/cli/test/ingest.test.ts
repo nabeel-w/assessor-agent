@@ -70,7 +70,7 @@ describe("aa ingest", () => {
     expect(run.stdout).not.toContain("\u202E");
   }, 60_000);
 
-  test("refuses evidence labelled above the engagement, and an unknown label", async () => {
+  test("refuses a label above the engagement, an unknown label and a missing path", async () => {
     const world = await newWorld();
     const { engagementId: id } = await world.init();
     const root = await evidencePack({ "a.txt": "Synthetic" });
@@ -89,6 +89,8 @@ describe("aa ingest", () => {
     expect(unknown.stderr).toContain("Allowed choices are NC, OS, P, S, TS");
     const missing = await world.run(["ingest", join(root, "nope"), "--engagement", id, "--json"]);
     expect(jsonErrorCode(missing)).toBe("USER_NOT_FOUND");
+    // A missing path is refused before the unlock too.
+    expect(await auditEntries(world, id)).toBe(entries);
     expect(await storedEvidence(world, id)).toEqual([]);
   });
 

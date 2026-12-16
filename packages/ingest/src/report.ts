@@ -6,12 +6,13 @@ import type {
   IngestSkipReason,
 } from "@aa/core";
 import type { FileOutcome } from "#src/ingest-file.ts";
+import type { FolderProblem } from "#src/walk.ts";
 
 /** The report of one run, filled in file by file. */
 export interface ReportBuilder {
   add(path: string, outcome: Exclude<FileOutcome, { kind: "stopped" }>): void;
-  /** A folder the walk could not list. */
-  unreadableFolder(path: string): void;
+  /** A folder the walk could not list, or that changed while it was listed. */
+  folderNotListed(folder: FolderProblem): void;
   /** Marks the run as stopped before its last file. */
   stopEarly(): void;
   build(): IngestReport;
@@ -55,8 +56,8 @@ export function reportBuilder(start: ReportStart): ReportBuilder {
         problems.push({ path, status: "needs_ocr" });
       }
     },
-    unreadableFolder(path) {
-      problems.push({ path, status: "not_stored", reason: "unreadable", folder: true });
+    folderNotListed({ path, reason }) {
+      problems.push({ path, status: "not_stored", reason, folder: true });
     },
     stopEarly() {
       complete = false;
