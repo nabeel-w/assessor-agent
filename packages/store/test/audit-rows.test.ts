@@ -54,6 +54,25 @@ describe("the audit table", () => {
         evidenceRecord(),
       ),
       "evidence.discarded": { blobId: BlobId.generate() },
+      "model.called": {
+        role: "chat",
+        operation: "chat",
+        provider: "llama-cpp",
+        host: "127.0.0.1:8080",
+        model: "synthetic-model",
+        serverModel: null,
+        serverVersion: null,
+        promptVersion: null,
+        chunkIds: [],
+        repair: false,
+        attempts: 1,
+        requestBytes: 1,
+        responseBytes: 1,
+        promptTokens: null,
+        completionTokens: null,
+        durationMs: 1,
+        outcome: "ok",
+      },
     };
     const sizes = new Set<string>();
     let seq = 0;

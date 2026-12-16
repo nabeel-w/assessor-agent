@@ -16,6 +16,7 @@ export const AaErrorCode = z.enum([
   "USER_NOT_FOUND",
   "USER_ENGAGEMENT_LOCKED",
   "USER_CONFLICT",
+  "USER_CANCELLED",
   "SECURITY_REFUSED",
   "SECURITY_ENDPOINT_NOT_ALLOWED",
   "SECURITY_HOSTED_PROVIDER_REFUSED",
@@ -26,6 +27,8 @@ export const AaErrorCode = z.enum([
   "INTERNAL_PARSE_FAILED",
   "INTERNAL_IO",
   "INTERNAL_KEYCHAIN_UNAVAILABLE",
+  "INTERNAL_MODEL_UNAVAILABLE",
+  "INTERNAL_MODEL_REPLY_INVALID",
 ] as const satisfies readonly `${ErrorGroup}_${string}`[]);
 export type AaErrorCode = z.infer<typeof AaErrorCode>;
 

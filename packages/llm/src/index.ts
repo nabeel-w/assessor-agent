@@ -1,6 +1,11 @@
 /** @aa/llm: LlmPort, openai client wrapper, embeddings client, endpoint allow-list. */
 export const PACKAGE = "@aa/llm";
+export * from "#src/allow-list.ts";
 export * from "#src/api-key-lookup.ts";
+export { DEFAULT_RETRY, DEFAULT_TIMEOUT_MS, type RetryPolicy } from "#src/call.ts";
+export { createLlmClient, type LlmClientOptions } from "#src/client.ts";
 export * from "#src/endpoint-host.ts";
 export * from "#src/hosted-policy.ts";
+export { DEFAULT_PARALLEL } from "#src/limiter.ts";
 export * from "#src/provider-hosts.ts";
+export { MAX_RESPONSE_BYTES } from "#src/transport.ts";
