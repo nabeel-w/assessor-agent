@@ -8,10 +8,12 @@ throw.
 
 | File | What it holds |
 |---|---|
-| `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory. `ownLines(document)` gives a file's own text as trimmed lines. |
+| `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory, and each rule's settings (`documentSet`, `coverage`). `ownLines(document)` gives a file's own text as trimmed lines; `ownRawLines` as written. |
 | `src/load.ts` | `loadRuleInput(store)`: the `RuleInput` of an unlocked engagement. |
 | `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. |
-| `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark). Reuse it; do not parse front pages again. |
+| `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark); `frontLine(document, field)` the line that states one, for a quote. Reuse them; do not parse front pages again. |
+| `src/text-tables.ts` | `textTables(document, isHeader)`: the tab-separated tables (spreadsheet and CSV rows) in a file's text, found by their header; `columnOf` finds a column by its header names. |
+| `src/order.ts` | `inOrder` (code-unit order) and `originalFirst` (of two copies, the shorter path). |
 | `src/run.ts` | FR-50: `runRules` and `runTask`. A task runs every rule first, then its model step (if any) with the rule outputs; its engine record lists which engine made each part. |
 | `src/views/` | `toMarkdown(outputs)` and `toXlsx(outputs)`: the two views every rule gets for free. |
 | `src/rules/` | One file per rule, and `RULES`, the list `runTask` is given. |
@@ -57,6 +59,8 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | Rule | File | Finds |
 |---|---|---|
 | FR-40 Evidence register | `src/rules/evidence-register.ts` | one row per file with its front-page facts and protective marking; `duplicate` (byte-for-byte, or the same text in another file) and `draft` findings |
+| FR-41 Document set and currency | `src/rules/document-set.ts` | given the assessment date and the expected-documents list (`input.documentSet`): one row per expected or found document id (the copy in force: latest approval) and per certificate in an inventory; `missing-document`, `review-overdue` (next review before the assessment date, quoting its line) and `certificate-expired` findings |
+| FR-43 Control coverage | `src/rules/control-coverage.ts` | given the pinned ISM release, earlier releases, the classification and the scope (`input.coverage`; scope defaults to the classification's baseline): one row per control in scope or listed in an annex (a table with a control-id column; ids read as clients write them); `not-covered`, `unknown-control`, `rescinded-control`, `not-applicable` and `revision-changed` findings |
 | FR-50 Engine record | `src/run.ts` | which engine produced each step of a task, and how it ended |
 
 ## Data handling

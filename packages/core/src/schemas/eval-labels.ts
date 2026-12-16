@@ -71,7 +71,13 @@ export const RULE_FINDING_KINDS = {
   "FR-40": ["duplicate", "draft"],
   "FR-41": ["missing-document", "review-overdue", "certificate-expired"],
   "FR-42": ["id-normalised"],
-  "FR-43": ["not-covered", "unknown-control"],
+  "FR-43": [
+    "not-covered",
+    "unknown-control",
+    "rescinded-control",
+    "not-applicable",
+    "revision-changed",
+  ],
   "FR-44": ["reference-missing", "reference-unsupported"],
   "FR-48": [
     "no-justification",

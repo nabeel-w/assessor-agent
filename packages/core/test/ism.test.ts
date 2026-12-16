@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { Classification, Control, IsmId, IsmSnapshotManifest, IsmVersion } from "#src/index.ts";
+import {
+  Classification,
+  Control,
+  IsmId,
+  IsmSnapshotManifest,
+  IsmVersion,
+  normaliseIsmId,
+} from "#src/index.ts";
 
 describe("ISM schemas", () => {
   test("classifications are the five ISM baselines", () => {
@@ -19,6 +26,22 @@ describe("ISM schemas", () => {
     expect(IsmId.safeParse("ISM-1507").success).toBe(true);
     for (const bad of ["ism-1507", "1507", "ISM-150", "ISM-15070"]) {
       expect(IsmId.safeParse(bad).success).toBe(false);
+    }
+  });
+
+  test("normaliseIsmId reads the ways a client writes a control id", () => {
+    for (const loose of [
+      "ISM-1507",
+      "ism-1507",
+      "ISM 1507",
+      "ISM1507",
+      " 1507 ",
+      "Ism\u20131507",
+    ]) {
+      expect(normaliseIsmId(loose)).toBe("ISM-1507");
+    }
+    for (const bad of ["ISM-150", "15070", "ISM-1507a", "Control 1507", "SSP-001", ""]) {
+      expect(normaliseIsmId(bad)).toBeUndefined();
     }
   });
 

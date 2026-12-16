@@ -65,3 +65,12 @@ export const ControlsListJson = z.strictObject({
   controls: z.array(Control),
 });
 export type ControlsListJson = z.infer<typeof ControlsListJson>;
+
+/** How a client may write a control id: `ISM-1507`, `ism-1507`, `ISM 1507`, `ISM1507` or `1507`. */
+const LOOSE_ISM_ID = /^(?:ism[\s_\-–]*)?(\d{4})$/i;
+
+/** A control id as a client wrote it, in its canonical form (`ISM-1507`), or undefined. */
+export function normaliseIsmId(text: string): IsmId | undefined {
+  const digits = LOOSE_ISM_ID.exec(text.trim())?.[1];
+  return digits === undefined ? undefined : `ISM-${digits}`;
+}
