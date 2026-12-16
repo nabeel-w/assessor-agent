@@ -25,8 +25,9 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
  * over can always be stopped, and leaves no tesseract.js code that can fetch in this thread.
  * Once the thread fails or exits, every job still waiting and every later one is rejected. A job
  * the thread rejects carries the thread's reason as `cause`, in memory only (the engine maps any
- * failure to a fixed error). The thread always runs ocr-worker.ts, found from `Bun.main`
- * (`ocrWorkerPath`); the constructor takes no script, so no caller can start a thread on another.
+ * failure to a fixed error). The thread always runs ocr-worker.ts, found from this module's own
+ * `import.meta.dir` (`ocrWorkerPath`); the constructor takes no script, so no caller can start a
+ * thread on another.
  */
 export class OcrThread {
   readonly #worker: Worker;
@@ -35,7 +36,7 @@ export class OcrThread {
   #stopped = false;
 
   constructor() {
-    this.#worker = new Worker(ocrWorkerPath(Bun.main));
+    this.#worker = new Worker(ocrWorkerPath(import.meta.dir));
     this.#worker.on("message", (reply: unknown) => this.#settle(reply));
     this.#worker.on("error", () => this.#fail());
     this.#worker.on("exit", () => this.#fail());

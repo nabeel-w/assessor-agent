@@ -26,8 +26,8 @@ export const outfile = (target: BuildTarget, outDir: string = DIST): string =>
  * which put the checkout's path in the binary and made two checkouts build different binaries.
  * Here every module sees the place a non-inlining bundler would give it, the bundle itself:
  * Bun's embedded root (`/$bunfs/root`, `B:\~BUN\root` on Windows) and the binary in it. No
- * product code may depend on its own source path; packages/parse finds the OCR worker from
- * `Bun.main`.
+ * product code may depend on its own source path; packages/parse's OCR thread finds its worker
+ * from its `import.meta.dir`, which is this embedded root in the binary.
  */
 export function compiledPathDefines(target: BuildTarget): Record<string, string> {
   const windows = isWindowsTarget(target);

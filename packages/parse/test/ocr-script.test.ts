@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createOcrEngine, type OcrEngineOptions } from "#src/ocr/engine.ts";
 import { OCR_WORKER_BUNDLED, ocrWorkerPath } from "#src/ocr/script.ts";
 import { OcrThread } from "#src/ocr/thread.ts";
@@ -25,12 +25,33 @@ beforeAll(async () => {
 afterAll(() => rm(dir, { recursive: true, force: true }));
 
 describe("the OCR thread's script", () => {
-  test("is the source file from source, or the one compiled next to the binary's entry", () => {
-    expect(ocrWorkerPath(Bun.resolveSync("./ocr.test.ts", import.meta.dir))).toBe(
-      OCR_WORKER_SOURCE,
-    );
-    expect(ocrWorkerPath("/$bunfs/root/aa")).toBe(`/$bunfs/root/${OCR_WORKER_BUNDLED}`);
+  test("is the source file beside the thread module, or the one compiled into the binary", () => {
+    expect(ocrWorkerPath(dirname(OCR_WORKER_SOURCE))).toBe(OCR_WORKER_SOURCE);
+    expect(ocrWorkerPath("/$bunfs/root")).toBe(`/$bunfs/root/${OCR_WORKER_BUNDLED}`);
+    expect(ocrWorkerPath("B:\\~BUN\\root")).toMatch(/^B:\\~BUN\\root[\\/]ocr-worker\.js$/);
   });
+
+  test("cannot be steered through a writable Bun.main or Bun.resolveSync", async () => {
+    const runtime = Bun as { main: string; resolveSync: typeof Bun.resolveSync };
+    const { main, resolveSync } = runtime;
+    runtime.main = `/$bunfs/../${dir}/aa`;
+    runtime.resolveSync = () => probe;
+    try {
+      await Bun.write(join(dir, OCR_WORKER_BUNDLED), await Bun.file(probe).text());
+      const thread = new OcrThread();
+      try {
+        const loaded = await thread.call("load", { options: { lstmOnly: true, logging: false } });
+        expect(loaded).toEqual({ loaded: true });
+      } finally {
+        await thread.stop();
+      }
+    } finally {
+      runtime.main = main;
+      runtime.resolveSync = resolveSync;
+    }
+    expect(Bun.main).toBe(main);
+    expect(existsSync(marker)).toBe(false);
+  }, 30_000);
 
   test("cannot be chosen by a caller of OcrThread", async () => {
     expect(OcrThread.length).toBe(0);

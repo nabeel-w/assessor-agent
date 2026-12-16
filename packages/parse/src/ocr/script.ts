@@ -1,11 +1,5 @@
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { isCompiledEntryPath } from "@aa/core";
-
-/**
- * The OCR worker script's module specifier, resolved at run time when running from source. Not a
- * path from `import.meta`: the bundler would compile the build machine's path into the binary.
- */
-export const OCR_WORKER_SPECIFIER = "@aa/parse/ocr-worker";
 
 /**
  * The OCR worker script's name next to the entry in the compiled binary: tools/build compiles
@@ -14,11 +8,11 @@ export const OCR_WORKER_SPECIFIER = "@aa/parse/ocr-worker";
 export const OCR_WORKER_BUNDLED = "ocr-worker.js";
 
 /**
- * The OCR worker script for the entry the runtime started (`Bun.main`): the copy embedded next to
- * it in the binary, or the source file, resolved from the entry at run time. `OcrThread` alone
- * calls this, with `Bun.main`, so no caller can choose the script a thread runs.
+ * The OCR worker script for the thread module in `moduleDir`: the copy compiled next to the entry
+ * in the binary, where tools/build inlines `import.meta.dir` as the embedded root (`/$bunfs/root`,
+ * `B:\~BUN\root`), or ocr-worker.ts beside it from source. `OcrThread` alone calls this, with its
+ * own `import.meta.dir`, which no other module can change (unlike `Bun.main` or
+ * `Bun.resolveSync`, both writable), so no caller can choose the script a thread runs.
  */
-export const ocrWorkerPath = (entryPath: string): string =>
-  isCompiledEntryPath(entryPath)
-    ? join(dirname(entryPath), OCR_WORKER_BUNDLED)
-    : Bun.resolveSync(OCR_WORKER_SPECIFIER, dirname(entryPath));
+export const ocrWorkerPath = (moduleDir: string): string =>
+  join(moduleDir, isCompiledEntryPath(`${moduleDir}/`) ? OCR_WORKER_BUNDLED : "ocr-worker.ts");
