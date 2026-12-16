@@ -162,6 +162,20 @@ describe.skipIf(BASE_URL === undefined)("llama-server contract", () => {
   );
 
   test(
+    "a stream slower than the timeout ends with an error, not a partial reply",
+    async () => {
+      const { client: port, outcomes } = client({ timeoutMs: 500 });
+      const events = await collect(port.stream(LONG));
+      expect(events.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "INTERNAL_MODEL_UNAVAILABLE" },
+      });
+      expect(outcomes()).toEqual(["timeout"]);
+    },
+    SLOW_MS,
+  );
+
+  test(
     "the caller's signal cancels a call in flight",
     async () => {
       const { client: port, outcomes } = client();
