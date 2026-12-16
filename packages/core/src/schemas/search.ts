@@ -25,6 +25,20 @@ export const SearchMode = z.enum(["keyword", "hybrid"]);
 export type SearchMode = z.infer<typeof SearchMode>;
 
 /**
+ * Why a search ran the keyword leg alone: `--keyword-only` (`requested`), no model configuration
+ * recorded with `aa model set` (`not_configured`), the embedding model could not be reached or
+ * served no embeddings (`model_unavailable`), or the vector index was built with another
+ * embedding model or size (`index_mismatch`; `aa index rebuild` re-embeds).
+ */
+export const KeywordOnlyReason = z.enum([
+  "requested",
+  "not_configured",
+  "model_unavailable",
+  "index_mismatch",
+]);
+export type KeywordOnlyReason = z.infer<typeof KeywordOnlyReason>;
+
+/**
  * How a query's terms combine: `all` (every term and phrase must be in the chunk; `aa search`'s
  * default) or `any` (at least one; ranked by bm25, for natural-language queries).
  */
@@ -65,13 +79,29 @@ export const SearchHit = z.strictObject({
 export type SearchHit = z.infer<typeof SearchHit>;
 
 /** `aa search --json` (BUILD-SPEC Appendix B: one schema per command in core). */
-export const SearchReport = z.strictObject({
-  engagementId: EngagementId,
-  mode: SearchMode,
-  backend: SearchBackend,
-  match: SearchMatch,
-  /** Chunks added to the keyword index before this search (ingested since the last search). */
-  indexed: Count,
-  hits: z.array(SearchHit).max(MAX_SEARCH_HITS),
-});
+export const SearchReport = z
+  .strictObject({
+    engagementId: EngagementId,
+    mode: SearchMode,
+    /** Set exactly when `mode` is `keyword`: why the vector leg did not run. */
+    keywordOnly: KeywordOnlyReason.optional(),
+    backend: SearchBackend,
+    match: SearchMatch,
+    /** Chunks added to the keyword index before this search (ingested since the last search). */
+    indexed: Count,
+    /** Chunks embedded into the vector index before this search. */
+    embedded: Count,
+    hits: z.array(SearchHit).max(MAX_SEARCH_HITS),
+  })
+  .refine(
+    (report) => (report.mode === "keyword") === (report.keywordOnly !== undefined),
+    "a keyword-only search says why, and only a keyword-only search does",
+  );
 export type SearchReport = z.infer<typeof SearchReport>;
+
+/** `aa index rebuild --json` (P3-T2): how many chunks were embedded again. */
+export const IndexRebuildReport = z.strictObject({
+  engagementId: EngagementId,
+  embedded: Count,
+});
+export type IndexRebuildReport = z.infer<typeof IndexRebuildReport>;
