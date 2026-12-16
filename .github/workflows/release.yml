@@ -1,0 +1,343 @@
+# Release pipeline (task P7-T1; BUILD-SPEC principle P8 "Verifiable", Package decisions "Supply
+# chain", Testing, evaluation and release). Jobs, owner steps and secrets: docs/release.md.
+#
+# verify -> two clean builds -> reproducible (identical SHA-256) -> hardened-runtime (no secrets)
+# -> on a pushed v* tag only, in the `release` environment: sign (release-sign.yml: sign-macos,
+# signed-macos, sign-windows) -> draft (no secrets) -> sign-sums (minisign). Publishes nothing:
+# the draft release is a workflow artefact.
+# Pull requests, manual runs and the nightly run never sign.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A manual run is an unsigned dry run, whatever ref it is started on.
+  workflow_dispatch:
+  # Nightly: product changes outside the pull-request paths below can break reproducibility too.
+  schedule:
+    - cron: "23 2 * * *"
+  pull_request:
+    branches: [staging, main]
+    paths:
+      - tools/release/**
+      - tools/build/**
+      - tools/checks/**
+      - bun.lock
+      - .github/workflows/release.yml
+      - .github/workflows/release-sign.yml
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege (principle P3): the pipeline only reads the repo and uploads artefacts.
+permissions:
+  contents: read
+
+env:
+  # minisign (Package decisions, Supply chain, CI only), pinned by version and SHA-256 of the
+  # release tarball from github.com/jedisct1/minisign. It is never a project dependency.
+  MINISIGN_VERSION: "0.12"
+  MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
+  # Signing runs only for a pushed v* tag: never for a pull request, a manual run or the nightly
+  # run. The signing jobs also need the `release` environment, which the owner limits to v* tags
+  # with a required reviewer (docs/release.md, Owner setup).
+  SIGNING_EVENT: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      signing: ${{ env.SIGNING_EVENT }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Full history and every branch, so the tag check below can see main.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun run verify
+      - name: release version matches the tag
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          if [ -n "$TAG" ]; then bun run release version --tag "$TAG"; else bun run release version; fi
+      # Defence in depth, not the gate: a tag on a commit that main cannot reach fails here. The
+      # check lives in the tagged commit's own workflow and is only as strong as main's ruleset;
+      # the tag ruleset and the release environment's reviewer are the gates (docs/release.md).
+      - name: the tagged commit is on main
+        if: env.SIGNING_EVENT == 'true'
+        run: |
+          commit="$(git rev-parse "${GITHUB_SHA}^{commit}")"
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error title=Tag not on main::$GITHUB_REF_NAME points at $commit, which is not reachable from main. Only tag commits merged to main."
+            exit 1
+          fi
+          echo "$GITHUB_REF_NAME ($commit) is on main"
+
+  # Acceptance criterion (P7-T1): two clean builds produce identical hashes. Each build runs on its
+  # own fresh runner with no cache, so the two share nothing but the commit and the lockfile.
+  build:
+    name: clean build (${{ matrix.build }})
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [a, b]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: SOURCE_DATE_EPOCH is the commit time
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - run: bun run release build --out dist/release
+      - run: bun run release sbom --out dist/release
+      - run: bun run release licences --out dist/release
+      - run: bun run release checksums --out dist/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-build-${{ matrix.build }}
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  reproducible:
+    name: reproducible (compare SHA-256)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/a
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-b
+          path: dist/b
+      - name: every file listed matches its checksum
+        run: |
+          (cd dist/a && sha256sum --check --strict SHA256SUMS)
+          (cd dist/b && sha256sum --check --strict SHA256SUMS)
+      - name: both builds are identical
+        run: bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
+
+  # Every event, no secrets: the darwin binaries signed ad hoc with the hardened runtime and the
+  # entitlements file must run with the JIT on. macOS did not withhold the JIT from an ad-hoc
+  # signature even with no entitlements (the evidence step's notice), so the real check of the
+  # entitlements is signed-macos, with the Developer ID signature, on a tag run.
+  hardened-runtime:
+    name: hardened runtime (${{ matrix.target }})
+    needs: reproducible
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: bun-darwin-arm64 }
+          - { runner: macos-15-intel, target: bun-darwin-x64 }
+    env:
+      AA: dist/release/${{ matrix.target }}/aa
+      ENTITLEMENTS: tools/release/macos/entitlements.plist
+      JIT_PROBE: tools/release/macos/jit-probe.cjs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release/macos
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/release
+      - name: without entitlements (evidence only, never fails)
+        run: |
+          cp "$AA" "$RUNNER_TEMP/aa-bare" && chmod +x "$RUNNER_TEMP/aa-bare"
+          codesign --force --sign - --options runtime "$RUNNER_TEMP/aa-bare"
+          if ! "$RUNNER_TEMP/aa-bare" doctor --offline > /dev/null 2>&1; then
+            echo "::notice title=Hardened runtime, no entitlements::$AA does not run."
+          elif BUN_BE_BUN=1 "$RUNNER_TEMP/aa-bare" -e "$(cat "$JIT_PROBE")"; then
+            echo "::notice title=Hardened runtime, no entitlements::$AA runs with the JIT on."
+          else
+            echo "::notice title=Hardened runtime, no entitlements::$AA runs, but with the JIT off."
+          fi
+      - name: ad-hoc sign with the hardened runtime and the entitlements file
+        run: |
+          chmod +x "$AA"
+          codesign --force --sign - --options runtime --entitlements "$ENTITLEMENTS" "$AA"
+          codesign --display --verbose=2 "$AA" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
+          codesign --display --entitlements - "$AA"
+      - name: runs under the hardened runtime with the JIT on
+        run: |
+          "$AA" --version
+          "$AA" doctor --offline
+          BUN_BE_BUN=1 "$AA" -e "$(cat "$JIT_PROBE")"
+
+  # The macOS and Windows signing jobs (sign-macos, signed-macos, sign-windows) are in
+  # release-sign.yml. Each job there that reads a secret has `environment: release`.
+  # `secrets: inherit` lets those environment jobs read the release environment's secrets; the
+  # owner keeps no signing secret in the repository's own secrets (docs/release.md).
+  sign:
+    name: sign
+    needs: [verify, reproducible]
+    if: needs.verify.outputs.signing == 'true'
+    uses: ./.github/workflows/release-sign.yml
+    secrets: inherit
+
+  # No secrets here. On a signing run it takes the signed macOS and Windows binaries; otherwise
+  # the draft holds the unsigned ones (a dry run of the release).
+  draft:
+    name: draft release (artefact only)
+    needs: [verify, reproducible, hardened-runtime, sign]
+    if: >-
+      !cancelled() && github.event_name != 'schedule'
+      && needs.reproducible.result == 'success' && needs.hardened-runtime.result == 'success'
+      && needs.sign.result == (needs.verify.outputs.signing == 'true' && 'success' || 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      name: ${{ steps.name.outputs.name }}
+      version: ${{ steps.name.outputs.version }}
+    env:
+      SIGNING: ${{ needs.verify.outputs.signing }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+          # Never restore the toolchain from the Actions cache in a release build.
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: draft name
+        id: name
+        run: |
+          version="$(bun tools/release/src/cli.ts version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "name=assessor-agent-$version-draft" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/draft
+      # The unsigned build's checksums stay in the draft, so anyone can rebuild the commit and
+      # compare (signatures change the macOS and Windows files, nothing else).
+      - run: mv dist/draft/SHA256SUMS dist/draft/SHA256SUMS.reproducible
+      - if: env.SIGNING == 'true'
+        run: rm -rf dist/draft/bun-darwin-* dist/draft/bun-windows-*
+      - if: env.SIGNING == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-darwin
+          path: dist/draft
+      - if: env.SIGNING == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: release-windows
+          path: dist/draft
+      - run: bun run release checksums --out dist/draft
+      - name: summary
+        env:
+          DRAFT_NAME: ${{ steps.name.outputs.name }}
+        run: |
+          {
+            echo "## $DRAFT_NAME"
+            echo
+            echo "Draft only, nothing was published (signed: $SIGNING). Files and SHA-256:"
+            echo
+            echo '```'
+            cat dist/draft/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: dist/draft/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The minisign signature over the final SHA256SUMS. No checkout and no Bun: the only programs
+  # that run here are minisign and the shell, and only the signing step sees the key.
+  sign-sums:
+    name: sign SHA256SUMS (minisign)
+    needs: [verify, draft]
+    if: needs.verify.outputs.signing == 'true'
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HAS_MINISIGN: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
+      MINISIGN_PUBLIC_KEY: ${{ vars.MINISIGN_PUBLIC_KEY }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.draft.outputs.name }}
+          path: dist/draft
+      - name: notice when the minisign signature is skipped
+        if: env.HAS_MINISIGN != 'true'
+        run: echo "::notice title=minisign signature skipped::The MINISIGN_SECRET_KEY secret is not set in the release environment; SHA256SUMS is unsigned. See docs/release.md."
+      - name: download minisign (pinned by SHA-256)
+        if: env.HAS_MINISIGN == 'true'
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/minisign"
+          mkdir -p "$tools"
+          curl -fsSL -o "$tools/minisign.tar.gz" \
+            "https://github.com/jedisct1/minisign/releases/download/${MINISIGN_VERSION}/minisign-${MINISIGN_VERSION}-linux.tar.gz"
+          echo "${MINISIGN_SHA256}  $tools/minisign.tar.gz" | sha256sum --check --strict
+          tar -xzf "$tools/minisign.tar.gz" -C "$tools" minisign-linux/x86_64/minisign
+          echo "MINISIGN=$tools/minisign-linux/x86_64/minisign" >> "$GITHUB_ENV"
+      - name: sign SHA256SUMS
+        if: env.HAS_MINISIGN == 'true'
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+          VERSION: ${{ needs.draft.outputs.version }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          printf '%s\n' "$MINISIGN_PASSWORD" | "$MINISIGN" -S -s "$key" \
+            -m dist/draft/SHA256SUMS -t "assessor-agent ${VERSION} ${GITHUB_SHA}"
+      - name: verify the signature
+        if: env.HAS_MINISIGN == 'true'
+        run: |
+          if [ -n "$MINISIGN_PUBLIC_KEY" ]; then
+            "$MINISIGN" -V -P "$MINISIGN_PUBLIC_KEY" -m dist/draft/SHA256SUMS
+          else
+            echo "::notice title=minisign verification skipped::Set the MINISIGN_PUBLIC_KEY variable to verify the signature here."
+          fi
+      - if: env.HAS_MINISIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.draft.outputs.name }}
+          path: dist/draft/
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true

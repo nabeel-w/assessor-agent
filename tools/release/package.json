@@ -1,0 +1,14 @@
+{
+  "name": "@aa/tools-release",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Release pipeline (P7-T1): reproducible builds, SHA256SUMS, CycloneDX SBOM and licence report",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/tools-build": "workspace:*",
+    "@aa/tools-checks": "workspace:*"
+  }
+}
