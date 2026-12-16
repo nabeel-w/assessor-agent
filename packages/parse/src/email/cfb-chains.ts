@@ -1,12 +1,22 @@
-/**
- * Whether a compound file's streams each own their sectors, read the way msgreader reads them
- * (`Reader.js`), so the check and the reader agree on every chain: `ok`; `shared` if two chains
- * (streams, the directory, the mini stream or the mini FAT) use one sector, or a chain loops;
- * `broken` if a chain leaves the file or is shorter than its stream.
- */
-export type CfbChains = "ok" | "shared" | "broken";
+import { cfbHeaderFits } from "#src/email/cfb-header.ts";
+import {
+  type DirectoryEntry,
+  directoryTree,
+  ENTRY_TYPE,
+  MAX_DIRECTORY_ENTRIES,
+} from "#src/email/cfb-tree.ts";
 
-const HEADER_BYTES = 512;
+/**
+ * Whether a compound file's streams each own their sectors and its directory entries each have
+ * one parent, read the way msgreader reads them (`Reader.js`), so the check and the reader agree
+ * on every chain and link: `ok`; `shared` if two chains (streams, the directory, the mini stream
+ * or the mini FAT) use one sector, a chain loops, or the directory tree reaches an entry twice;
+ * `excess` if the directory holds more entries than its cap; `broken` if the header does not fit
+ * the file (`cfbHeaderFits`), a chain leaves the file or is shorter than its stream, or a link
+ * names no entry.
+ */
+export type CfbChains = "ok" | "shared" | "excess" | "broken";
+
 const ENTRY_BYTES = 128;
 const MINI_SECTOR_BYTES = 64;
 /** msgreader's own cutoff between mini and regular streams; it does not read the header's. */
@@ -14,11 +24,10 @@ const MINI_CUTOFF = 0x1000;
 const HEADER_DIFAT_SLOTS = 109;
 const END_OF_CHAIN = -2;
 const FREE = -1;
-const STREAM = 2;
-const ROOT = 5;
 
 class Broken extends Error {}
 class Shared extends Error {}
+class Excess extends Error {}
 
 /** One sector space (the file's sectors, or the mini stream's), with what is already claimed. */
 class Sectors {
@@ -101,23 +110,27 @@ class Layout {
   }
 }
 
-interface Entry {
-  readonly type: number;
-  readonly start: number;
-  readonly size: number;
-}
-
-/** Every directory entry, from the directory chain (`propertyDataReader`), claiming its sectors. */
-function readEntries(layout: Layout): Entry[] {
-  const entries: Entry[] = [];
+/**
+ * Every directory entry, from the directory chain (`propertyDataReader`), claiming its sectors;
+ * `Excess` past `maxEntries`.
+ */
+function readEntries(layout: Layout, maxEntries: number): DirectoryEntry[] {
+  const entries: DirectoryEntry[] = [];
   const perSector = layout.sectorBytes / ENTRY_BYTES;
   let sector = layout.int(0x30);
   while (sector !== END_OF_CHAIN) {
     layout.sectors.claim(sector);
+    if (entries.length + perSector > maxEntries) throw new Excess();
     for (let i = 0; i < perSector; i++) {
       const at = layout.slot(sector, (i * ENTRY_BYTES) / 4);
-      const type = layout.view.getUint8(at + 0x42);
-      entries.push({ type, start: layout.int(at + 0x74), size: layout.int(at + 0x78) });
+      entries.push({
+        type: layout.view.getUint8(at + 0x42),
+        left: layout.int(at + 0x44),
+        right: layout.int(at + 0x48),
+        child: layout.int(at + 0x4c),
+        start: layout.int(at + 0x74),
+        size: layout.int(at + 0x78),
+      });
     }
     sector = layout.next(sector, layout.fat);
   }
@@ -136,16 +149,19 @@ function readMiniFat(layout: Layout): number[] {
   return sectors;
 }
 
-function checkChains(bytes: Uint8Array): void {
+function checkChains(bytes: Uint8Array, maxEntries: number): void {
   const layout = new Layout(bytes);
-  const entries = readEntries(layout);
+  const entries = readEntries(layout, maxEntries);
   const root = entries[0];
-  if (root?.type !== ROOT) throw new Broken();
+  if (root?.type !== ENTRY_TYPE.root) throw new Broken();
+  const tree = directoryTree(entries);
+  if (tree === "shared") throw new Shared();
+  if (tree === "broken") throw new Broken();
   const miniFat = readMiniFat(layout);
   const miniStream = layout.claimToEnd(root.start, layout.fat, layout.sectors);
   const mini = new Sectors((miniStream * layout.sectorBytes) / MINI_SECTOR_BYTES);
   for (const entry of entries) {
-    if (entry.type !== STREAM || entry.size === 0) continue;
+    if (entry.type !== ENTRY_TYPE.stream || entry.size === 0) continue;
     if (entry.size < 0) throw new Broken();
     if (entry.size < MINI_CUTOFF) {
       const count = layout.claimToEnd(entry.start, miniFat, mini);
@@ -161,21 +177,27 @@ function checkChains(bytes: Uint8Array): void {
 }
 
 /**
- * Checks that no two chains of a compound file share a sector, before msgreader reads it. msgreader
+ * Checks a compound file's layout before msgreader reads it: no two chains share a sector, and
+ * the directory tree (`directoryTree`) reaches each entry through one link at most. msgreader
  * copies each stream it reads into a buffer of the stream's declared size, and rebuilds an
- * embedded message from every stream in its storage before the parse can count those bytes, so
- * many directory entries pointing at one 1 MiB chain would make hundreds of MiB from a file of
- * about 1 MB. With every sector owned by one chain at most, what msgreader reads is bounded by
- * the file's own size. Runs in time and memory linear in the file: each step claims a new sector.
- * Expects a header that `cfbHeaderFits` passed.
+ * embedded message from every stream its storage reaches before the parse can count those bytes,
+ * so many entries pointing at one 1 MiB chain, or many storages pointing at one subtree, would
+ * make hundreds of MiB from a file of about 1 MB. Sharing sectors alone does not cover the
+ * second: storages that share a subtree share no sector. With both checks, each stream is
+ * reached once and owns its sectors, so one `getFileData` reads each byte of the file at most
+ * once and rebuilding an attachment copies each of its streams once. Runs in time and memory
+ * linear in the file: each step claims a new sector or visits a new entry. The header is checked
+ * first (`cfbHeaderFits`), so the FAT list read from it is no longer than the file has sectors.
+ * `maxEntries` caps the directory: `MAX_DIRECTORY_ENTRIES` unless a test sets a lower one.
  */
-export function cfbChains(bytes: Uint8Array): CfbChains {
-  if (bytes.byteLength < HEADER_BYTES) return "broken";
+export function cfbChains(bytes: Uint8Array, maxEntries = MAX_DIRECTORY_ENTRIES): CfbChains {
+  if (!cfbHeaderFits(bytes)) return "broken";
   try {
-    checkChains(bytes);
+    checkChains(bytes, maxEntries);
     return "ok";
   } catch (cause) {
     if (cause instanceof Shared) return "shared";
+    if (cause instanceof Excess) return "excess";
     if (cause instanceof Broken || cause instanceof RangeError) return "broken";
     throw cause;
   }

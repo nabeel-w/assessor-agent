@@ -1,0 +1,7 @@
+Asset,Owner,Patched,Notes
+srv-app-01,Platform team,2025-03-01,"Rebooted after ""critical"" update"
+srv-db-02,Data team,,"Pending change window,
+second line of the note"
+
+,,,
+fw-edge-01,Network team,2025-02-20,

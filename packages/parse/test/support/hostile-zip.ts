@@ -10,27 +10,41 @@ import { concat, header } from "./zip-builder.ts";
 const encoder = new TextEncoder();
 
 /** One entry: its name, its compressed bytes, the size and CRC-32 of what they inflate to. */
-interface Part {
+export interface Part {
   readonly name: string;
   readonly data: Uint8Array;
   readonly size: number;
   readonly crc: number;
 }
 
+/** The CRC and sizes a local header gives. */
+interface LocalFields {
+  readonly crc: number;
+  readonly compressedSize: number;
+  readonly size: number;
+}
+
+/** All 0, as a writer that streams (flag bit 3) leaves the local header. */
+export const STREAMED: LocalFields = { crc: 0, compressedSize: 0, size: 0 };
+
 /**
- * Header fields a layout sets; anything left out is what an honest writer writes. `local` sizes
- * apply to the local header only, as a writer that streams (flag bit 3) leaves them 0.
+ * Header fields a layout sets; anything left out is what an honest writer writes. `local` applies
+ * to the local header only; `method` (deflated unless set) to both records.
  */
 interface Forged {
   readonly flags?: number;
+  readonly method?: 0 | 8;
   readonly compressedSize?: number;
   readonly size?: number;
   readonly offset?: number;
   readonly extra?: Uint8Array;
-  readonly localSizes?: 0;
+  readonly local?: LocalFields;
+  readonly localExtra?: Uint8Array;
+  /** Unix mode bits for the central record, which is then made on Unix. */
+  readonly unixMode?: number;
 }
 
-const deflated = (parts: readonly (readonly [string, string])[]): Part[] =>
+export const deflated = (parts: readonly (readonly [string, string])[]): Part[] =>
   parts.map(([name, text]) => {
     const raw = encoder.encode(text);
     return {
@@ -43,17 +57,19 @@ const deflated = (parts: readonly (readonly [string, string])[]): Part[] =>
 
 export function localRecord(part: Part, forged: Forged = {}): Uint8Array {
   const name = encoder.encode(part.name);
+  const extra = forged.localExtra ?? new Uint8Array(0);
   const fixed = header(30, (v) => {
     v.setUint32(0, 0x04034b50, true);
     v.setUint16(4, 20, true);
     v.setUint16(6, forged.flags ?? 0, true);
-    v.setUint16(8, 8, true);
-    v.setUint32(14, forged.localSizes ?? part.crc, true);
-    v.setUint32(18, forged.localSizes ?? part.data.byteLength, true);
-    v.setUint32(22, forged.localSizes ?? part.size, true);
+    v.setUint16(8, forged.method ?? 8, true);
+    v.setUint32(14, forged.local?.crc ?? part.crc, true);
+    v.setUint32(18, forged.local?.compressedSize ?? part.data.byteLength, true);
+    v.setUint32(22, forged.local?.size ?? part.size, true);
     v.setUint16(26, name.byteLength, true);
+    v.setUint16(28, extra.byteLength, true);
   });
-  return concat([fixed, name, part.data]);
+  return concat([fixed, name, extra, part.data]);
 }
 
 export function centralRecord(part: Part, offset: number, forged: Forged = {}): Uint8Array {
@@ -61,15 +77,16 @@ export function centralRecord(part: Part, offset: number, forged: Forged = {}): 
   const extra = forged.extra ?? new Uint8Array(0);
   const fixed = header(46, (v) => {
     v.setUint32(0, 0x02014b50, true);
-    v.setUint16(4, 20, true);
+    v.setUint16(4, forged.unixMode === undefined ? 20 : 0x0314, true);
     v.setUint16(6, 20, true);
     v.setUint16(8, forged.flags ?? 0, true);
-    v.setUint16(10, 8, true);
+    v.setUint16(10, forged.method ?? 8, true);
     v.setUint32(16, part.crc, true);
     v.setUint32(20, forged.compressedSize ?? part.data.byteLength, true);
     v.setUint32(24, forged.size ?? part.size, true);
     v.setUint16(28, name.byteLength, true);
     v.setUint16(30, extra.byteLength, true);
+    v.setUint32(38, (forged.unixMode ?? 0) * 0x10000, true);
     v.setUint32(42, forged.offset ?? offset, true);
   });
   return concat([fixed, name, extra]);
@@ -86,7 +103,7 @@ export const endRecord = (count: number, size: number, offset: number, comment =
   });
 
 /** A Zip64 extra field holding `values`, each 64 bits. */
-const zip64Extra = (values: readonly number[]) =>
+export const zip64Extra = (values: readonly number[]) =>
   header(4 + 8 * values.length, (v) => {
     v.setUint16(0, 1, true);
     v.setUint16(2, 8 * values.length, true);
@@ -149,7 +166,7 @@ const BOMB_TEXT = "a".repeat(1_000_000);
 const HARMLESS = "harmless";
 
 /** The data descriptor a streaming writer puts after an entry's data, with its signature. */
-const descriptor = (part: Part) =>
+export const descriptor = (part: Part) =>
   header(16, (v) => {
     v.setUint32(0, 0x08074b50, true);
     v.setUint32(4, part.crc, true);
@@ -167,7 +184,7 @@ function honest(parts: readonly (readonly [string, string])[], streamed = false)
   const flags = streamed ? 0x0808 : 0;
   const records = items.map((part) =>
     streamed
-      ? concat([localRecord(part, { flags, localSizes: 0 }), descriptor(part)])
+      ? concat([localRecord(part, { flags, local: STREAMED }), descriptor(part)])
       : localRecord(part),
   );
   const { bytes, offsets, end } = laidOut(records);
@@ -271,3 +288,25 @@ export function emptyDescriptorEntry(): Uint8Array {
 /** Honest documents: a DOCX, and an XLSX whose entries set the data-descriptor flag. */
 export const honestDocx = () => honest(docxParts("Synthetic policy text"));
 export const honestStreamedXlsx = () => honest(xlsxParts("Synthetic cell"), true);
+
+/**
+ * A streamed zip with a local record its directory does not list right after the first entry's
+ * data descriptor, where a streaming reader (Java's `ZipInputStream`) looks for the next entry.
+ */
+export function hiddenAfterDescriptor(): Uint8Array {
+  const parts = deflated([
+    ["a.txt", "a"],
+    ["hidden.exe", "MZ"],
+    ["b.txt", "b"],
+  ]);
+  const [first, hidden, last] = parts as [Part, Part, Part];
+  const flags = 0x0808;
+  const streamed = (part: Part) =>
+    concat([localRecord(part, { flags, local: STREAMED }), descriptor(part)]);
+  const { bytes, offsets, end } = laidOut([streamed(first), localRecord(hidden), streamed(last)]);
+  const directory = concat([
+    centralRecord(first, offsets[0] as number, { flags }),
+    centralRecord(last, offsets[2] as number, { flags }),
+  ]);
+  return concat([bytes, directory, endRecord(2, directory.byteLength, end)]);
+}

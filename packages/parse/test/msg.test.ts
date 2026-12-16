@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import MsgReaderModule from "@kenjiuno/msgreader";
+import { cfbChains } from "#src/email/cfb-chains.ts";
+import { MAX_DIRECTORY_ENTRIES } from "#src/email/cfb-tree.ts";
 import { msgReaderClass } from "#src/email/msg-reader.ts";
 import { MEDIA } from "#src/media-types.ts";
-import { buildMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
+import { buildMsg, difatLoopMsg, directoryEntries, sharedChainMsg } from "./support/msg-builder.ts";
+import { doublingDirectoryMsg, sharedSubtreeMsg } from "./support/msg-dag.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
-import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
+import { SAMPLE_TEXT, SAMPLE_TEXT_SEGMENT, sampleMsg } from "./support/samples.ts";
 import { buildZip } from "./support/zip-builder.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -26,7 +29,7 @@ describe(".msg", () => {
           status: "parsed",
           mediaType: MEDIA.text,
           sizeBytes: SAMPLE_TEXT.length,
-          segments: [{ text: SAMPLE_TEXT, lineStart: 1, lineEnd: 2 }],
+          segments: [SAMPLE_TEXT_SEGMENT],
         },
       ],
     });
@@ -42,12 +45,16 @@ describe(".msg", () => {
     ]);
   });
 
-  test("refuses an attachment with an unsafe name and counts attachment bytes", async () => {
+  test("withholds an unsafe attachment name and counts attachment bytes", async () => {
     const msg = buildMsg({
       subject: "s",
       attachments: [{ name: "C:\\evil.txt", data: encode("x") }],
     });
-    expect(expectOk(await parseBytes(msg)).entries?.[0]?.status).toBe("refused");
+    expect(expectOk(await parseBytes(msg)).entries?.[0]).toMatchObject({
+      path: ["entry-1"],
+      nameWithheld: true,
+      status: "parsed",
+    });
     const big = buildMsg({
       subject: "s",
       attachments: [{ name: "a.txt", data: encode("x".repeat(100)) }],
@@ -84,6 +91,17 @@ describe(".msg", () => {
     expect(errorCode(badShift)).toBe("INTERNAL_PARSE_FAILED");
   });
 
+  test("the chain check stands alone: it checks the header itself, and caps the directory", () => {
+    const started = performance.now();
+    expect(cfbChains(difatLoopMsg())).toBe("broken");
+    expect(performance.now() - started).toBeLessThan(1_000);
+    const msg = sampleMsg();
+    expect(cfbChains(msg)).toBe("ok");
+    // The sample's directory fills several sectors of 4 entries; a cap of one sector is excess.
+    expect(cfbChains(msg, 4)).toBe("excess");
+    expect(cfbChains(msg, MAX_DIRECTORY_ENTRIES)).toBe("ok");
+  });
+
   test("refuses streams that share sectors as a bomb, before msgreader reads them", async () => {
     for (const size of [64 * 1024, 1_000]) {
       // Each attachment on its own chain parses; the same file with the chains shared does not.
@@ -95,6 +113,29 @@ describe(".msg", () => {
       const shared = sharedChainMsg(3, size);
       expect(errorCode(await parseBytes(shared, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
     }
+  });
+
+  test("refuses storages that share a subtree as a bomb, before msgreader reads them", async () => {
+    for (const embedded of [false, true]) {
+      // One storage reaching the stream parses; fifty reaching it through one shared link do not.
+      expect(errorCode(await parseBytes(sharedSubtreeMsg(1, 64 * 1024, embedded)))).toBe("ok");
+      const shared = sharedSubtreeMsg(50, 64 * 1024, embedded);
+      expect(errorCode(await parseBytes(shared, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
+    }
+  });
+
+  test("refuses a directory whose storages double at each level, in time linear in the file", async () => {
+    const started = performance.now();
+    const doubling = doublingDirectoryMsg(30);
+    expect(errorCode(await parseBytes(doubling, MEDIA.msg))).toBe("SECURITY_LIMIT_EXCEEDED");
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
+  test("a directory link to no entry is unreadable, before msgreader", async () => {
+    const msg = sampleMsg();
+    const [subject] = directoryEntries(msg, "__substg1.0_0037001F");
+    new DataView(msg.buffer).setInt32((subject as number) + 0x48, 0x7fff, true);
+    expect(errorCode(await parseBytes(msg, MEDIA.msg))).toBe("INTERNAL_PARSE_FAILED");
   });
 
   test("a stream longer than its sector chain is unreadable, before msgreader", async () => {

@@ -58,28 +58,30 @@ const UNSAFE_CHARACTER =
   /[\\\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u;
 
 /**
- * Spacing no name part may have: a space character (`Zs`, U+0020 included) at its start or end,
- * or two in a row, which can push the real extension out of view (`invoice.pdf` and sixty spaces
- * before `.exe`). One space between words is fine.
+ * A name part made only of dots and spaces: empty, `.` and `..`, and the forms Windows trims to
+ * them (`.. `, `. .`), which would climb out of a folder if a name were ever used as a path there.
  */
-const UNSAFE_SPACING = /^\p{Zs}|\p{Zs}$|\p{Zs}{2}/u;
+const DOTS_AND_SPACES = /^[\p{Zs}.]*$/u;
 
 /** True if `name` is a safe relative path: no traversal, root, drive or unsafe character. */
 function isSafeRelativePath(name: string): boolean {
   if (UNSAFE_CHARACTER.test(name) || /^[A-Za-z]:/.test(name)) return false;
-  return name
-    .split("/")
-    .every((part) => part !== "" && part !== "." && part !== ".." && !UNSAFE_SPACING.test(part));
+  return name.split("/").every((part) => !DOTS_AND_SPACES.test(part));
 }
 
 /**
  * The name of a file inside an archive or email, as the archive gives it: a relative path with
  * `/` between folders. Names that could climb out of a folder, start at a root or drive, use a
- * backslash, hold a control, format, private-use, unassigned, line-separator or blank character
+ * backslash, or hold a control, format, private-use, unassigned, line-separator or blank character
  * (NUL, C1 controls, bidi overrides and isolates, zero-width characters, U+2028 and U+2029,
- * Hangul fillers, the Braille blank), or have a part that starts or ends with a space or holds
- * two in a row, are refused, also after NFKC normalisation, which folds look-alikes such as a
- * fullwidth full stop into their ASCII form and every other space into U+0020.
+ * Hangul fillers, the Braille blank) are refused, also after NFKC normalisation, which folds
+ * look-alikes such as a fullwidth full stop into their ASCII form.
+ *
+ * Spaces are not refused, wherever they stand and however many: a double space is a common typo
+ * in honest names (`Security  Policy.docx`, `folder /a.txt`), and a name never decides what a
+ * file is (its bytes do). A long run of spaces can still push a real extension out of view
+ * (`invoice.pdf`, sixty spaces, `.exe`), so whatever shows a name to a person must make its
+ * spacing visible, for example by quoting it and escaping runs of spaces and spaces at its ends.
  */
 export const EntryName = z
   .string()
@@ -94,7 +96,8 @@ export type EntryName = z.infer<typeof EntryName>;
 /**
  * What became of one file inside an archive or email: `parsed`; `unsupported` (no parser for
  * its type, an encrypted or unknown compression method, a link); `failed` (its parser could not
- * read it); `refused` (its name broke the `EntryName` rules, so it was neither read nor named).
+ * read it); `refused` (the container holds it where its own index does not list it, such as a zip
+ * local record its central directory leaves out, so it was not read).
  */
 export const EntryStatus = z.enum(["parsed", "unsupported", "failed", "refused"]);
 export type EntryStatus = z.infer<typeof EntryStatus>;
@@ -102,14 +105,17 @@ export type EntryStatus = z.infer<typeof EntryStatus>;
 /**
  * One file found inside the parsed file, at any nesting level. `path` holds its name in each
  * container from the outside in, so `["a.zip", "b/c.txt"]` is `b/c.txt` inside `a.zip` inside
- * the parsed file. `mediaType` is what its bytes are; `declaredMediaType` is what its name or
- * email part claimed, given only when the two differ. `sizeBytes` is given for files that were
- * read, never for refused or unread ones.
+ * the parsed file. `nameWithheld` marks a file whose name broke the `EntryName` rules or could not
+ * be decoded: its path ends with the placeholder `entry-N` (its place in its container) instead,
+ * and it is read like any other. `mediaType` is what its bytes are; `declaredMediaType` is what
+ * its name or email part claimed, given only when the two differ. `sizeBytes` is given for files
+ * that were read, never for refused or unread ones.
  */
 export const ParsedEntry = z
   .strictObject({
     path: z.array(EntryName).min(1).max(PARSE_LIMITS.maxNestingDepth),
     status: EntryStatus,
+    nameWithheld: z.literal(true).optional(),
     mediaType: MediaType,
     declaredMediaType: MediaType.optional(),
     sizeBytes: z.int().nonnegative().max(PARSE_LIMITS.maxFileBytes).optional(),

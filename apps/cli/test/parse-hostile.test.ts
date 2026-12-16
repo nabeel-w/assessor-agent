@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { MEDIA } from "@aa/parse";
+import { goldenPath } from "@aa/parse/testing";
 import { parseInSandbox } from "@aa/sandbox";
 import fc from "fast-check";
 import {
@@ -10,7 +12,7 @@ import {
 } from "./parse-fixtures.ts";
 
 describe("hostile files through the sandbox (P2-T4)", () => {
-  test("an archive named as text is sniffed, opened and its unsafe name refused", async () => {
+  test("an archive named as text is sniffed, opened and its unsafe name withheld", async () => {
     const result = await parseFixture("sample.zip", "text/plain");
     if (!result.ok) throw new Error(result.error.code);
     expect(result.value.mediaType).toBe("application/zip");
@@ -32,6 +34,37 @@ describe("hostile files through the sandbox (P2-T4)", () => {
     for (const name of ["bomb.zip", "too-deep.zip"]) {
       const result = await parseFixture(name, "application/zip");
       expect(result.ok ? "ok" : result.error.code).toBe("SECURITY_LIMIT_EXCEEDED");
+    }
+  }, 30_000);
+
+  test("documents in a zip reach the real leaves; one a leaf would misread fails", async () => {
+    const result = await parseFixture("documents.zip", "application/zip");
+    if (!result.ok) throw new Error(result.error.code);
+    expect(entrySummary(result.value)).toEqual([
+      ["policy.docx", "parsed", MEDIA.docx, undefined],
+      ["register.xlsx", "parsed", MEDIA.xlsx, undefined],
+      ["hostile.xlsx", "failed", MEDIA.xlsx, undefined],
+    ]);
+    for (const [entry, golden] of [
+      [0, "sample.docx"],
+      [1, "sample.xlsx"],
+    ] as const) {
+      const expected = (await Bun.file(goldenPath(golden)).json()).segments;
+      expect(result.value.entries?.[entry]?.segments).toEqual(expected);
+    }
+  }, 30_000);
+
+  test("hostile documents sent on their own are refused, whatever they are claimed as", async () => {
+    for (const name of [
+      "hostile-a-gap.docx",
+      "hostile-b-zip64x2.docx",
+      "hostile-c-eocd.xlsx",
+      "hostile-d-descriptor.xlsx",
+    ]) {
+      for (const claim of [MEDIA.docx, MEDIA.xlsx]) {
+        const result = await parseFixture(name, claim);
+        expect(result.ok ? "ok" : result.error.code).toBe("INTERNAL_PARSE_FAILED");
+      }
     }
   }, 30_000);
 

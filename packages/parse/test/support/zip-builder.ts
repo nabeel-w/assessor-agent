@@ -33,8 +33,10 @@ export const concat = (parts: readonly Uint8Array[]) => {
 };
 
 /**
- * Writes a zip by hand (stored or deflated entries, no data descriptors), so tests can forge
- * what real tools never write: lying sizes, unsafe names, links, encrypted flags, bombs.
+ * Writes a zip by hand (stored or deflated entries, each with its CRC-32, no data descriptors, a
+ * zero timestamp), so the same entries always give the same bytes and tests can forge what real
+ * tools never write: lying sizes, unsafe names, links, encrypted flags, bombs. The one test zip
+ * writer; hostile-zip.ts lays out records itself only for the layouts this one cannot express.
  */
 export function buildZip(specs: readonly ZipSpec[]): Uint8Array {
   const locals: Uint8Array[] = [];
@@ -47,11 +49,13 @@ export function buildZip(specs: readonly ZipSpec[]): Uint8Array {
     const data = method === 8 ? deflateSync(raw) : raw;
     const size = spec.declaredSize ?? raw.byteLength;
     const flags = spec.flags ?? 0x0800;
+    const crc = Bun.hash.crc32(raw);
     const local = header(30, (v) => {
       v.setUint32(0, 0x04034b50, true);
       v.setUint16(4, 20, true);
       v.setUint16(6, flags, true);
       v.setUint16(8, method, true);
+      v.setUint32(14, crc, true);
       v.setUint32(18, data.byteLength, true);
       v.setUint32(22, size, true);
       v.setUint16(26, name.byteLength, true);
@@ -62,6 +66,7 @@ export function buildZip(specs: readonly ZipSpec[]): Uint8Array {
       v.setUint16(6, 20, true);
       v.setUint16(8, flags, true);
       v.setUint16(10, method, true);
+      v.setUint32(16, crc, true);
       v.setUint32(20, data.byteLength, true);
       v.setUint32(24, size, true);
       v.setUint16(28, name.byteLength, true);
@@ -82,6 +87,10 @@ export function buildZip(specs: readonly ZipSpec[]): Uint8Array {
   });
   return concat([...locals, directory, end]);
 }
+
+/** A zip of `entries` (path to text or bytes) in the given order, all stored. */
+export const storedZip = (entries: Readonly<Record<string, string | Uint8Array>>): Uint8Array =>
+  buildZip(Object.entries(entries).map(([name, data]) => ({ name, data, method: 0 })));
 
 /** A zip holding `inner` as `name`, `levels` times over: the shape of a recursive bomb. */
 export function nestZip(inner: Uint8Array, name: string, levels: number): Uint8Array {
@@ -119,3 +128,21 @@ export function repeatLastRecord(zip: Uint8Array, copies: number): Uint8Array {
 /** A zip of one entry whose central record is there `copies` times: see `repeatLastRecord`. */
 export const overlappingZip = (data: Uint8Array, copies: number): Uint8Array =>
   repeatLastRecord(buildZip([{ name: "a.txt", data }]), copies);
+
+/**
+ * `zip` (as `buildZip` writes it) with its first central record taken out: the first entry's local
+ * record and data stay where they were, so a streaming reader still finds it, but the directory
+ * no longer lists it.
+ */
+export function dropFirstRecord(zip: Uint8Array): Uint8Array {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const endAt = zip.byteLength - 22;
+  const directoryAt = view.getUint32(endAt + 16, true);
+  const recordEnd = directoryAt + 46 + view.getUint16(directoryAt + 28, true);
+  const end = zip.slice(endAt);
+  const endView = new DataView(end.buffer);
+  endView.setUint16(8, view.getUint16(endAt + 8, true) - 1, true);
+  endView.setUint16(10, view.getUint16(endAt + 10, true) - 1, true);
+  endView.setUint32(12, endAt - recordEnd, true);
+  return concat([zip.subarray(0, directoryAt), zip.subarray(recordEnd, endAt), end]);
+}

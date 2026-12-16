@@ -1,8 +1,20 @@
 import { describe, expect, test } from "bun:test";
+import type { ParsedEntry } from "@aa/core";
 import { MEDIA } from "#src/media-types.ts";
+import {
+  deflateTail,
+  insideSpan,
+  junkAfterEntry,
+  localZip64,
+  STORED_SIZE_SHAPES,
+  skipOver,
+  storedStreamed,
+  streamedTail,
+} from "./support/hidden-locals.ts";
+import { hiddenAfterDescriptor } from "./support/hostile-zip.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
-import { SAMPLE_TEXT, sampleMsg } from "./support/samples.ts";
-import { buildZip, nestZip } from "./support/zip-builder.ts";
+import { SAMPLE_TEXT, SAMPLE_TEXT_SEGMENT, sampleMsg } from "./support/samples.ts";
+import { buildZip, dropFirstRecord, nestZip } from "./support/zip-builder.ts";
 
 const leaf = buildZip([{ name: "deep.txt", data: SAMPLE_TEXT }]);
 
@@ -23,7 +35,7 @@ describe("zip: entries", () => {
           status: "parsed",
           mediaType: MEDIA.text,
           sizeBytes: SAMPLE_TEXT.length,
-          segments: [{ text: SAMPLE_TEXT, lineStart: 1, lineEnd: 2 }],
+          segments: [SAMPLE_TEXT_SEGMENT],
         },
         {
           path: ["stored.txt"],
@@ -70,9 +82,54 @@ describe("zip: entries", () => {
     ]);
   });
 
+  test("records local records the directory does not list as refused, unread", async () => {
+    const hidden = buildZip([
+      { name: "hidden.exe", data: "MZ" },
+      { name: "also/hidden.txt", data: "x".repeat(100) },
+      { name: "visible.txt", data: "x" },
+    ]);
+    const twice = dropFirstRecord(dropFirstRecord(hidden));
+    const entries = expectOk(await parseBytes(twice)).entries ?? [];
+    expect(entries.map((e) => [e.path[0], e.status, e.sizeBytes])).toEqual([
+      ["hidden.exe", "refused", undefined],
+      ["also/hidden.txt", "refused", undefined],
+      ["visible.txt", "parsed", 1],
+    ]);
+    const streamed = expectOk(await parseBytes(hiddenAfterDescriptor())).entries ?? [];
+    expect(streamed.map((e) => [e.path[0], e.status])).toEqual([
+      ["hidden.exe", "refused"],
+      ["a.txt", "parsed"],
+      ["b.txt", "parsed"],
+    ]);
+  });
+
+  test("refuses a zip in which a streaming reader would find a record the directory does not list", async () => {
+    // Each lists only visible.txt; Java's ZipInputStream also lists the hidden record (#96 review).
+    const stored = Object.values(STORED_SIZE_SHAPES).map((build) => build());
+    const hiding = [insideSpan(), deflateTail(), skipOver(), streamedTail(), streamedTail("d/")];
+    hiding.push(...stored);
+    for (const zip of hiding) {
+      expect(errorCode(await parseBytes(zip, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+  });
+
+  test("walks every byte before the directory: junk there is unreadable", async () => {
+    expect(errorCode(await parseBytes(junkAfterEntry(new Uint8Array(0)), MEDIA.zip))).toBe("ok");
+    const junk = junkAfterEntry(new Uint8Array(8));
+    expect(errorCode(await parseBytes(junk, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+  });
+
+  test("reads local sizes from a local Zip64 field, which must agree with the central ones", async () => {
+    const entries = expectOk(await parseBytes(localZip64(), MEDIA.zip)).entries ?? [];
+    expect(entries.map((e) => [e.path[0], e.status, e.sizeBytes])).toEqual([
+      ["visible.txt", "parsed", 5],
+    ]);
+    expect(errorCode(await parseBytes(localZip64(2), MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+  });
+
   test("records an entry whose data is corrupt as failed and goes on", async () => {
     const zip = buildZip([
-      { name: "short.txt", data: "abc", method: 0, declaredSize: 4 },
+      { name: "short.txt", data: "abc", declaredSize: 4 },
       { name: "ok.txt", data: "ok" },
     ]);
     const entries = expectOk(await parseBytes(zip)).entries ?? [];
@@ -80,6 +137,29 @@ describe("zip: entries", () => {
       ["short.txt", "failed"],
       ["ok.txt", "parsed"],
     ]);
+  });
+
+  test("refuses a stored entry whose two sizes differ, whatever it is", async () => {
+    // A streaming reader steps over stored data by its uncompressed size, so the zip is refused.
+    for (const declaredSize of [2, 4]) {
+      const zip = buildZip([
+        { name: "short.txt", data: "abc", method: 0, declaredSize },
+        { name: "ok.txt", data: "ok" },
+      ]);
+      expect(errorCode(await parseBytes(zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+    for (const kind of [{ name: "d/" }, { name: "lnk", unixMode: 0o120777 }]) {
+      const zip = buildZip([{ data: "abc", method: 0, declaredSize: 2, ...kind }]);
+      expect(errorCode(await parseBytes(zip))).toBe("INTERNAL_PARSE_FAILED");
+    }
+    // With flag bit 3 and a data descriptor, as Go streams stored entries: honest ones pass.
+    expect(expectOk(await parseBytes(storedStreamed(), MEDIA.zip)).entries?.[0]?.status).toBe(
+      "parsed",
+    );
+    const differ = storedStreamed(new TextEncoder().encode("hell"));
+    expect(errorCode(await parseBytes(differ, MEDIA.zip))).toBe("INTERNAL_PARSE_FAILED");
+    const secret = buildZip([{ name: "s.txt", data: "abc", method: 0, declaredSize: 2, flags: 1 }]);
+    expect(expectOk(await parseBytes(secret)).entries?.[0]?.status).toBe("unsupported");
   });
 
   test("refuses a zip whose directory is cut or out of bounds", async () => {
@@ -116,7 +196,7 @@ describe("zip: entries", () => {
   });
 });
 
-describe("zip: unsafe names are refused, never read or named", () => {
+describe("zip: unsafe names are withheld, and the file read under a placeholder", () => {
   const unsafe = [
     "../evil.txt",
     "a/../../evil.txt",
@@ -139,18 +219,40 @@ describe("zip: unsafe names are refused, never read or named", () => {
     "evil\u2029.txt",
   ];
 
+  const withheld: ParsedEntry = {
+    path: ["entry-1"],
+    nameWithheld: true,
+    status: "parsed",
+    mediaType: MEDIA.text,
+    sizeBytes: 1,
+    segments: [{ text: "x", lineStart: 1, lineEnd: 1 }],
+  };
+
   test.each(unsafe.map((name) => [JSON.stringify(name), name]))("%s", async (_label, name) => {
-    // A bomb behind the unsafe name: had it been read, the parse would break a limit.
-    const zip = buildZip([{ name, data: "x", declaredSize: 4_000_000_000 }]);
-    const output = expectOk(await parseBytes(zip));
-    expect(output.entries).toEqual([
-      { path: ["entry-1"], status: "refused", mediaType: MEDIA.unknown, segments: [] },
-    ]);
+    const output = expectOk(await parseBytes(buildZip([{ name, data: "x" }])));
+    expect(output.entries).toEqual([withheld]);
+    // Read like any other file: a bomb behind the name breaks a limit.
+    const bomb = buildZip([{ name, data: "x", declaredSize: 4_000_000_000 }]);
+    expect(errorCode(await parseBytes(bomb))).toBe("SECURITY_LIMIT_EXCEEDED");
   });
 
-  test("a name that is not UTF-8 despite the UTF-8 flag is refused", async () => {
+  test("a name that is not UTF-8 despite the UTF-8 flag is withheld", async () => {
     const zip = buildZip([{ name: Uint8Array.from([0x61, 0xff, 0x62]), data: "x" }]);
-    expect(expectOk(await parseBytes(zip)).entries?.[0]?.status).toBe("refused");
+    expect(expectOk(await parseBytes(zip)).entries).toEqual([withheld]);
+  });
+
+  test("names with honest spacing are kept as they are", async () => {
+    const names = [
+      "Security  Policy.txt",
+      "folder /a.txt",
+      "a\u00a0\u00a0b.txt",
+      "報告書  最終.txt",
+    ];
+    const zip = buildZip(names.map((name) => ({ name, data: "x" })));
+    const entries = expectOk(await parseBytes(zip)).entries ?? [];
+    expect(entries.map((entry) => [entry.path, entry.nameWithheld])).toEqual(
+      names.map((name) => [[name], undefined]),
+    );
   });
 
   test("a legacy name without the UTF-8 flag is read as code page 437, never as a C1 control", async () => {

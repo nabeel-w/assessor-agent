@@ -77,9 +77,9 @@ describe("request", () => {
 describe("response", () => {
   test("round-trips success and every failure code", () => {
     const success = successResponse({ mediaType: "text/plain", segments: [{ text: "a" }] });
-    expect(decodeResponse(encodeResponse(success))).toEqual(success);
+    expect(decodeResponse(Buffer.concat(encodeResponse(success)))).toEqual(success);
     for (const failure of WorkerFailure.options) {
-      expect(decodeResponse(encodeResponse(failureResponse(failure)))).toEqual(
+      expect(decodeResponse(Buffer.concat(encodeResponse(failureResponse(failure))))).toEqual(
         failureResponse(failure),
       );
     }

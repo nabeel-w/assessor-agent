@@ -1,21 +1,7 @@
-import { aaError, err, ok, type ParserPort } from "@aa/core";
-import { wholeTextSegments } from "#src/lines.ts";
+import { splitLines } from "#src/lines.ts";
+import { MEDIA } from "#src/media-types.ts";
+import { blockSegments } from "#src/text/blocks.ts";
+import { textParser } from "#src/text/text-parser.ts";
 
-const NOT_UTF8 = aaError("INTERNAL_PARSE_FAILED", "Text is not valid UTF-8");
-
-/**
- * The minimal `text/plain` parser: strict UTF-8 (a leading byte-order mark is dropped), returned
- * as one segment spanning every line. P2-T3 replaces it with the full text parser.
- */
-export const textPlainParser: ParserPort = {
-  mediaType: "text/plain",
-  async parse(bytes) {
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      return err(NOT_UTF8);
-    }
-    return ok({ mediaType: "text/plain", segments: wholeTextSegments(text) });
-  },
-};
+/** Plain text: one segment per paragraph (lines between blank lines), with its line range. */
+export const textPlainParser = textParser(MEDIA.text, (text) => blockSegments(splitLines(text)));
