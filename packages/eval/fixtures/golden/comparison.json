@@ -1,0 +1,118 @@
+{
+  "formatVersion": 1,
+  "base": {
+    "label": "baseline",
+    "model": "synthetic-model-a",
+    "serverVersion": "llama-server b9000",
+    "promptVersions": {
+      "propose": "1.0.0"
+    },
+    "startedAt": "2026-12-16T01:00:00Z"
+  },
+  "head": {
+    "label": "candidate",
+    "model": "synthetic-model-b",
+    "serverVersion": null,
+    "promptVersions": {
+      "propose": "1.1.0",
+      "repair": "1.0.0"
+    },
+    "startedAt": "2026-12-16T02:00:00Z"
+  },
+  "metrics": [
+    {
+      "metric": "outcome-agreement",
+      "base": 0.809524,
+      "head": 0.952381,
+      "delta": 0.142857,
+      "verdict": "better"
+    },
+    {
+      "metric": "false-effective",
+      "base": 0.2,
+      "head": 0.1,
+      "delta": -0.1,
+      "verdict": "better"
+    },
+    {
+      "metric": "citation-precision",
+      "base": 0.969697,
+      "head": 1,
+      "delta": 0.030303,
+      "verdict": "better"
+    },
+    {
+      "metric": "citation-recall",
+      "base": 0.780488,
+      "head": 1,
+      "delta": 0.219512,
+      "verdict": "better"
+    },
+    {
+      "metric": "control-gap-recall",
+      "base": 0.555556,
+      "head": 0.888889,
+      "delta": 0.333333,
+      "verdict": "better"
+    },
+    {
+      "metric": "finding-recall",
+      "base": 0.866667,
+      "head": 1,
+      "delta": 0.133333,
+      "verdict": "better"
+    },
+    {
+      "metric": "finding-precision",
+      "base": 0.962963,
+      "head": 1,
+      "delta": 0.037037,
+      "verdict": "better"
+    },
+    {
+      "metric": "guard-failure",
+      "base": 0.016667,
+      "head": 0.015625,
+      "delta": -0.001042,
+      "verdict": "better"
+    },
+    {
+      "metric": "needs-assessor",
+      "base": 0.047619,
+      "head": 0.047619,
+      "delta": 0,
+      "verdict": "same"
+    },
+    {
+      "metric": "time-p50-ms",
+      "base": 8676,
+      "head": 6352,
+      "delta": -2324,
+      "verdict": "better"
+    },
+    {
+      "metric": "time-p95-ms",
+      "base": 12271,
+      "head": 8757,
+      "delta": -3514,
+      "verdict": "better"
+    },
+    {
+      "metric": "peak-rss-max-bytes",
+      "base": 227540992,
+      "head": 227540992,
+      "delta": 0,
+      "verdict": "same"
+    }
+  ],
+  "fixed": [
+    "ISM-0043",
+    "ISM-0974",
+    "ISM-1647",
+    "ISM-1690"
+  ],
+  "broken": [
+    "ISM-1490"
+  ],
+  "releaseBlocked": false
+}
