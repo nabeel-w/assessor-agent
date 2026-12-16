@@ -116,6 +116,27 @@ describe("extractImports", () => {
     ]);
   });
 
+  test("treats import.meta.require, in dot, bracket and optional forms, as a require", () => {
+    const source = [
+      'import.meta.require("@aa/store/audit");',
+      "import.meta['require'](\"node:net\");",
+      'import . meta ?. require ( "node:dns" );',
+      'import.meta.require?.("node:tls");',
+      "import.meta.require(name);",
+    ].join("\n");
+    expect(extractImports(source)).toEqual([
+      { kind: "require", specifier: "@aa/store/audit", line: 1 },
+      { kind: "require", specifier: "node:net", line: 2 },
+      { kind: "require", specifier: "node:dns", line: 3 },
+      { kind: "require", specifier: "node:tls", line: 4 },
+      { kind: "require", specifier: null, line: 5 },
+    ]);
+  });
+
+  test("still skips other methods named require or import", () => {
+    expect(extractImports('loader.require("x");\nmeta.require("y");\nx.import("z");')).toEqual([]);
+  });
+
   test("accepts import attributes after a literal specifier", () => {
     const refs = extractImports('const j = await import("./a.json", { with: { type: "json" } });');
     expect(refs).toEqual([{ kind: "dynamic", specifier: "./a.json", line: 1 }]);

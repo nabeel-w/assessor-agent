@@ -1,3 +1,4 @@
+import { resolutionViolations } from "#src/checks/resolution.ts";
 import { aaPackageOf, allowedImports, WORKSPACE_GRAPH } from "#src/graph.ts";
 import { extractImports } from "#src/imports.ts";
 import { dependencyEntries, readManifest } from "#src/manifests.ts";
@@ -132,9 +133,12 @@ function manifestViolations(
   ];
 }
 
-/** check:deps — the workspace dependency graph, in imports and in package.json files. */
+/**
+ * check:deps — the workspace dependency graph, in imports and in package.json files, and no
+ * resolution config that could load a module the imports do not name.
+ */
 export function checkDeps(repo: Repo): CheckReport {
-  const violations: Violation[] = [];
+  const violations: Violation[] = [...resolutionViolations(repo)];
   for (const workspace of listWorkspaces(repo)) {
     const allowed = allowedImports(workspace);
     if (allowed === undefined) {

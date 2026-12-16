@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { CHECKS } from "#src/checks/index.ts";
@@ -36,6 +36,22 @@ describe("cli", () => {
     const result = run("location", tmp);
     expect(result.exitCode).toBe(1);
     expect(result.stdout.toString()).toContain("packages/parse/src/leak.ts:1  [location/sql]");
+  });
+
+  test("reports a symlink loop as a violation and exits 1", () => {
+    const looped = mkdtempSync(join(tmpdir(), "aa-checks-loop-"));
+    try {
+      for (const [path, text] of Object.entries(cleanFiles())) {
+        mkdirSync(dirname(join(looped, path)), { recursive: true });
+        writeFileSync(join(looped, path), text);
+      }
+      symlinkSync(".", join(looped, "packages/core/src/loop"));
+      const result = run("deps", looped);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toContain("[check/error] symlink loop:");
+    } finally {
+      rmSync(looped, { recursive: true, force: true });
+    }
   });
 
   test("exits 2 on an unknown check", () => {

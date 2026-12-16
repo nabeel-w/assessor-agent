@@ -57,6 +57,9 @@ describe("check:network", () => {
     ['import { createSocket } from "node:dgram";', "network/module"],
     ['const h2 = await import("node:http2");', "network/module"],
     ['const net = require("node:net");', "network/module"],
+    ['import.meta.require("node:net");', "network/module"],
+    ['const tls = import.meta["require"]("node:tls");', "network/module"],
+    ['const { connect } = import.meta.require("bun");', "network/bun-api"],
   ])("fails on %s", (code, rule) => {
     const report = planted(`export const before = 1;\n${code}\n`);
     expect([...new Set(rulesOf(report))]).toEqual([rule]);

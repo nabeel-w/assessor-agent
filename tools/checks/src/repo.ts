@@ -27,20 +27,32 @@ export const BUILD_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git", 
  */
 export const SOURCE_SKIPPED: ReadonlySet<string> = BUILD_DIRS;
 
-/** Every file under `dir`, recursively, skipping directories whose name is in `skip`. */
+/**
+ * Every file under `dir`, recursively, skipping directories whose name is in `skip`. Throws on a
+ * symlink loop (a folder that links back to itself or to a folder above it), so a check fails
+ * closed instead of recursing until the file system gives up.
+ */
 export function walkFiles(
   repo: Repo,
   dir: string,
   skip: ReadonlySet<string> = SOURCE_SKIPPED,
 ): string[] {
-  const out: string[] = [];
-  for (const name of [...repo.listDir(dir)].sort()) {
-    if (skip.has(name)) continue;
-    const path = dir === "" ? name : posix.join(dir, name);
-    if (repo.isDir(path)) out.push(...walkFiles(repo, path, skip));
-    else out.push(path);
-  }
-  return out;
+  const walk = (path: string, above: readonly string[]): string[] => {
+    const real = repo.realPath(path) ?? path;
+    if (above.includes(real)) {
+      throw new Error(`symlink loop: ${path} leads back to ${real}; remove the link`);
+    }
+    const chain = [...above, real];
+    const out: string[] = [];
+    for (const name of [...repo.listDir(path)].sort()) {
+      if (skip.has(name)) continue;
+      const child = path === "" ? name : posix.join(path, name);
+      if (repo.isDir(child)) out.push(...walk(child, chain));
+      else out.push(child);
+    }
+    return out;
+  };
+  return walk(dir, []);
 }
 
 /** A repo backed by the file system at `root`. */

@@ -36,6 +36,28 @@ const EVAL_TOKEN = new RegExp(
 );
 
 /**
+ * Ways to load a module other than a static import or a `require("literal")` call:
+ * `createRequire`, `module.require`, `require` used as a value (`const r = require`,
+ * `require.call`, `require?.(x)`), and `import.meta` used other than as `import.meta.<name>`
+ * with a name other than `require`. That covers `import.meta.require`, `import.meta["require"]`
+ * (the lexer reads it as dot access), computed access and `import.meta` passed or destructured.
+ */
+const REQUIRE_TOKEN = new RegExp(
+  [
+    String.raw`\bcreateRequire\b`,
+    String.raw`(?<![\w$.])module\s*\??\.\s*require\b`,
+    String.raw`(?<![\w$.])require\b(?!\s*\??\s*:)(?!\s*\()`,
+    String.raw`(?<=\?\s*)require\b(?!\s*\()`,
+    `${GLOBAL}require\\b`,
+    String.raw`\bimport\s*\.\s*meta\b(?!\s*\??\.\s*(?!require\b)[A-Za-z_$])`,
+  ].join("|"),
+  "g",
+);
+
+/** Worker threads run a module that no import names; `Worker` in any value use. */
+const WORKER_TOKEN = new RegExp(`${valueUse("Worker")}|${GLOBAL}Worker\\b`, "g");
+
+/**
  * The crypto and SQL rules apply to every code file of every workspace, tests included. The
  * rest (`productOnly`) apply to product code: everything outside test folders.
  * `crypto.getRandomValues` and `crypto.randomUUID` are allowed (owner decision pending).
@@ -79,9 +101,18 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
   },
   {
     rule: "location/require",
-    message: "createRequire and module.require are banned in product code; use static imports",
+    message:
+      "createRequire, module.require, import.meta.require and require other than called on a literal are banned in product code; use static imports",
     productOnly: true,
-    token: /\bcreateRequire\b|(?<![\w$.])module\s*\??\.\s*require\b/g,
+    token: REQUIRE_TOKEN,
+  },
+  {
+    rule: "location/worker",
+    message: "Worker, node:worker_threads and Bun.plugin are banned in product code",
+    productOnly: true,
+    token: WORKER_TOKEN,
+    ref: nodeModule("worker_threads"),
+    bunApi: ["plugin"],
   },
   {
     rule: "location/computed-import",

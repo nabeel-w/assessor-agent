@@ -86,7 +86,8 @@ export function defineTable<S extends RecordSchema>(
   for (const { name } of columns) {
     columnAssociatedData({ table, column: name, rowId: "0", schemaVersion: version });
   }
-  return Object.freeze({ table, version, schema, columns: Object.freeze(columns) });
+  const frozen = Object.freeze(columns.map((column) => Object.freeze(column)));
+  return Object.freeze({ table, version, schema, columns: frozen });
 }
 
 /** The row id, checked against the schema's id before it is used in associated data or SQL. */

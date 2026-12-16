@@ -81,6 +81,11 @@ describe("check:deps follows symlinks on disk", () => {
     ]);
   });
 
+  test.each([["."], [".."], ["../.."]])("fails closed on a symlink loop to %s", (target) => {
+    const repo = diskRepoWith({}, { "packages/ingest/src/loop": target });
+    expect(() => checkDeps(repo)).toThrow("symlink loop: packages/ingest/src/loop leads back to");
+  });
+
   test("allows a symlink that stays inside the package", () => {
     const files = { "packages/ingest/src/real/x.ts": "export {};\n" };
     const links = { "packages/ingest/src/alias": "real" };

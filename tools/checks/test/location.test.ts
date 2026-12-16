@@ -81,6 +81,27 @@ describe("check:location", () => {
     ['import { createRequire } from "node:module";', "location/require"],
     ["const r = createRequire(import.meta.url);", "location/require"],
     ['const n = module.require("node:path");', "location/require"],
+    ['import.meta.require("@aa/store/audit");', "location/require"],
+    ['import.meta.require("../node_modules/@aa/store/src/audit.ts");', "location/require"],
+    ['import.meta["require"]("@aa/store/audit");', "location/require"],
+    ['import.meta.require("node:net");', "location/require"],
+    ['const r = require; r("@aa/store/audit");', "location/require"],
+    ['require.call(null, "../node_modules/@aa/store/src/audit.ts");', "location/require"],
+    ['require?.("@aa/store/audit");', "location/require"],
+    ['globalThis.require("@aa/store/audit");', "location/require"],
+    ['const k = "require"; import.meta[k]("@aa/store/audit");', "location/require"],
+    ["const { require: r } = import.meta;", "location/require"],
+    ["const m = import.meta;", "location/require"],
+    ["const pick = ok ? require : other;", "location/require"],
+    [
+      'new Worker(new URL("../node_modules/@aa/store/test/x.ts", import.meta.url).href);',
+      "location/worker",
+    ],
+    ['const w = new globalThis.Worker("./x.ts");', "location/worker"],
+    ["const W = Worker;", "location/worker"],
+    ['import { Worker } from "node:worker_threads";', "location/worker"],
+    ['Bun.plugin({ name: "p", setup() {} });', "location/worker"],
+    ['import { plugin } from "bun";', "location/worker"],
   ])("fails anywhere in product code on %s", (code, rule) => {
     for (const workspace of ["packages/crypto", "packages/store", "packages/llm", "apps/cli"]) {
       expect(rulesOf(plantedIn(workspace, code))).toEqual([rule]);
@@ -117,6 +138,13 @@ describe("check:location", () => {
     expect(rulesOf(report)).toEqual(["location/eval"]);
   });
 
+  test("lets test code use import.meta.require and Worker", () => {
+    const code = 'import.meta.require("./x.ts");\nnew Worker("./w.ts");\n';
+    expect(checkLocation(repoWith({ "packages/search/test/w.test.ts": code })).violations).toEqual(
+      [],
+    );
+  });
+
   test("applies product-code rules outside test folders only", () => {
     const report = checkLocation(
       repoWith({
@@ -143,6 +171,14 @@ describe("check:location", () => {
           "const opts = { eval: false, subtle: 1 };",
           'const words = ["subtle", "eval"];',
           'const ok = typeof x === "function";',
+          'const n = require("node:path");',
+          "const dir = import.meta.dir;",
+          "const url = new URL(import.meta.url);",
+          "loader.require(x);",
+          "const flags = { require: true, Worker: 1, plugin: 2 };",
+          "type Opts = { require?: boolean };",
+          "worker.postMessage(x);",
+          "const p = build.plugin;",
         ].join("\n"),
       }),
     );

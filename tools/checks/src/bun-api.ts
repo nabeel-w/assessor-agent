@@ -9,7 +9,8 @@ export interface BunApiUse {
 }
 
 const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
-const BUN_MODULE = String.raw`(?:require|import)\s*\(\s*(['"\x60])bun\1\s*\)`;
+/** `require("bun")`, `import("bun")` or `import.meta.require("bun")`. */
+const BUN_MODULE = String.raw`(?:import\s*\.\s*meta\s*\??\.\s*)?(?:require|import)\s*\(\s*(['"\x60])bun\1\s*\)`;
 const BUN_MODULE_BINDING = new RegExp(
   String.raw`\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?${BUN_MODULE.replace("\\1", "\\2")}`,
   "g",
