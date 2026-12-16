@@ -40,6 +40,13 @@ export const ZIP_DOCUMENTS: readonly { readonly mediaType: MediaType; readonly m
  */
 export const ZIP_FAMILY: ReadonlySet<MediaType> = new Set(ZIP_DOCUMENTS.map((d) => d.mediaType));
 
+/**
+ * Images the OCR pack reads (`ocr/image-parser.ts`). Without the pack, a file of one of these
+ * types is recorded as `needs_ocr` rather than `unsupported`. Not GIF: the OCR leaf checks an
+ * image's declared size before decoding it, and a GIF's frames can each declare their own.
+ */
+export const OCR_MEDIA_TYPES: ReadonlySet<MediaType> = new Set([MEDIA.png, MEDIA.jpeg, MEDIA.tiff]);
+
 const BY_EXTENSION: ReadonlyMap<string, MediaType> = new Map([
   ["txt", MEDIA.text],
   ["log", MEDIA.text],

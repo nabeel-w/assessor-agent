@@ -43,6 +43,9 @@ export const CSV_SOURCE = [
   "",
 ].join("\n");
 
+/** The text drawn into the image fixtures, line by line, in the pixel font. */
+export const IMAGE_LINES = ["PATCH CRITICAL SYSTEMS", "WITHIN TWO DAYS"];
+
 export const PDF_PAGES = [
   [
     "Example Agency system security plan",

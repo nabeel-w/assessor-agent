@@ -7,9 +7,9 @@ import {
   type ParsedSegment,
   type Result,
 } from "@aa/core";
-import { PARSE_ERRORS } from "#src/errors.ts";
+import { endsOneFileOnly, PARSE_ERRORS } from "#src/errors.ts";
 import type { LeafContext, LeafParser } from "#src/leaf.ts";
-import { MEDIA, ZIP_FAMILY } from "#src/media-types.ts";
+import { MEDIA, OCR_MEDIA_TYPES, ZIP_FAMILY } from "#src/media-types.ts";
 import { hasZipMagic, type ResolvedType, resolveMediaType } from "#src/sniff.ts";
 import type { ExpansionBudget } from "#src/tree/budget.ts";
 import type { ChildFile, ContainerContext, ContainerParser } from "#src/tree/context.ts";
@@ -28,7 +28,7 @@ export interface Walk {
 
 /** One file after parsing: its type, its status, its own text and every file inside it. */
 export interface ParsedFile extends ResolvedType {
-  readonly status: Extract<EntryStatus, "parsed" | "unsupported">;
+  readonly status: Extract<EntryStatus, "parsed" | "unsupported" | "needs_ocr">;
   readonly segments: ParsedSegment[];
   readonly entries: ParsedEntry[];
 }
@@ -79,7 +79,9 @@ async function parseLeaf(
 }
 
 /**
- * Parses one file whose type is already resolved, at `path` inside the top file. A container
+ * Parses one file whose type is already resolved, at `path` inside the top file. A file no
+ * parser reads is `unsupported`, or `needs_ocr` for an image when no OCR leaf is registered
+ * (no OCR pack). A container
  * deeper than the nesting limit is a broken limit: the whole parse ends rather than skip it. A
  * zip-based document (DOCX, XLSX, PPTX) reaches its leaf parser only after every entry in it has
  * passed the zip walker's own checks, at any depth, and then only as the canonical copy; one with
@@ -95,7 +97,8 @@ export async function parseResolved(
   const container = walk.containers.get(resolved.mediaType);
   const leaf = walk.leaves.get(resolved.mediaType);
   if (container === undefined && leaf === undefined) {
-    return ok({ ...resolved, status: "unsupported", segments: [], entries: [] });
+    const status = OCR_MEDIA_TYPES.has(resolved.mediaType) ? "needs_ocr" : "unsupported";
+    return ok({ ...resolved, status, segments: [], entries: [] });
   }
   const atDepthLimit = path.length >= walk.budget.limits.maxNestingDepth;
   if (container !== undefined && atDepthLimit) return err(PARSE_ERRORS.limit);
@@ -144,7 +147,9 @@ function containerContext(
     const parsed = await parseResolved(child.bytes, resolved, walk, placed.path);
     const base = { ...placed, ...resolved, sizeBytes: child.bytes.byteLength };
     if (!parsed.ok) {
-      if (parsed.error.code === PARSE_ERRORS.limit.code) return parsed;
+      if (parsed.error.code === PARSE_ERRORS.limit.code && !endsOneFileOnly(parsed.error)) {
+        return parsed;
+      }
       entries.push({ ...base, status: "failed", segments: [] });
       return ok(undefined);
     }

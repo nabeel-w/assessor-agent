@@ -21,6 +21,23 @@ describe("parse schemas", () => {
     expect(ParsedSegment.safeParse({ text: "a", path: "/x" }).success).toBe(false);
   });
 
+  test("only OCR segments carry a confidence, from 0 to 100", () => {
+    const ocr = { text: "a", lineStart: 1, lineEnd: 1 };
+    expect(ParsedSegment.safeParse({ ...ocr, confidence: 87 }).success).toBe(true);
+    expect(ParsedSegment.safeParse({ ...ocr, confidence: 0 }).success).toBe(true);
+    for (const confidence of [-1, 101, "87"]) {
+      expect(ParsedSegment.safeParse({ ...ocr, confidence }).success).toBe(false);
+    }
+  });
+
+  test("an image not read for want of the OCR pack is marked needs_ocr, nothing else", () => {
+    const image = { mediaType: "image/png", segments: [] };
+    expect(ParseOutput.safeParse({ ...image, status: "needs_ocr" }).success).toBe(true);
+    expect(ParseOutput.safeParse({ ...image, status: "parsed" }).success).toBe(false);
+    const entry = { path: ["scan.png"], mediaType: "image/png", segments: [] };
+    expect(ParsedEntry.safeParse({ ...entry, status: "needs_ocr" }).success).toBe(true);
+  });
+
   test("ParseOutput is strict", () => {
     expect(ParseOutput.safeParse({ mediaType: "text/plain", segments: [] }).success).toBe(true);
     expect(ParseOutput.safeParse({ mediaType: "text/plain", segments: [], x: 1 }).success).toBe(

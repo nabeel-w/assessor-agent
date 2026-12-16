@@ -8,6 +8,8 @@ import { join, posix, relative, sep } from "node:path";
 export interface Repo {
   /** File contents, or undefined if there is no such file. */
   readText(path: string): string | undefined;
+  /** File bytes, or undefined if there is no such file. */
+  readBytes(path: string): Uint8Array | undefined;
   /** Names of the entries in a directory, or an empty list if it does not exist. */
   listDir(path: string): readonly string[];
   isDir(path: string): boolean;
@@ -61,6 +63,7 @@ export function diskRepo(root: string): Repo {
   const realRoot = () => realpathSync(root);
   return {
     readText: (path) => (stat(path)?.isFile() ? readFileSync(join(root, path), "utf8") : undefined),
+    readBytes: (path) => (stat(path)?.isFile() ? readFileSync(join(root, path)) : undefined),
     listDir: (path) => (stat(path)?.isDirectory() ? readdirSync(join(root, path)) : []),
     isDir: (path) => stat(path)?.isDirectory() ?? false,
     realPath: (path) => {
@@ -75,8 +78,11 @@ export function diskRepo(root: string): Repo {
   };
 }
 
-/** A repo held in memory: a map from file path to contents. Directories are implied by paths. */
-export function memoryRepo(files: Readonly<Record<string, string>>): Repo {
+/**
+ * A repo held in memory: a map from file path to contents, text or bytes. Directories are implied
+ * by paths.
+ */
+export function memoryRepo(files: Readonly<Record<string, string | Uint8Array>>): Repo {
   const prefix = (path: string) => (path === "" ? "" : `${path}/`);
   const children = (path: string) => {
     const names = new Set<string>();
@@ -88,7 +94,14 @@ export function memoryRepo(files: Readonly<Record<string, string>>): Repo {
     return [...names];
   };
   return {
-    readText: (path) => files[path],
+    readText: (path) => {
+      const file = files[path];
+      return typeof file === "string" || file === undefined ? file : new TextDecoder().decode(file);
+    },
+    readBytes: (path) => {
+      const file = files[path];
+      return typeof file === "string" ? new TextEncoder().encode(file) : file;
+    },
     listDir: children,
     isDir: (path) => files[path] === undefined && children(path).length > 0,
     realPath: (path) =>

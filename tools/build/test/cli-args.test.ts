@@ -7,6 +7,11 @@ describe("parseArgs", () => {
     expect(parseArgs(["--all"])).toEqual({ ok: true, targets: [...TARGETS] });
   });
 
+  test("--host selects this machine", () => {
+    expect(parseArgs(["--host"])).toEqual({ ok: true, targets: ["host"] });
+    expect(parseArgs(["--host", "--all"]).ok).toBe(false);
+  });
+
   test("--target selects one or more targets without duplicates", () => {
     expect(parseArgs(["--target", "bun-darwin-arm64"])).toEqual({
       ok: true,
@@ -28,6 +33,7 @@ describe("parseArgs", () => {
     expect(parseArgs([]).ok).toBe(false);
     expect(parseArgs(["--target"]).ok).toBe(false);
     expect(parseArgs(["--target", "bun-plan9-x64"]).ok).toBe(false);
+    expect(parseArgs(["--target", "host"]).ok).toBe(false);
     expect(parseArgs(["--all", "--target", "bun-linux-x64"]).ok).toBe(false);
     expect(parseArgs(["bun-linux-x64"]).ok).toBe(false);
   });

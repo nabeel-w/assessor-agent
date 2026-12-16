@@ -38,8 +38,9 @@ What stops an unreviewed commit from being signed:
    the tagged commit is reachable from `main` (defence in depth, see above).
 2. **build (a) and build (b)**: two clean builds on separate fresh `ubuntu-24.04` runners, with no
    cache (`setup-bun` runs with `no-cache: true` in every release job, so not even the Bun
-   executable comes from the Actions cache). Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build command for
-   all eight targets (`bun run release build`), writes `sbom.cdx.json`, `LICENCES.md` and
+   executable comes from the Actions cache). Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build (`tools/build`'s
+   `Bun.build` options, in a child process with that environment) for all eight targets
+   (`bun run release build`), writes `sbom.cdx.json`, `LICENCES.md` and
    `SHA256SUMS`. The build environment also fixes `TZ=UTC` and `LC_ALL=C`; every list the tool
    writes is sorted by code unit, never by locale.
 3. **reproducible**: checks every file against its `SHA256SUMS`, then fails unless the two
@@ -77,6 +78,7 @@ What stops an unreviewed commit from being signed:
 | `bun-<target>/aa` or `aa.exe`, `aa.map` | The binary and its linked source map, for each of the eight targets |
 | `sbom.cdx.json` | CycloneDX 1.6 SBOM: the embedded Bun runtime (`required`, version from `.bun-version`), and every package in `bun.lock`, `scope: required` for the run-time closure of the shipped workspaces, `excluded` for build and test tooling; licence and SHA-512 from the lockfile; a `dependencies` graph from the product to the runtime and its direct packages and from each package to what it requires |
 | `LICENCES.md` | Licence report: the runtime, totals and every package, with the verdict of the licence gate of `tools/checks` (a package that is missing but not platform-specific fails, as in the gate) |
+| `LICENCE-Apache-2.0.txt` | Full text of each licence the embedded data is under (the OCR pack's `eng` data is Apache-2.0, though its npm package declares MIT); listed in `LICENCES.md` under Embedded data |
 | `SHA256SUMS.reproducible` | Checksums of the unsigned, reproducible build |
 | `SHA256SUMS` | Checksums of every file in the draft, signed binaries included |
 | `SHA256SUMS.minisig` | minisign signature of `SHA256SUMS` (only when the key is set) |

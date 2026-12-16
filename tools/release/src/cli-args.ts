@@ -1,5 +1,5 @@
 import { USAGE as BUILD_USAGE, parseArgs as parseTargets } from "@aa/tools-build/cli-args";
-import { TARGETS, type Target } from "@aa/tools-build/targets";
+import { isTarget, TARGETS, type Target } from "@aa/tools-build/targets";
 import { isSafeRelativePath } from "#src/checksums.ts";
 
 /** Default release folder, relative to the repo root. */
@@ -66,7 +66,12 @@ function withOutDir(args: readonly string[]): { outDir: string; rest: string[] }
 /** The targets, or an error message (tools/build's own usage text replaced by ours). */
 function targetsOf(args: readonly string[]): readonly Target[] | string {
   const parsed = parseTargets(args.length === 0 ? ["--all"] : args);
-  if (parsed.ok) return parsed.targets;
+  if (parsed.ok) {
+    const targets = parsed.targets.filter(isTarget);
+    return targets.length === parsed.targets.length
+      ? targets
+      : "a release builds named targets, not --host";
+  }
   const reason = parsed.message.replace(BUILD_USAGE, "").trim();
   return reason === "" ? "expected --all or --target <target>, once per target" : reason;
 }

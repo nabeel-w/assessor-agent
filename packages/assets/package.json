@@ -11,6 +11,7 @@
     "#src/*": "./src/*"
   },
   "dependencies": {
-    "@aa/core": "workspace:*"
+    "@aa/core": "workspace:*",
+    "@tesseract.js-data/eng": "1.0.0"
   }
 }

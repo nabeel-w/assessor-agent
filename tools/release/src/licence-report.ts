@@ -1,3 +1,4 @@
+import type { EmbeddedData } from "@aa/tools-checks/embedded-data";
 import type { PackageRecord } from "#src/inventory.ts";
 import { byCodeUnit } from "#src/order.ts";
 import type { Product } from "#src/sbom.ts";
@@ -52,6 +53,38 @@ function packageTable(packages: readonly PackageRecord[]): string[] {
   return ["| Package | Version | Licence | Use | Allowed |", "|---|---|---|---|---|", ...rows];
 }
 
+/** The licence texts the release ships for embedded data, by SPDX id: their path in the repo. */
+export const LICENCE_TEXTS: ReadonlyMap<string, string> = new Map([
+  ["Apache-2.0", "tools/release/licences/Apache-2.0.txt"],
+]);
+
+/** The file a licence's full text ships as, next to the report. */
+export const licenceTextFile = (spdx: string): string => `LICENCE-${spdx}.txt`;
+
+/** The licences of the embedded data, each once, sorted. */
+export const embeddedLicences = (embedded: readonly EmbeddedData[]): string[] =>
+  [...new Set(embedded.map((record) => record.licence))].sort(byCodeUnit);
+
+function embeddedSection(embedded: readonly EmbeddedData[]): string[] {
+  if (embedded.length === 0) return [];
+  const rows = embedded.map(
+    (r) =>
+      `| ${cell(r.package)} | ${cell(r.version)} | ${cell(r.file)} | ${cell(r.licence)} | ${cell(licenceTextFile(r.licence))} |`,
+  );
+  return [
+    "## Embedded data",
+    "",
+    "Data files compiled into the binary under a licence of their own, which can differ from the",
+    "licence field of the package that ships them (recorded in tools/checks, embedded-data). The",
+    "full text of each licence ships next to this report.",
+    "",
+    "| Package | Version | File | Data licence | Licence text |",
+    "|---|---|---|---|---|",
+    ...rows,
+    "",
+  ];
+}
+
 /**
  * The licence report shipped with a release: totals by licence, then every package. Uses the
  * licence data and allow-list of the tools/checks licence gate, so the two never disagree.
@@ -60,6 +93,7 @@ export function formatLicenceReport(
   product: Product,
   runtimeVersion: string,
   packages: readonly PackageRecord[],
+  embedded: readonly EmbeddedData[] = [],
 ): string {
   const shipped = packages.filter((pkg) => pkg.shipped).length;
   return [
@@ -85,5 +119,6 @@ export function formatLicenceReport(
     "",
     ...packageTable(packages),
     "",
+    ...embeddedSection(embedded),
   ].join("\n");
 }

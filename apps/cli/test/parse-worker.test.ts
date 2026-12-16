@@ -69,6 +69,18 @@ describe("aa __parse from source", () => {
     expect(stderr).toContain("internal to the parse sandbox");
   });
 
+  test("has no network in the parse child, and keeps it in every other command", async () => {
+    const probe = join(import.meta.dir, "parse-child-probe.ts");
+    const answers = async (env: Record<string, string>) => {
+      const child = Bun.spawn([process.execPath, probe], { env, stderr: "inherit" });
+      return JSON.parse(await new Response(child.stdout).text());
+    };
+    const refused = await answers({ AA_PARSE: "1" });
+    expect([...refused.globals, ...refused.bun].every((a: string) => a === "refused")).toBe(true);
+    const kept = await answers({});
+    expect([...kept.globals, ...kept.bun]).not.toContain("refused");
+  });
+
   test("is hidden from help", async () => {
     const { stdout } = await run([process.execPath, MAIN, "--help"]);
     expect(stdout).not.toContain("__parse");

@@ -2,6 +2,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runBuild } from "@aa/tools-build/run";
 import type { Target } from "@aa/tools-build/targets";
+import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
 import {
   compareSums,
   describeDiff,
@@ -22,7 +23,14 @@ import {
 import { epochToIso, reproducibleEnv } from "#src/epoch.ts";
 import { writeSums } from "#src/files.ts";
 import { readInventory } from "#src/inventory.ts";
-import { disallowed, formatLicenceReport, LICENCE_REPORT_FILE } from "#src/licence-report.ts";
+import {
+  disallowed,
+  embeddedLicences,
+  formatLicenceReport,
+  LICENCE_REPORT_FILE,
+  LICENCE_TEXTS,
+  licenceTextFile,
+} from "#src/licence-report.ts";
 import { buildSbom, formatSbom, SBOM_FILE } from "#src/sbom.ts";
 
 /** Exit codes of the CLI contract: 1 for something the user can fix, 3 for a failed build. */
@@ -85,6 +93,14 @@ async function writeOut(outDir: string, name: string, text: string): Promise<voi
   say(`wrote ${outDir}/${name}`);
 }
 
+/** The full text of a licence the release ships for embedded data. */
+function licenceText(spdx: string): string {
+  const path = LICENCE_TEXTS.get(spdx);
+  const text = path === undefined ? undefined : repo.readText(path);
+  if (text === undefined) throw new ReleaseError(`no licence text for ${spdx} (LICENCE_TEXTS)`);
+  return text;
+}
+
 /** Runs one parsed command and returns its exit code. */
 export async function run(command: Command): Promise<number> {
   switch (command.name) {
@@ -103,8 +119,11 @@ export async function run(command: Command): Promise<number> {
       await writeOut(
         command.outDir,
         LICENCE_REPORT_FILE,
-        formatLicenceReport(readProduct(undefined), runtimeVersion(), packages),
+        formatLicenceReport(readProduct(undefined), runtimeVersion(), packages, EMBEDDED_DATA),
       );
+      for (const spdx of embeddedLicences(EMBEDDED_DATA)) {
+        await writeOut(command.outDir, licenceTextFile(spdx), licenceText(spdx));
+      }
       const bad = disallowed(packages);
       for (const pkg of bad) {
         const id = `${pkg.name}@${pkg.version}`;

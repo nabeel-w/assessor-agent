@@ -1,0 +1,11 @@
+{
+  "mediaType": "image/tiff",
+  "segments": [
+    {
+      "text": "PATCH CRITICAL SYSTEMS\nWITHIN TWO DAYS",
+      "lineStart": 1,
+      "lineEnd": 2,
+      "confidence": 80
+    }
+  ]
+}

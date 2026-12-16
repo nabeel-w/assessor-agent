@@ -5,7 +5,8 @@
   "type": "module",
   "description": "zod schemas, branded ids, error types, result type, constants, ports (interfaces)",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support/testing.ts"
   },
   "imports": {
     "#src/*": "./src/*"
