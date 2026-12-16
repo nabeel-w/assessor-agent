@@ -115,15 +115,17 @@ const isInventory = (headers: readonly string[]) =>
   headers.some((header) => CERTIFICATE_HEADERS.includes(header)) &&
   headers.some((header) => EXPIRY_HEADERS.includes(header));
 
-/** The certificates of one inventory table: a name and an expiry date on each row. */
+/** The certificates of one inventory table: a name and an expiry date on each row, once each. */
 function certificateRows(table: TextTable, date: PlainDate): DocumentSetRow[] {
   const name = columnOf(table, CERTIFICATE_HEADERS);
   const expiry = columnOf(table, EXPIRY_HEADERS);
   if (name === undefined || expiry === undefined) return [];
+  const seen = new Set<string>();
   return table.rows.flatMap((cells) => {
     const subject = cells[name]?.slice(0, 200);
     const due = only(PlainDate, cells[expiry]);
-    if (!subject || due === undefined) return [];
+    if (!subject || due === undefined || seen.has(`${subject}\t${due}`)) return [];
+    seen.add(`${subject}\t${due}`);
     const state: DocumentSetState = due < date ? "expired" : "current";
     return [{ item: "certificate", subject, expected: false, path: table.path, due, state }];
   });

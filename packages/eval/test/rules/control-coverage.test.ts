@@ -2,13 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import type { ControlCoverageRow } from "@aa/core";
 import { controlCoverage, type RuleOutput } from "@aa/rules";
-import {
-  comparable,
-  ingestPack,
-  labelledFindings,
-  type PackRun,
-  sortedJson,
-} from "./pack-engagement.ts";
+import { expectLabelledFindings } from "./golden.ts";
+import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
 /**
  * FR-43 golden test: the coverage check of the ingested synthetic pack's annex against the pack's
@@ -27,11 +22,7 @@ beforeAll(async () => {
 
 describe("FR-43 control coverage on the synthetic pack", () => {
   test("its findings are the labelled FR-43 findings", () => {
-    const expected = labelledFindings(pack.labels, "FR-43");
-    expect(expected.length).toBeGreaterThan(0);
-    expect(sortedJson(output.findings.map(comparable))).toEqual(
-      sortedJson(expected.map(comparable)),
-    );
+    expectLabelledFindings(pack, output);
   });
 
   test("every control in scope is listed or flagged, once, with the ids normalised", () => {

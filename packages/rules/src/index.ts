@@ -3,6 +3,13 @@
  * listed in `RULES`; `runTask` runs them before any model step and records which engine made
  * each output (FR-50); `toMarkdown` and `toXlsx` are the views. See README.md.
  */
+
+export {
+  type ControlRow,
+  controlIdColumn,
+  controlRows,
+  proposeColumnMapping,
+} from "#src/control-columns.ts";
 export { ownLines, ownRawLines, type RuleDocument, type RuleInput } from "#src/input.ts";
 export { loadRuleInput } from "#src/load.ts";
 export {
@@ -12,6 +19,7 @@ export {
   type FrontField,
   frontLine,
 } from "#src/metadata.ts";
+export { isTabular, type PagedLine, pagedLines, pagedRawLines } from "#src/own-text.ts";
 export {
   type Cell,
   type Column,
@@ -26,7 +34,14 @@ export {
 } from "#src/rule.ts";
 export type { CoverageInput } from "#src/rules/control-coverage.ts";
 export type { DocumentSetInput } from "#src/rules/document-set.ts";
-export { controlCoverage, documentSet, evidenceRegister, RULES } from "#src/rules/index.ts";
+export {
+  controlCoverage,
+  controlMatrix,
+  crossReferences,
+  documentSet,
+  evidenceRegister,
+  RULES,
+} from "#src/rules/index.ts";
 export {
   type ModelStep,
   runRules,

@@ -2,14 +2,8 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import type { DocumentSetRow } from "@aa/core";
 import { documentSet, type RuleOutput } from "@aa/rules";
-import {
-  comparable,
-  ingestPack,
-  labelledFindings,
-  type PackRun,
-  packPath,
-  sortedJson,
-} from "./pack-engagement.ts";
+import { expectLabelledFindings, labelledFindings } from "./golden.ts";
+import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
 
 /**
  * FR-41 golden test: the document set and currency check of the ingested synthetic pack, against
@@ -26,11 +20,9 @@ beforeAll(async () => {
 
 describe("FR-41 document set and currency on the synthetic pack", () => {
   test("its findings are the labelled FR-41 findings", () => {
-    const expected = labelledFindings(pack.labels, "FR-41");
-    expect(new Set(expected.map((finding) => finding.kind)).size).toBe(3);
-    expect(sortedJson(output.findings.map(comparable))).toEqual(
-      sortedJson(expected.map(comparable)),
-    );
+    const kinds = labelledFindings(pack, "FR-41").map((finding) => finding.kind);
+    expect(new Set(kinds).size).toBe(3);
+    expectLabelledFindings(pack, output);
   });
 
   test("every expected document has one row, from a file the labels give its id", () => {

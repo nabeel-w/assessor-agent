@@ -1,18 +1,23 @@
-import { ownRawLines, type RuleDocument } from "#src/input.ts";
+import type { RuleDocument } from "#src/input.ts";
+import { pagedRawLines } from "#src/own-text.ts";
 
 /**
  * Tables in a document's text. The parsers write a spreadsheet or CSV row as one line with its
- * cells separated by tabs, so a table is a tab-separated header line and the tab-separated lines
- * under it, up to the first line with no tab (a sheet's name, a paragraph). Blank lines inside a
- * table are skipped.
+ * cells separated by tabs, and each sheet as one page, so a table is a tab-separated header line
+ * and the tab-separated lines under it on the same page, up to the first line with no tab (a
+ * sheet's name, a paragraph). Each line is read once (`pagedRawLines`).
  */
 
 export interface TextTable {
   /** The evidence file the table is in. */
   readonly path: string;
+  /** The page (a workbook's sheet) the table is on. */
+  readonly page: number | undefined;
+  /** The header cells as written, trimmed. */
+  readonly headerCells: readonly string[];
   /** The header cells, trimmed and in lower case. */
   readonly headers: readonly string[];
-  /** Each row's cells, trimmed. A row that chunk overlap repeats is read once. */
+  /** Each row's cells, trimmed. */
   readonly rows: readonly (readonly string[])[];
 }
 
@@ -30,24 +35,25 @@ export function textTables(
   isHeader: (headers: readonly string[]) => boolean,
 ): TextTable[] {
   const tables: TextTable[] = [];
-  let current: { headerLine: string; rows: (readonly string[])[]; seen: Set<string> } | undefined;
-  for (const raw of ownRawLines(document)) {
-    const line = raw.replace(/\r$/, "");
-    if (line.trim() === "") continue;
-    if (!line.includes("\t")) {
-      current = undefined;
+  let current: { page: number | undefined; rows: (readonly string[])[] } | undefined;
+  for (const { page, text } of pagedRawLines(document)) {
+    if (!text.includes("\t") || current?.page !== page) current = undefined;
+    if (!text.includes("\t")) continue;
+    const cells = cellsOf(text);
+    if (current !== undefined) {
+      current.rows.push(cells);
       continue;
     }
-    if (current?.headerLine === line || current?.seen.has(line)) continue;
-    const headers = cellsOf(line).map((cell) => cell.toLowerCase());
-    if (current === undefined) {
-      if (!isHeader(headers)) continue;
-      current = { headerLine: line, rows: [], seen: new Set() };
-      tables.push({ path: document.file.originalPath, headers, rows: current.rows });
-      continue;
-    }
-    current.seen.add(line);
-    current.rows.push(cellsOf(line));
+    const headers = cells.map((cell) => cell.toLowerCase());
+    if (!isHeader(headers)) continue;
+    current = { page, rows: [] };
+    tables.push({
+      path: document.file.originalPath,
+      page,
+      headerCells: cells,
+      headers,
+      rows: current.rows,
+    });
   }
   return tables;
 }

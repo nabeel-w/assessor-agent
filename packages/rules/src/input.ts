@@ -1,4 +1,4 @@
-import type { Chunk, EvidenceFile } from "@aa/core";
+import type { Chunk, ConfirmedColumnMapping, EvidenceFile } from "@aa/core";
 import type { CoverageInput } from "#src/rules/control-coverage.ts";
 import type { DocumentSetInput } from "#src/rules/document-set.ts";
 
@@ -16,6 +16,8 @@ export interface RuleInput {
   readonly documentSet?: DocumentSetInput;
   /** FR-43: the pinned ISM release, the classification and the controls in scope. */
   readonly coverage?: CoverageInput;
+  /** FR-42: the column mappings the assessor confirmed, one per control spreadsheet. */
+  readonly columnMappings?: readonly ConfirmedColumnMapping[];
 }
 
 /** One evidence file and its chunks, in order. */

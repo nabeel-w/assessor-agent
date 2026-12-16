@@ -12,6 +12,7 @@ import {
   normaliseIsmId,
   ok,
 } from "@aa/core";
+import { controlIdColumn } from "#src/control-columns.ts";
 import type { RuleDocument } from "#src/input.ts";
 import { inOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
@@ -47,16 +48,7 @@ const KINDS = [
 ] as const;
 type Kind = (typeof KINDS)[number];
 
-/** Headers of an annex's control-id column and revision column, in lower case. */
-const ID_HEADERS = [
-  "control",
-  "control id",
-  "control identifier",
-  "identifier",
-  "ism control",
-  "ism id",
-  "ism identifier",
-];
+/** Headers of an annex's revision column, in lower case. */
 const REVISION_HEADERS = ["revision", "control revision", "ism revision"];
 
 /** A control as the annex lists it: its id as written, the file and the revision it gives. */
@@ -73,9 +65,9 @@ const revisionOf = (cell: string | undefined) =>
 function annexListings(documents: readonly RuleDocument[]) {
   const listed = new Map<IsmId, Listing>();
   const annexes = new Set<string>();
-  const isAnnex = (headers: readonly string[]) => headers.some((h) => ID_HEADERS.includes(h));
+  const isAnnex = (headers: readonly string[]) => controlIdColumn(headers) !== undefined;
   for (const table of documents.flatMap((document) => textTables(document, isAnnex))) {
-    const idColumn = columnOf(table, ID_HEADERS) as number;
+    const idColumn = controlIdColumn(table.headers) as number;
     const revisionColumn = columnOf(table, REVISION_HEADERS);
     for (const cells of table.rows) {
       const listedAs = cells[idColumn] ?? "";

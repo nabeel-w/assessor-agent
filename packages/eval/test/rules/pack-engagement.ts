@@ -1,15 +1,6 @@
 import { auditedEngagement, unwrap } from "@aa/audit/testing";
 import { syntheticSnapshot } from "@aa/controls/testing";
-import {
-  aaError,
-  type EvalLabels,
-  err,
-  MiB,
-  type ParseOutput,
-  type Result,
-  type RuleFinding,
-  type RuleFindingLabel,
-} from "@aa/core";
+import { aaError, type EvalLabels, err, MiB, type ParseOutput, type Result } from "@aa/core";
 import { evidenceParser, ingestEvidence } from "@aa/ingest";
 import { createParsers, mediaTypeForName } from "@aa/parse";
 import { loadRuleInput, type RuleInput } from "@aa/rules";
@@ -85,20 +76,3 @@ export async function ingestPack(): Promise<PackRun> {
   };
   return { labels, input };
 }
-
-/** A finding as the labels compare it: pack paths, no free-text detail. */
-export const comparable = (finding: RuleFinding | RuleFindingLabel) => ({
-  ruleId: finding.ruleId,
-  kind: finding.kind,
-  subject: packPath(finding.subject),
-  paths: finding.paths.map(packPath),
-  quotes: finding.quotes.map((quote) => ({ path: packPath(quote.path), quote: quote.quote })),
-});
-
-/** Items as sorted JSON, to compare two lists whatever their order. */
-export const sortedJson = (items: readonly unknown[]) =>
-  items.map((item) => JSON.stringify(item)).sort();
-
-/** The labelled findings of one rule. */
-export const labelledFindings = (labels: EvalLabels, ruleId: RuleFinding["ruleId"]) =>
-  labels.findings.filter((finding) => finding.ruleId === ruleId);
