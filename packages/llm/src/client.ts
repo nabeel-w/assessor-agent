@@ -26,6 +26,7 @@ import {
   type CallSpec,
   DEFAULT_RETRY,
   DEFAULT_TIMEOUT_MS,
+  fixContext,
   type Observed,
   type RetryPolicy,
   runCall,
@@ -120,6 +121,11 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     retry,
     limiter: createLimiter(options.parallel),
   };
+  /** `request` with its context fixed by `fixContext`, once per `chat` or `stream`. */
+  const fixed = <R extends StreamRequest>(request: R): Result<R> => {
+    const context = fixContext(request.context);
+    return context.ok ? ok({ ...request, context: context.value }) : context;
+  };
   const specOf = (request: ChatRequest, operation: CallSpec["operation"], repair: boolean) => ({
     operation,
     repair,
@@ -151,8 +157,11 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
   function chat<T>(request: StructuredChatRequest<T>): Promise<Result<StructuredChatReply<T>>>;
   function chat(request: ChatRequest): Promise<Result<ChatReply>>;
   async function chat(
-    request: ChatRequest & { readonly schema?: z.ZodType },
+    asked: ChatRequest & { readonly schema?: z.ZodType },
   ): Promise<Result<ChatReply | StructuredChatReply<unknown>>> {
+    const fixedRequest = fixed(asked);
+    if (!fixedRequest.ok) return fixedRequest;
+    const request = fixedRequest.value;
     const { schema } = request;
     const first = await complete(request, schema, false);
     if (!first.ok) return first;
@@ -168,7 +177,13 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     return ok({ ...second.value.reply, output: second.value.output });
   }
 
-  async function* stream(request: StreamRequest): AsyncGenerator<LlmStreamEvent> {
+  async function* stream(asked: StreamRequest): AsyncGenerator<LlmStreamEvent> {
+    const fixedRequest = fixed(asked);
+    if (!fixedRequest.ok) {
+      yield { type: "error", error: fixedRequest.error };
+      return;
+    }
+    const request = fixedRequest.value;
     const params = paramsOf(request, settings.endpoint.model, undefined);
     if (!params.ok) {
       yield { type: "error", error: params.error };

@@ -1,10 +1,13 @@
 import {
+  AaErrorJson,
   type ApiKey,
   AuditEvent,
   aaError,
+  checkAuditEvent,
   err,
   type LlmAuditSink,
   type LlmCallContext,
+  LlmCallContextSnapshot,
   type ModelCallOutcome,
   type ModelEndpoint,
   ok,
@@ -12,6 +15,7 @@ import {
   type Result,
 } from "@aa/core";
 import { OpenAI } from "openai/client";
+import { z } from "zod";
 import { type AllowedEndpoint, allowEndpoint, type EndpointPolicy } from "#src/allow-list.ts";
 import type { Environment } from "#src/api-key-lookup.ts";
 import { CANCELLED, type CallFailure, classify, failure } from "#src/failure.ts";
@@ -68,7 +72,8 @@ export interface CallSettings {
 export interface CallSpec {
   readonly operation: "chat" | "stream";
   readonly repair: boolean;
-  readonly context: LlmCallContext | undefined;
+  /** From `fixContext`: read for the pre-check and again for the entry, so it must not change. */
+  readonly context: LlmCallContextSnapshot | undefined;
   readonly signal: AbortSignal | undefined;
 }
 
@@ -197,23 +202,53 @@ const UNAUDITABLE = aaError(
 const AUDIT_FAILED = aaError("INTERNAL_IO", "The model call could not be written to the audit log");
 
 /**
+ * One frozen copy of the caller's context, taken once when `chat` or `stream` is called (a
+ * structured call's repair turn reuses it): the pre-check and the entry both read it, so a
+ * caller that changes its chunk id array mid-call changes neither. Its shape is checked here, at the port, so a value
+ * the port's types do not allow (only a cast gets one in) is refused, not thrown on.
+ */
+export function fixContext(
+  context: LlmCallContext | undefined,
+): Result<LlmCallContextSnapshot | undefined> {
+  if (context === undefined) return ok(undefined);
+  const parsed = LlmCallContextSnapshot.safeParse(context);
+  return parsed.success ? ok(parsed.data) : err(UNAUDITABLE);
+}
+
+/**
  * Checks, before anything is sent, every part of the call's audit entry that is fixed before the
- * request: the entry as it would be with the most attempts, placeholder sizes and a placeholder
- * outcome must parse with the `model.called` schema. Otherwise the request could reach the
- * server and its entry then be refused by the log.
+ * request (endpoint, model, prompt version, chunk ids): the entry as it would be with the most
+ * attempts, placeholder sizes and a placeholder outcome must pass the log's own check,
+ * `checkAuditEvent`, redaction included. Otherwise the request could reach the server and its
+ * entry then be refused by the log. That check is run here without the log's recovery-code
+ * test, so it redacts more than the log; the entry must also parse unredacted, so no field
+ * (such as the free-text host) passes only because redaction shortened it. Passing both means
+ * the log, whose redaction falls between the two, accepts the entry.
  */
 function auditable(settings: CallSettings, spec: CallSpec): boolean {
   const settled = { result: err(failure(UNAUDITABLE, "refused")), attempts: settings.retry.tries };
-  return AuditEvent.safeParse(callEvent(settings, spec, newMeter(), settled, 0)).success;
+  const event = callEvent(settings, spec, newMeter(), settled, 0);
+  return AuditEvent.safeParse(event).success && checkAuditEvent(event).ok;
 }
 
-/** The sink's answer; a sink that throws is a failed append, its message not passed on. */
+/** A `Result` as a sink returns it: `ok`, or an `AaError`. */
+const SinkAnswer = z.union([
+  z.object({ ok: z.literal(true) }),
+  z.object({ ok: z.literal(false), error: AaErrorJson }),
+]);
+
+/**
+ * The sink's answer. A sink that throws, or answers with anything but a `Result` (only a cast
+ * gets one in), is a failed append; its message is not passed on.
+ */
 async function record(settings: CallSettings, event: AuditEvent): Promise<Result<unknown>> {
+  let answer: unknown;
   try {
-    return await settings.audit(event);
+    answer = await settings.audit(event);
   } catch {
     return err(AUDIT_FAILED);
   }
+  return SinkAnswer.safeParse(answer).success ? (answer as Result<unknown>) : err(AUDIT_FAILED);
 }
 
 /**

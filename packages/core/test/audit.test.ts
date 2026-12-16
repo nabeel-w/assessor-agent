@@ -7,8 +7,10 @@ import {
   AuditSigningKeyRecord,
   AuditVerifyReport,
   ChunkId,
+  checkAuditEvent,
   EngagementId,
   GENESIS_AUDIT_ACTION,
+  LlmCallContextSnapshot,
   PromptVersion,
 } from "#src/index.ts";
 
@@ -102,6 +104,32 @@ describe("a model call (P5-T1)", () => {
     for (const bad of ["propose", "Propose@3", "@3", "propose@x"]) {
       expect(PromptVersion.safeParse(bad).success).toBe(false);
     }
+  });
+
+  test("checkAuditEvent redacts secret-shaped text before the schema sees it", () => {
+    const secret = "sk-abcdefghijklmnopqrstuvwx";
+    const host = { ...called.payload, host: `${secret}.example:443` };
+    expect(checkAuditEvent({ ...called, payload: host })).toMatchObject({
+      ok: true,
+      value: { payload: { host: "[redacted].example:443" } },
+    });
+    for (const bad of [{ model: secret }, { promptVersion: "sk-abcdefghijklmnopqrst@1" }]) {
+      const payload = { ...called.payload, ...bad };
+      expect(AuditEvent.safeParse({ ...called, payload }).success).toBe(true);
+      expect(checkAuditEvent({ ...called, payload })).toMatchObject({
+        ok: false,
+        error: { code: "USER_INVALID_ARGUMENT" },
+      });
+    }
+  });
+
+  test("a call's context is parsed into a frozen copy", () => {
+    const chunkIds = [ChunkId.generate()];
+    const parsed = LlmCallContextSnapshot.parse({ promptVersion: "propose@3", chunkIds });
+    chunkIds.push(ChunkId.generate());
+    expect(parsed.chunkIds).toHaveLength(1);
+    expect(Object.isFrozen(parsed) && Object.isFrozen(parsed.chunkIds)).toBe(true);
+    expect(LlmCallContextSnapshot.safeParse({ chunkIds: 5 }).success).toBe(false);
   });
 });
 

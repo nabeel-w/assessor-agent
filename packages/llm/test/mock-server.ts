@@ -1,4 +1,4 @@
-import { AuditEvent, aaError, err, type ModelEndpoint, ok, type Result } from "@aa/core";
+import { type AuditEvent, checkAuditEvent, type ModelEndpoint, ok, type Result } from "@aa/core";
 
 /**
  * `@aa/llm/testing`: a scripted OpenAI-compatible chat server on 127.0.0.1 for contract tests
@@ -144,11 +144,10 @@ export const hang = (): Handler => (request) =>
     request.signal.addEventListener("abort", () => reject(new Error("aborted"))),
   );
 
-const NOT_AN_EVENT = aaError("USER_INVALID_ARGUMENT", "The audit event does not match its schema");
-
 /**
- * An audit sink that keeps every event. Like the real log's `append`, it parses each event with
- * the `AuditEvent` schema first and refuses (keeping nothing) one that does not match.
+ * An audit sink that keeps every event. Like the real log's `append`, it checks each event with
+ * `checkAuditEvent` first (redacting every recovery-code candidate, more than the log does) and
+ * refuses, keeping nothing, one that does not match.
  */
 export function recordingSink(): {
   events: AuditEvent[];
@@ -156,9 +155,9 @@ export function recordingSink(): {
 } {
   const events: AuditEvent[] = [];
   const sink = async (event: AuditEvent) => {
-    const parsed = AuditEvent.safeParse(event);
-    if (!parsed.success) return err(NOT_AN_EVENT);
-    events.push(parsed.data);
+    const checked = checkAuditEvent(event);
+    if (!checked.ok) return checked;
+    events.push(checked.value);
     return ok(undefined);
   };
   return { events, sink };

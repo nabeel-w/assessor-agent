@@ -1,9 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { ChunkId, type PromptVersion } from "@aa/core";
+import { z } from "zod";
 import { cancellableSleep, type RetryPolicy } from "#src/call.ts";
 import { createLlmClient } from "#src/client.ts";
 import { setup, USER } from "./client-fixture.ts";
-import { completion, localEndpoint, recordingSink, status, streamed } from "./mock-server.ts";
+import {
+  completion,
+  type Handler,
+  localEndpoint,
+  recordingSink,
+  status,
+  streamed,
+} from "./mock-server.ts";
 
 /** Contexts whose audit entry the `model.called` schema refuses: such a call is never sent. */
 const UNAUDITABLE = {
@@ -11,6 +19,11 @@ const UNAUDITABLE = {
   "more than 10,000 chunk ids": {
     chunkIds: Array.from({ length: 10_001 }, () => ChunkId.generate()),
   },
+  "a prompt version the log would redact": {
+    promptVersion: "sk-abcdefghijklmnopqrst@1" as PromptVersion,
+  },
+  "chunk ids that are not an array": { chunkIds: 5 as never },
+  "a context that is not an object": "propose@1" as never,
 };
 
 describe("a call whose audit entry would not parse", () => {
@@ -42,6 +55,53 @@ describe("a call whose audit entry would not parse", () => {
     const bad = { action: "model.called", payload: { role: "chat" } } as never;
     expect(await sink(bad)).toMatchObject({ ok: false, error: { code: "USER_INVALID_ARGUMENT" } });
     expect(events).toHaveLength(0);
+  });
+});
+
+describe("a caller that changes its chunk id array during the call", () => {
+  /** A handler that, while the request is in flight, swaps the first id and adds 10,001 more. */
+  const mutating =
+    (ids: ChunkId[], then: Handler): Handler =>
+    (request) => {
+      ids[0] = ChunkId.generate();
+      ids.push(...Array.from({ length: 10_001 }, () => ChunkId.generate()));
+      return then(request);
+    };
+  const recorded = (events: { payload: unknown }[]) =>
+    events.map((event) => (event.payload as { chunkIds: string[] }).chunkIds);
+
+  test("changes neither the chat entry nor the call's outcome", async () => {
+    const { server, client, audit } = setup();
+    const ids = [ChunkId.generate(), ChunkId.generate()];
+    const sent = [...ids];
+    server.script(mutating(ids, completion("ok")));
+    const reply = await client.chat({ messages: USER, context: { chunkIds: ids } });
+    expect(reply.ok).toBe(true);
+    expect(recorded(audit.events)).toEqual([sent]);
+  });
+
+  test("changes neither entry of a structured call and its repair turn", async () => {
+    const { server, client, audit } = setup();
+    const ids = [ChunkId.generate()];
+    const sent = [...ids];
+    server.script(mutating(ids, completion("not json")), completion('{"answer":"yes"}'));
+    const schema = z.object({ answer: z.string() });
+    const reply = await client.chat({ messages: USER, schema, context: { chunkIds: ids } });
+    expect(reply).toMatchObject({ ok: true, value: { output: { answer: "yes" } } });
+    expect(recorded(audit.events)).toEqual([sent, sent]);
+  });
+
+  test("changes neither the stream's entry nor its end", async () => {
+    const { server, client, audit } = setup();
+    const ids = [ChunkId.generate()];
+    const sent = [...ids];
+    server.script(mutating(ids, streamed(["a", "b"])));
+    const events = [];
+    for await (const event of client.stream({ messages: USER, context: { chunkIds: ids } })) {
+      events.push(event);
+    }
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    expect(recorded(audit.events)).toEqual([sent]);
   });
 });
 
@@ -86,6 +146,15 @@ describe("an audit sink that throws", () => {
     const reply = await client.chat({ messages: USER });
     expect(reply).toMatchObject({ ok: false, error: { code: "INTERNAL_IO" } });
     expect(JSON.stringify(reply)).not.toContain("synthetic disk full");
+  });
+
+  test("a sink that answers with something other than a Result fails the call", async () => {
+    for (const answer of [undefined, null, { ok: "yes" }, { ok: false, error: "disk" }]) {
+      const { server, client } = setup({ audit: async () => answer as never });
+      server.script(completion("ok"));
+      const reply = await client.chat({ messages: USER });
+      expect(reply).toMatchObject({ ok: false, error: { code: "INTERNAL_IO" } });
+    }
   });
 
   test("ends stream() with an INTERNAL_IO error event", async () => {

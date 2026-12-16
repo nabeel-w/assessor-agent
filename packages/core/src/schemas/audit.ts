@@ -2,12 +2,15 @@ import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
+import { aaError } from "#src/errors.ts";
 import { AuditEntryId, ChunkId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
+import { err, ok, type Result } from "#src/result.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 import { ModelName, ModelRole } from "#src/schemas/model-provider.ts";
 import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
 
 /**
  * The audit log (BUILD-SPEC Appendix A `AuditEntry`, principle P8, FR-36, SR-6). Every action is
@@ -40,6 +43,39 @@ export const MAX_MODEL_CALL_ATTEMPTS = 10;
 /** Text a model server reports about itself (its model name, its build), printable ASCII only. */
 export const ModelServerText = z.string().regex(/^[\x21-\x7e]{1,128}$/);
 
+/** The payload of a `model.called` entry (see `AuditEvent`). */
+const ModelCalledPayload = z.strictObject({
+  role: ModelRole,
+  operation: z.enum(["chat", "stream"]),
+  provider: ModelProvider,
+  host: z.string().min(1).max(300),
+  model: ModelName,
+  serverModel: ModelServerText.nullable(),
+  serverVersion: ModelServerText.nullable(),
+  promptVersion: PromptVersion.nullable(),
+  chunkIds: z.array(ChunkId).max(10_000),
+  repair: z.boolean(),
+  attempts: count.max(MAX_MODEL_CALL_ATTEMPTS),
+  requestBytes: count,
+  responseBytes: count,
+  promptTokens: count.nullable(),
+  completionTokens: count.nullable(),
+  durationMs: count,
+  outcome: ModelCallOutcome,
+});
+
+/**
+ * The part of a `model.called` entry its caller supplies (`LlmCallContext`), checked as the entry
+ * checks it. Parsing makes a frozen copy, so later changes to the caller's array cannot reach it.
+ */
+export const LlmCallContextSnapshot = z
+  .object({
+    promptVersion: PromptVersion.optional(),
+    chunkIds: ModelCalledPayload.shape.chunkIds.readonly().optional(),
+  })
+  .readonly();
+export type LlmCallContextSnapshot = z.infer<typeof LlmCallContextSnapshot>;
+
 const event = <const A extends string, P extends z.ZodType>(action: A, payload: P) =>
   z.strictObject({ action: z.literal(action), payload });
 
@@ -64,28 +100,7 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * server reported, the prompt version, the chunk ids sent, sizes and token counts. Never the
    * prompt, the reply or a key. A repair turn of structured output is its own call.
    */
-  event(
-    "model.called",
-    z.strictObject({
-      role: ModelRole,
-      operation: z.enum(["chat", "stream"]),
-      provider: ModelProvider,
-      host: z.string().min(1).max(300),
-      model: ModelName,
-      serverModel: ModelServerText.nullable(),
-      serverVersion: ModelServerText.nullable(),
-      promptVersion: PromptVersion.nullable(),
-      chunkIds: z.array(ChunkId).max(10_000),
-      repair: z.boolean(),
-      attempts: count.max(MAX_MODEL_CALL_ATTEMPTS),
-      requestBytes: count,
-      responseBytes: count,
-      promptTokens: count.nullable(),
-      completionTokens: count.nullable(),
-      durationMs: count,
-      outcome: ModelCallOutcome,
-    }),
-  ),
+  event("model.called", ModelCalledPayload),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was
@@ -103,6 +118,22 @@ export const AuditEvent = z.discriminatedUnion("action", [
 ]);
 export type AuditEvent = z.infer<typeof AuditEvent>;
 export type AuditAction = AuditEvent["action"];
+
+const BAD_EVENT = aaError("USER_INVALID_ARGUMENT", "The audit event does not match its schema");
+
+/**
+ * An event as the audit log stores it: secret-shaped text redacted (`redactSecretsDeep`), then
+ * parsed with `AuditEvent`. The log's `append` and the model client's pre-send check both use it,
+ * so the two cannot drift. Without `isRecoveryCode` every recovery-code candidate is redacted:
+ * more than the log redacts, never less.
+ */
+export function checkAuditEvent(
+  event: unknown,
+  isRecoveryCode?: RecoveryCodeCheck,
+): Result<AuditEvent> {
+  const parsed = AuditEvent.safeParse(redactSecretsDeep(event, isRecoveryCode));
+  return parsed.success ? ok(parsed.data) : err(BAD_EVENT);
+}
 
 /** The action names, from the events above (one definition). */
 export const AuditAction = z.enum(

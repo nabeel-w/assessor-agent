@@ -2,15 +2,15 @@ import {
   type AuditActor,
   type AuditEntry,
   AuditEntryId,
-  AuditEvent,
+  type AuditEvent,
   type AuditSigningKeyRecord,
   aaError,
   type ClockPort,
+  checkAuditEvent,
   err,
   GENESIS_AUDIT_ACTION,
   ok,
   type Result,
-  redactSecretsDeep,
   systemClock,
 } from "@aa/core";
 import {
@@ -60,7 +60,6 @@ export interface CreateAuditLogInput extends OpenAuditLogInput {
 }
 
 const OTHER_STORE = aaError("USER_INVALID_ARGUMENT", "The store is another engagement's");
-const BAD_EVENT = aaError("USER_INVALID_ARGUMENT", "The audit event does not match its schema");
 const NOT_GENESIS = aaError(
   "USER_INVALID_ARGUMENT",
   "An engagement's audit log must start with its creation",
@@ -103,9 +102,10 @@ function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: Chain
 
   const appendNow = async (actor: AuditActor, event: AuditEvent): Promise<Result<AuditHead>> => {
     if (signer === undefined) return err(LOCKED);
-    const parsed = AuditEvent.safeParse(redactSecretsDeep(event, isRecoveryCode));
-    if (!parsed.success) return err(BAD_EVENT);
-    if (state.entries === 0 && parsed.data.action !== GENESIS_AUDIT_ACTION) return err(NOT_GENESIS);
+    const parsed = checkAuditEvent(event, isRecoveryCode);
+    if (!parsed.ok) return parsed;
+    if (state.entries === 0 && parsed.value.action !== GENESIS_AUDIT_ACTION)
+      return err(NOT_GENESIS);
     if (unsigned) {
       const pending = await signHead();
       if (!pending.ok) return pending;
@@ -116,7 +116,7 @@ function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: Chain
       prevHash: state.head.toHex(),
       at: clock.now().toString(),
       actor,
-      ...parsed.data,
+      ...parsed.value,
     };
     const row = await store.insert(AUDIT_TABLE, entry);
     if (!row.ok) return row;
