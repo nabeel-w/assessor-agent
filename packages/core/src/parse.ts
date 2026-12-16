@@ -60,6 +60,17 @@ export type ParsedSegment = z.infer<typeof ParsedSegment>;
 const UNSAFE_CHARACTER =
   /[\\\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u;
 
+/** What `quotedName` writes as an escape: unsafe characters, quote marks and hidden spaces. */
+const SHOWN_ESCAPED = new RegExp(`${UNSAFE_CHARACTER.source}|"|^ | $| (?= )|(?<= ) `, "gu");
+
+/**
+ * A file name or path as shown to a person (a terminal line, a report): in double quotes, with
+ * each unsafe character (see `EntryName`), quote mark, run of spaces and space at either end
+ * written as `\u{…}`, so that it shows as what it is and cannot break or reorder the line.
+ */
+export const quotedName = (name: string): string =>
+  `"${name.replace(SHOWN_ESCAPED, (c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)}"`;
+
 /**
  * A name part made only of dots and spaces: empty, `.` and `..`, and the forms Windows trims to
  * them (`.. `, `. .`), which would climb out of a folder if a name were ever used as a path there.

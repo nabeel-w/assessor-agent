@@ -35,7 +35,7 @@ export const selfParseWorkerCommand = (): [string, ...string[]] =>
 /**
  * The real adapters (BUILD-SPEC, Ports and adapters: product code imports an adapter only here):
  * the bundled assets, the OS keychain, clack prompts when stdin and stderr are terminals, the
- * process environment and the system clock. Made lazily, per program, so tests that swap every
+ * process environment, the system clock and this executable as the parse worker. Made lazily, per program, so tests that swap every
  * one of them never touch the keychain or the terminal.
  */
 export const productionDeps = (): ProgramDeps => ({
@@ -44,4 +44,5 @@ export const productionDeps = (): ProgramDeps => ({
   prompter: clackPrompter(process.stdin.isTTY === true && process.stderr.isTTY === true),
   env: process.env,
   clock: systemClock,
+  parseCommand: selfParseWorkerCommand(),
 });
