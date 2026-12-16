@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { Engagement, EvidenceFile, type RecordOf, type RecordSchema } from "@aa/core";
 import { aeadKeyLabel, deriveAeadKey, importRootKey, KEY_BYTES, randomBytes } from "@aa/crypto";
 import fc from "fast-check";
-import { decodeRow, defineTable, encodeRow, type SqlRow, type TableCodec } from "#src/codec.ts";
+import { AUDIT_TABLE } from "#src/audit.ts";
+import { decodeRow, defineTable, encodeRow, type SealedRow, type TableCodec } from "#src/codec.ts";
 import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/tables.ts";
 import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { errorCode, unwrap } from "./support/session.ts";
@@ -26,6 +27,14 @@ describe("table codecs derived from the core schemas", () => {
     expect(plain(EVIDENCE_FILES_TABLE)).toEqual(["id", "blob_id", "ingested_at", "parse_status"]);
     expect(plain(CHUNKS_TABLE)).toEqual(["id", "file_id"]);
     expect(EVIDENCE_FILES_TABLE.columns.map((column) => column.name)).toContain("original_path");
+  });
+
+  test("a table, its column list and each column are frozen", () => {
+    for (const table of [ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, CHUNKS_TABLE, AUDIT_TABLE]) {
+      expect(Object.isFrozen(table)).toBe(true);
+      expect(Object.isFrozen(table.columns)).toBe(true);
+      expect(table.columns.every((column) => Object.isFrozen(column))).toBe(true);
+    }
   });
 
   test("a field nobody marked is encrypted: the mark fails closed", () => {
@@ -114,7 +123,7 @@ describe("decoding refuses a changed row", () => {
     const other = unwrap(await encodeRow(EVIDENCE_FILES_TABLE, one.key, evidenceRecord()));
     return { ...one, other };
   };
-  const decode = async (key: Awaited<ReturnType<typeof rowKey>>, row: SqlRow) =>
+  const decode = async (key: Awaited<ReturnType<typeof rowKey>>, row: SealedRow) =>
     errorCode(await decodeRow(EVIDENCE_FILES_TABLE, key, row));
 
   test("a value moved to another column of the same row", async () => {

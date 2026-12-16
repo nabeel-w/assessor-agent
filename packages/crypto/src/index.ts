@@ -9,6 +9,7 @@
 export { type AssociatedData, type ColumnContext, columnAssociatedData } from "#src/ad.ts";
 export { type AeadKey, importAeadKey, open, SEALED_VERSION, seal } from "#src/aead.ts";
 export { ARGON2_SALT_BYTES, derivePassphraseKey } from "#src/argon2.ts";
+export { type AuditSigner, createAuditSigningKey, openAuditSigningKey } from "#src/audit-key.ts";
 export {
   BLINDED_TOKEN_CHARS,
   type BlindedToken,
@@ -37,6 +38,7 @@ export {
 export { KEY_BYTES } from "#src/key-material.ts";
 export { bunKeyStore, KEYCHAIN_SERVICE, kekEntryName, type SecretsApi } from "#src/keychain.ts";
 export { randomBytes } from "#src/random.ts";
+export { isRecoveryCode } from "#src/recovery-code.ts";
 export {
   generateSigningKeyPair,
   importSigningKey,

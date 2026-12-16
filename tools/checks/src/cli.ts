@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { resolve } from "node:path";
 import { CHECKS } from "#src/checks/index.ts";
-import { diskRepo } from "#src/repo.ts";
+import { diskRepo, type Repo } from "#src/repo.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
 /** Usage: bun tools/checks/src/cli.ts <check|all> [repo-root]. Exits 1 on any violation, 2 on bad usage. */
@@ -14,6 +14,16 @@ function printReport(name: string, report: CheckReport): void {
   process.stdout.write(`check:${name}: ${status}\n`);
   if (report.summary) process.stdout.write(`${report.summary.replace(/^/gm, "  ")}\n`);
   for (const v of report.violations) process.stdout.write(`${formatViolation(v)}\n`);
+}
+
+/** Runs a check; an error it throws (a symlink loop, say) is reported as a violation. */
+function runCheck(check: (repo: Repo) => CheckReport, repo: Repo): CheckReport {
+  try {
+    return check(repo);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { violations: [{ file: ".", line: 0, rule: "check/error", message }] };
+  }
 }
 
 function main(argv: readonly string[]): number {
@@ -31,7 +41,7 @@ function main(argv: readonly string[]): number {
   for (const name of names) {
     const check = CHECKS[name];
     if (check === undefined) continue;
-    const report = check(repo);
+    const report = runCheck(check, repo);
     printReport(name, report);
     failed ||= report.violations.length > 0;
   }

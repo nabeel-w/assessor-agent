@@ -1,5 +1,6 @@
 import { type AssetReader, bundledAssets } from "@aa/assets";
 import { Command } from "@commander-js/extra-typings";
+import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
 import { registerDoctor } from "#src/commands/doctor.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
@@ -17,6 +18,7 @@ export function buildProgram(deps: ProgramDeps = { assets: bundledAssets }): Com
     .description("Assessor Agent: a local-first assistant for IRAP assessors")
     .version(VERSION, "-v, --version", "print the version")
     .showHelpAfterError();
+  registerAudit(program);
   registerControls(program, deps.assets);
   registerDoctor(program);
   registerParseWorker(program);

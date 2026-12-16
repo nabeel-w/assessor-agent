@@ -15,7 +15,7 @@ import {
   watchStrayRejections,
 } from "@aa/sandbox";
 import type { Command } from "@commander-js/extra-typings";
-import { ocrWorkerPath, PARSE_WORKER_COMMAND } from "#src/wiring.ts";
+import { PARSE_WORKER_COMMAND } from "#src/wiring.ts";
 
 /**
  * The OCR pack: an engine over the embedded language data, whose worker thread starts only if an
@@ -25,7 +25,7 @@ import { ocrWorkerPath, PARSE_WORKER_COMMAND } from "#src/wiring.ts";
 function bundledOcr(assets: AssetReader): OcrEngine | undefined {
   const languageData = assets.readBytes(OCR_ASSETS.languageData);
   if (!languageData.ok) return undefined;
-  return createOcrEngine({ languageData: languageData.value, workerPath: ocrWorkerPath() });
+  return createOcrEngine({ languageData: languageData.value });
 }
 
 /**

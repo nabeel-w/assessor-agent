@@ -77,6 +77,36 @@ describe("check:deps", () => {
     ]);
   });
 
+  test("lets only the audit package's product code import @aa/store/audit", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/audit/src/ok.ts": 'import { AUDIT_TABLE } from "@aa/store/audit";\n',
+        "packages/ingest/src/bad.ts": 'import { writeAuditSeal } from "@aa/store/audit";\n',
+        "packages/ingest/test/ok.test.ts": 'import { AUDIT_TABLE } from "@aa/store/audit";\n',
+      }),
+    );
+    expect(report.violations).toEqual([
+      {
+        file: "packages/ingest/src/bad.ts",
+        line: 1,
+        rule: "deps/restricted-entry",
+        message: '"@aa/store/audit" is for packages/audit only',
+      },
+    ]);
+  });
+
+  test.each([
+    ['import.meta.require("@aa/store/audit");', "deps/restricted-entry"],
+    ['import.meta["require"]("@aa/store/audit");', "deps/restricted-entry"],
+    ['import.meta.require("../node_modules/@aa/store/src/audit.ts");', "deps/node-modules"],
+    ['import.meta.require("@aa/store/testing");', "deps/test-support"],
+    ['process.mainModule.require("@aa/store/audit");', "deps/restricted-entry"],
+    ['process.mainModule?.require("@aa/store/audit");', "deps/restricted-entry"],
+  ])("sees import.meta.require and mainModule.require as an import: %s", (code, rule) => {
+    const report = checkDeps(repoWith({ "packages/ingest/src/zz-probe.ts": `${code}\n` }));
+    expect(rulesOf(report)).toEqual([rule]);
+  });
+
   test("allows every import the graph lists", () => {
     const report = checkDeps(
       repoWith({
@@ -92,6 +122,8 @@ describe("check:deps", () => {
       repoWith({
         "packages/crypto/package.json": JSON.stringify({
           name: "@aa/crypto",
+          imports: { "#src/*": "./src/*" },
+          exports: { ".": "./src/index.ts" },
           dependencies: { "@aa/store": "workspace:*" },
         }),
       }),
@@ -126,6 +158,67 @@ describe("check:deps", () => {
     );
     expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
       "packages/parse/src/win.ts deps/relative-escape",
+    ]);
+  });
+
+  test.each([
+    ['import { writeAuditSeal } from "../node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "./node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../../node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "..\\\\node_modules\\\\@aa\\\\store\\\\src\\\\audit.ts";'],
+    ['import { writeAuditSeal } from ".\\\\node_modules/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../NODE_MODULES/@aa/store/src/audit.ts";'],
+    ['import { writeAuditSeal } from "../Node_Modules./@aa/store/src/audit.ts";'],
+    ['import { memoryAssets } from "../node_modules/@aa/store/test/support/testing.ts";'],
+    ['const s = await import("../node_modules/@aa/store/src/index.ts");'],
+    ['import "#src/../node_modules/@aa/store/src/audit.ts";'],
+    ['import "node_modules/@aa/store/src/audit.ts";'],
+  ])("fails on an import through node_modules, in any slash style or case: %s", (code) => {
+    const report = checkDeps(
+      repoWith({
+        "packages/ingest/src/zz-probe.ts": code,
+        "packages/ingest/test/zz-probe.test.ts": code,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/ingest/src/zz-probe.ts deps/node-modules",
+      "packages/ingest/test/zz-probe.test.ts deps/node-modules",
+    ]);
+  });
+
+  test.each([
+    ['import { x } from "../dist/x.ts";'],
+    ['import "#src/../dist/x.ts";'],
+    ['const m = await import("./DIST/x.ts");'],
+    ['const m = require("..\\\\dist.\\\\x.ts");'],
+    ['export * from "../dist/x.ts";'],
+  ])("fails on an import from a dist folder, which no check scans: %s", (code) => {
+    const report = checkDeps(
+      repoWith({
+        "packages/ingest/dist/x.ts": 'export * from "@aa/store/audit";\n',
+        "packages/ingest/src/zz-probe.ts": code,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/ingest/src/zz-probe.ts deps/build-output",
+    ]);
+  });
+
+  test("allows a local file merely named like dist, and a package's own dist entry", () => {
+    const code =
+      'import "./distance.ts";\nimport "./dist-notes/x.ts";\nimport "fflate/dist/x.js";\n';
+    expect(checkDeps(repoWith({ "packages/parse/src/zz.ts": code })).violations).toEqual([]);
+  });
+
+  test("fails on a #src import that leaves the package, but not on one inside it", () => {
+    const report = checkDeps(
+      repoWith({
+        "packages/rules/src/ok.ts": 'import "#src/index.ts";\n',
+        "packages/rules/src/escape.ts": 'import "#src/../../store/src/index.ts";\n',
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/rules/src/escape.ts deps/relative-escape",
     ]);
   });
 

@@ -23,6 +23,11 @@ const BAD_TARGET = aaError("USER_INVALID_ARGUMENT", "There is no such database s
 /** The schema version, kept in the database header (`PRAGMA user_version`). */
 export const schemaVersion = (db: Database): number => Number(pragma(db, "user_version"));
 
+/** USER_CONFLICT for a database written by a newer `aa` than `migrations` know. */
+export function refuseNewer(db: Database, migrations: readonly Migration[]): Result<void> {
+  return schemaVersion(db) > migrations.length ? err(NEWER) : ok(undefined);
+}
+
 function checkSequence(migrations: readonly Migration[]): void {
   migrations.forEach((migration, index) => {
     if (migration.version !== index + 1)
@@ -52,8 +57,9 @@ export function migrate(
   if (!Number.isSafeInteger(target) || target < 0 || target > migrations.length) {
     return err(BAD_TARGET);
   }
+  const known = refuseNewer(db, migrations);
+  if (!known.ok) return known;
   let version = schemaVersion(db);
-  if (version > migrations.length) return err(NEWER);
   try {
     for (; version < target; version++) step(db, migrations[version]?.up ?? [], version + 1);
     for (; version > target; version--) step(db, migrations[version - 1]?.down ?? [], version - 1);

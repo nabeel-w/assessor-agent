@@ -16,6 +16,5 @@ export {
   readFixture,
 } from "./fixtures.ts";
 export { fuzzInputs } from "./mutate.ts";
-export { OCR_WORKER_SOURCE } from "./ocr.ts";
 export { drawText, encodePng, encodeTiff } from "./text-image.ts";
 export { buildZip } from "./zip-builder.ts";

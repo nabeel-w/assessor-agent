@@ -46,3 +46,13 @@ export function parseRecoveryCode(code: string): Result<Uint8Array<ArrayBuffer>>
   zeroise(key);
   return err(MISTYPED);
 }
+
+/**
+ * True if `text` is a recovery code whose checksum holds, typed in any form `parseRecoveryCode`
+ * takes: the audit log redacts such codes (`redactSecretsDeep`) and leaves other hex alone.
+ */
+export function isRecoveryCode(text: string): boolean {
+  const parsed = parseRecoveryCode(text);
+  if (parsed.ok) zeroise(parsed.value);
+  return parsed.ok;
+}

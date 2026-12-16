@@ -14,7 +14,13 @@ export function cleanFiles(): Record<string, string> {
   for (const [workspace, deps] of Object.entries(WORKSPACE_GRAPH)) {
     const name = `@aa/${workspace.split("/")[1]}`;
     const dependencies = Object.fromEntries(deps.map((dep) => [dep, "workspace:*"]));
-    files[`${workspace}/package.json`] = json({ name, private: true, dependencies });
+    files[`${workspace}/package.json`] = json({
+      name,
+      private: true,
+      imports: { "#src/*": "./src/*" },
+      dependencies,
+      ...(workspace.startsWith("packages/") ? { exports: { ".": "./src/index.ts" } } : {}),
+    });
     files[`${workspace}/src/index.ts`] = 'export const PACKAGE = "synthetic";\n';
   }
   return files;

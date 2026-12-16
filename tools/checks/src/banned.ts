@@ -12,7 +12,7 @@ import type { Violation } from "#src/types.ts";
 export interface BannedPattern {
   readonly rule: string;
   readonly message: string;
-  /** Workspace folders the ban does not apply to, for example `packages/llm`. */
+  /** Workspace folders or single files the ban does not apply to, for example `packages/llm`. */
   readonly exempt?: readonly string[];
   /** True if the ban covers product code only, not files under a `test/` folder. */
   readonly productOnly?: boolean;
@@ -43,7 +43,9 @@ export function valueUse(name: string, allowMember = false): string {
 
 function fileViolations(file: SourceFile, patterns: readonly BannedPattern[]): Violation[] {
   const active = patterns.filter(
-    (p) => !p.exempt?.includes(file.workspace) && !(p.productOnly && file.area === "test"),
+    (p) =>
+      !p.exempt?.some((path) => path === file.workspace || path === file.path) &&
+      !(p.productOnly && file.area === "test"),
   );
   if (active.length === 0) return [];
   const views = lex(file.text);

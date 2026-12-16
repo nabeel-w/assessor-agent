@@ -1,5 +1,5 @@
-import { Chunk, Engagement, EvidenceFile } from "@aa/core";
-import { defineTable } from "#src/codec.ts";
+import { AuditEntry, aaError, Chunk, Engagement, EvidenceFile, type RecordSchema } from "@aa/core";
+import { defineTable, type TableCodec } from "#src/codec.ts";
 
 /**
  * Every media type seals to one size: the longest `MediaType` allows is 191 characters, 193 bytes
@@ -7,11 +7,28 @@ import { defineTable } from "#src/codec.ts";
  */
 const MEDIA_TYPE_PAD_FLOOR = 256;
 
-/** The tables of schema version 1 (migrations.ts), each storing one core record schema. */
+/** The tables of the schema (migrations.ts), each storing one core record schema. */
 export const ENGAGEMENT_TABLE = defineTable("engagement", 1, Engagement);
 export const EVIDENCE_FILES_TABLE = defineTable("evidence_files", 1, EvidenceFile, {
   padFloor: { mediaType: MEDIA_TYPE_PAD_FLOOR },
 });
 export const CHUNKS_TABLE = defineTable("chunks", 1, Chunk);
 
-export const TABLES = [ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, CHUNKS_TABLE] as const;
+/** Schema version 2: the audit log. Only its id, sequence number and chain link are in clear. */
+export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
+
+export const TABLES = [ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, CHUNKS_TABLE, AUDIT_TABLE] as const;
+
+export const NOT_OUR_TABLE = aaError(
+  "INTERNAL_UNEXPECTED",
+  "The table is not one of the store's own",
+);
+
+const OWN_TABLES: ReadonlySet<TableCodec<RecordSchema>> = new Set(TABLES);
+
+/**
+ * True only for the table objects above. A codec of the same shape built by hand is refused, so
+ * no package can write or read a table, the audit log included, without the object its entry
+ * point gives out (`@aa/store/audit` for the audit log).
+ */
+export const isOwnTable = (table: TableCodec<RecordSchema>): boolean => OWN_TABLES.has(table);

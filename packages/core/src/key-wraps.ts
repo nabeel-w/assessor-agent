@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Base64Bytes } from "#src/base64.ts";
 import { ARGON2_SALT_BYTES, Argon2idParams } from "#src/kdf-params.ts";
 
 /** Version of the wrapped-key record; bound into each wrap's associated data. */
@@ -10,18 +11,8 @@ export const KEY_WRAPS_FORMAT_VERSION = 1;
  */
 export const WRAPPED_KEY_BYTES = 1 + 12 + 32 + 16;
 
-/** Decoded length of padded base64 text, without decoding it (the text is checked first). */
-const decodedLength = (text: string): number =>
-  (text.length / 4) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
-
-/**
- * Exactly `bytes` bytes as base64: `engagement.toml` has no byte type. A wrong length is refused
- * at parse time, like any other change to the file.
- */
-const Base64Bytes = (bytes: number) =>
-  z.base64().refine((text) => decodedLength(text) === bytes, `must encode ${bytes} bytes`);
-
-const WrappedKey = Base64Bytes(WRAPPED_KEY_BYTES);
+/** One wrapped 32-byte key as base64, as `engagement.toml` stores it. */
+export const WrappedKey = Base64Bytes(WRAPPED_KEY_BYTES);
 
 /**
  * The engagement data key (DK) wrapped three ways, as stored in `engagement.toml` (BUILD-SPEC,

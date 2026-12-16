@@ -19,7 +19,13 @@ export interface ImportRef {
 
 const STATIC = /\b(?:import|export)\b([^;'"`]*?)\bfrom\s*(['"])([^'"\n]*)\2/g;
 const SIDE_EFFECT = /\bimport\s*(['"])([^'"\n]*)\1/g;
-const CALL = /\b(import|require)\s*\(/g;
+/** A call, matched in the bare view, so `import.meta["require"](` reads as `import.meta.require(`. */
+const CALL = /\b(import|require)\s*(?:\?\.\s*)?\(/g;
+/**
+ * What may stand before `.require(` for it to load a module: `module`, `mainModule`
+ * (`process.mainModule.require`) or `import.meta`.
+ */
+const REQUIRE_HOST = /(?:(?<![\w$.])module|\bmainModule|\bimport\s*\.\s*meta)\s*\??\.\s*$/;
 const LITERAL_ARG = /^\s*(?:(['"])([^'"\n]*)\1|`([^`$]*)`)\s*[,)]/;
 const IDENTIFIER = /^[A-Za-z_$][\w$]*/;
 
@@ -28,11 +34,15 @@ function isCode(views: SourceViews, index: number, keyword: string): boolean {
   return views.bare.startsWith(keyword, index);
 }
 
-/** A call is a method call (`loader.import(x)`) unless it is `module.require(x)`. */
-function isMethodCall(code: string, index: number): boolean {
-  return (
-    code[index - 1] === "." && !/\bmodule\s*\.$/.test(code.slice(Math.max(0, index - 12), index))
-  );
+/**
+ * A call is a method call (`loader.import(x)`) unless it is `module.require(x)`,
+ * `process.mainModule.require(x)` or `import.meta.require(x)`, which load a module like
+ * `require(x)`.
+ */
+function isMethodCall(bare: string, index: number, keyword: string): boolean {
+  const before = bare.slice(Math.max(0, index - 40), index);
+  if (!/\.\s*$/.test(before)) return false;
+  return keyword !== "require" || !REQUIRE_HOST.test(before);
 }
 
 /** The names and namespace binding of an import or export clause such as `D, { a as b }`. */
@@ -69,9 +79,9 @@ export function extractImports(source: string): ImportRef[] {
       add(m.index, { kind: "side-effect", specifier: m[2] ?? "" });
     }
   }
-  for (const m of views.code.matchAll(CALL)) {
+  for (const m of views.bare.matchAll(CALL)) {
     const keyword = m[1] as "import" | "require";
-    if (!isCode(views, m.index, keyword) || isMethodCall(views.code, m.index)) continue;
+    if (isMethodCall(views.bare, m.index, keyword)) continue;
     const arg = LITERAL_ARG.exec(views.code.slice(m.index + m[0].length));
     const kind = keyword === "import" ? "dynamic" : "require";
     add(m.index, { kind, specifier: arg ? (arg[2] ?? arg[3] ?? "") : null });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseLockfile } from "@aa/tools-checks/lockfile";
+import { memoryRepo } from "@aa/tools-checks/repo";
 import { readInventory } from "#src/inventory.ts";
 import { isShippedWorkspace, lockGraph, runtimeClosure } from "#src/lock-graph.ts";
 import { fixtureRepo, lockText } from "./support.ts";
@@ -71,13 +72,6 @@ describe("readInventory", () => {
   });
 
   test("is undefined without a bun.lock", () => {
-    expect(
-      readInventory({
-        readText: () => undefined,
-        readBytes: () => undefined,
-        listDir: () => [],
-        isDir: () => false,
-      }),
-    ).toBe(undefined);
+    expect(readInventory(memoryRepo({}))).toBe(undefined);
   });
 });

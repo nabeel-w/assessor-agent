@@ -3,10 +3,12 @@
  * Records are stored through table codecs derived from the core schemas: every field not marked
  * `plaintextAtRest` is sealed with `@aa/crypto`. Evidence and temp files are STREAM-encrypted.
  */
-export type { Column, TableCodec } from "#src/codec.ts";
+export type { Column, SealedRow, TableCodec } from "#src/codec.ts";
 export type { PlaintextSink } from "#src/encrypted-file.ts";
 export { type EngagementPaths, engagementPaths, FILE_MODE, FOLDER_MODE } from "#src/layout.ts";
 export { MIGRATIONS } from "#src/migrations.ts";
+export { openSealedReader, type SealedReader } from "#src/sealed-reader.ts";
 export { type EngagementStore, openStore } from "#src/store.ts";
-export { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, TABLES } from "#src/tables.ts";
+// The audit table and the seal writer are under `@aa/store/audit`, for `@aa/audit` only.
+export { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";

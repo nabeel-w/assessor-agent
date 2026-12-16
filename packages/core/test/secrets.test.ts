@@ -1,0 +1,106 @@
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import { REDACTED, redactSecrets, redactSecretsDeep } from "#src/index.ts";
+
+/** Synthetic secrets of every shape the redactor knows (guardrail 10: none is real). */
+const PLANTED = [
+  "sk-test-PLANTED-a1t1-0000000000",
+  "sk-ant-api03-PLANTEDplantedPLANTED",
+  `AIzaSyPLANTED${"0".repeat(26)}`,
+  "AKIAPLANTED000000000",
+  `ghp_${"P".repeat(36)}`,
+  "xoxb-PLANTED-000000",
+  "Bearer PLANTEDtoken.0000000000",
+  "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIPLANTED\n-----END PRIVATE KEY-----",
+  Array.from({ length: 17 }, () => "ABCD").join("-"),
+  // The same code as `parseRecoveryCode` also takes it: lowercase, unhyphenated, spaced.
+  "abcd".repeat(17),
+  Array.from({ length: 17 }, () => "abcd").join(" "),
+  Array.from({ length: 17 }, () => "AB CD").join(" - "),
+];
+
+describe("secret redaction", () => {
+  test.each(PLANTED)("removes %p wherever it sits in text", (secret) => {
+    fc.assert(
+      fc.property(fc.string(), fc.string(), (before, after) => {
+        const redacted = redactSecrets(`${before} ${secret} ${after}`);
+        expect(redacted).toContain(REDACTED);
+        expect(redacted).not.toContain(secret);
+      }),
+    );
+  });
+
+  test("leaves ordinary text alone", () => {
+    for (const text of ["Synthetic Pty Ltd", "ISM-1234 sk-short", "policies/patching.docx"]) {
+      expect(redactSecrets(text)).toBe(text);
+    }
+  });
+
+  test("reaches every string of a JSON value, keys included, and keeps other values", () => {
+    const secret = PLANTED[0] as string;
+    const value = { name: secret, list: [1, true, null, `x ${secret}`], [secret]: { n: 2 } };
+    const redacted = JSON.stringify(redactSecretsDeep(value));
+    expect(redacted).not.toContain(secret);
+    expect(redactSecretsDeep(value)).toEqual({
+      name: REDACTED,
+      list: [1, true, null, `x ${REDACTED}`],
+      [REDACTED]: { n: 2 },
+    });
+  });
+
+  test("reaches into objects with a null prototype", () => {
+    const secret = PLANTED[0] as string;
+    const inner = Object.assign(Object.create(null) as Record<string, unknown>, { name: secret });
+    const value = Object.assign(Object.create(null) as Record<string, unknown>, { inner });
+    expect(JSON.stringify(redactSecretsDeep(value))).not.toContain(secret);
+    expect(redactSecretsDeep(value)).toEqual({ inner: { name: REDACTED } });
+  });
+
+  test("leaves a SHA-256 hex digest alone (64 hex digits, shorter than a recovery code)", () => {
+    const digest = "ab".repeat(32);
+    expect(redactSecrets(`sha256 ${digest}`)).toBe(`sha256 ${digest}`);
+  });
+});
+
+describe("recovery code redaction with a checksum check", () => {
+  const CODE = Array.from({ length: 17 }, (_, n) => n.toString(16).padStart(4, "C"))
+    .join("-")
+    .toUpperCase();
+  const HEX = CODE.replaceAll("-", "");
+  /** A stand-in for crypto's `isRecoveryCode`: only CODE, in any case and spacing, is real. */
+  const isPlanted = (candidate: string) => candidate.replace(/[\s-]/g, "").toUpperCase() === HEX;
+  const digest = "ab".repeat(32);
+  const uuid = "0193c0de-7a1b-7c2d-8e3f-0123456789ab";
+  const LOOK_ALIKES = [
+    `sha256 ${digest} 2026`,
+    Array.from({ length: 9 }, (_, n) => `2026-12-${String(n + 10)}`).join(" "),
+    `${uuid} ${uuid} 2026`,
+    Array.from({ length: 17 }, () => "ABCD").join("-"),
+  ];
+
+  test.each(LOOK_ALIKES)("keeps hex that is not a real code: %p", (text) => {
+    expect(redactSecrets(text, isPlanted)).toBe(text);
+    expect(redactSecretsDeep({ [text]: [text] }, isPlanted)).toEqual({ [text]: [text] });
+  });
+
+  test.each(LOOK_ALIKES)("still redacts it with no check, as a backstop: %p", (text) => {
+    expect(redactSecrets(text)).toContain(REDACTED);
+  });
+
+  test.each([
+    CODE,
+    HEX.toLowerCase(),
+    CODE.replaceAll("-", " ").toLowerCase(),
+    `${digest} ${CODE}`,
+    `ABCD-${CODE}-2026`,
+    `${CODE} ${digest}`,
+  ])("redacts a real code in any form, next to other hex too: %p", (text) => {
+    const redacted = redactSecrets(`name ${text} end`, isPlanted);
+    expect(redacted).toContain(REDACTED);
+    expect(redacted.replace(/[\s-]/g, "").toUpperCase()).not.toContain(HEX);
+  });
+
+  test("leaves a code inside a longer word alone, as parseRecoveryCode's caller would", () => {
+    expect(redactSecrets(`x${HEX}`, isPlanted)).toBe(`x${HEX}`);
+  });
+});

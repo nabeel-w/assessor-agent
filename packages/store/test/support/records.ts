@@ -1,4 +1,6 @@
 import {
+  type AuditEntry,
+  AuditEntryId,
   BlobId,
   type Chunk,
   ChunkId,
@@ -45,4 +47,15 @@ export const chunkRecord = (
   lineStart: 10,
   lineEnd: 12,
   tokens: 6,
+});
+
+/** The first audit entry of an engagement, whose payload carries `text` as the engagement name. */
+export const auditRecord = (text = "Synthetic Pty Ltd"): AuditEntry => ({
+  id: AuditEntryId.generate(),
+  seq: 0,
+  prevHash: "0".repeat(64),
+  at: "2026-12-15T01:02:03.456Z",
+  actor: "assessor",
+  action: "engagement.created",
+  payload: { name: text, classification: "P", ismVersion: "2026.12" },
 });
