@@ -4,3 +4,4 @@
  */
 export { firstImport } from "./first-import.ts";
 export { probeNetwork } from "./network-probe.ts";
+export { throwingLlm } from "./throwing-llm.ts";
