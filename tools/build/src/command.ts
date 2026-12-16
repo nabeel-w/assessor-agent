@@ -8,7 +8,7 @@ export const ENTRY = "apps/cli/src/main.ts";
 /**
  * The OCR worker thread's script, compiled in as a second entrypoint (P2-T5, #77 item 3). With
  * `naming.entry` set to `[name].[ext]` it sits next to the entry as `ocr-worker.js`, the name
- * apps/cli's `ocrWorkerPath` gives tesseract's worker thread.
+ * packages/parse's `ocrWorkerPath` (ocr/script.ts) gives the OCR thread.
  */
 export const OCR_WORKER_ENTRY = "packages/parse/src/ocr/ocr-worker.ts";
 
@@ -26,7 +26,8 @@ export const outfile = (target: BuildTarget, outDir: string = DIST): string =>
  * which put the checkout's path in the binary and made two checkouts build different binaries.
  * Here every module sees the place a non-inlining bundler would give it, the bundle itself:
  * Bun's embedded root (`/$bunfs/root`, `B:\~BUN\root` on Windows) and the binary in it. No
- * product code may depend on its own source path; apps/cli finds the OCR worker from `Bun.main`.
+ * product code may depend on its own source path; packages/parse finds the OCR worker from
+ * `Bun.main`.
  */
 export function compiledPathDefines(target: BuildTarget): Record<string, string> {
   const windows = isWindowsTarget(target);

@@ -23,15 +23,7 @@ export interface OcrEngine {
 export interface OcrEngineOptions {
   /** The gzip-compressed `eng.traineddata` (tessdata best_int), as embedded in the binary. */
   readonly languageData: Uint8Array;
-  /** The worker script: `OCR_WORKER_SPECIFIER` resolved from source, its bundled copy in the binary. */
-  readonly workerPath: string;
 }
-
-/**
- * The OCR worker script's module specifier, resolved at run time when running from source. Not a
- * path from `import.meta`: the bundler would compile the build machine's path into the binary.
- */
-export const OCR_WORKER_SPECIFIER = "@aa/parse/ocr-worker";
 
 const LANGUAGE = "eng";
 /** Tesseract's `OEM.LSTM_ONLY`: the LSTM recogniser, the only one in the bundled data. */
@@ -95,7 +87,7 @@ export function createOcrEngine(options: OcrEngineOptions): OcrEngine {
   let running: Running | undefined;
 
   const launch = (): Running => {
-    const thread = new OcrThread(options.workerPath);
+    const thread = new OcrThread();
     const ready = startThread(thread, options.languageData);
     // Awaited by every recognize; a thread stopped before anyone awaits it must not leave a stray.
     ready.catch(() => undefined);

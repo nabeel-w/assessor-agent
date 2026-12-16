@@ -170,7 +170,7 @@ describe("the OCR worker thread reaches nothing but its job", () => {
   });
 
   test("tesseract's download and file paths for language data are refused", async () => {
-    const thread = new OcrThread(OCR_WORKER_SOURCE);
+    const thread = new OcrThread();
     try {
       await thread.call("load", LOAD);
       // The adapter's own refusal, not a failed lookup or download, rejects both jobs.
@@ -201,7 +201,7 @@ describe("the OCR worker thread reaches nothing but its job", () => {
   });
 
   test("a stopped thread rejects every job", async () => {
-    const thread = new OcrThread(OCR_WORKER_SOURCE);
+    const thread = new OcrThread();
     await thread.stop();
     expect(await outcome(thread.call("load", LOAD))).toBe("OCR thread stopped");
   });

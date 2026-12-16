@@ -81,6 +81,14 @@ describe("check:deps follows symlinks on disk", () => {
     ]);
   });
 
+  test("refuses a symlink into a dist folder that the specifier does not name", () => {
+    const files = { "packages/ingest/dist/x.ts": "export const x = 1;\n" };
+    const links = { "packages/ingest/src/built": "../dist" };
+    expect(findings({ ...files, ...probe('import "./built/x.ts";\n') }, links)).toEqual([
+      "packages/ingest/src/zz-probe.ts deps/build-output",
+    ]);
+  });
+
   test.each([["."], [".."], ["../.."]])("fails closed on a symlink loop to %s", (target) => {
     const repo = diskRepoWith({}, { "packages/ingest/src/loop": target });
     expect(() => checkDeps(repo)).toThrow("symlink loop: packages/ingest/src/loop leads back to");

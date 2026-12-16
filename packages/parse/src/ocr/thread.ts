@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { ocrWorkerPath } from "#src/ocr/script.ts";
 
 /** The jobs of tesseract.js 7.0.0's worker protocol that the OCR engine sends. */
 export type OcrAction = "load" | "loadLanguage" | "initialize" | "recognize";
@@ -24,7 +25,8 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
  * over can always be stopped, and leaves no tesseract.js code that can fetch in this thread.
  * Once the thread fails or exits, every job still waiting and every later one is rejected. A job
  * the thread rejects carries the thread's reason as `cause`, in memory only (the engine maps any
- * failure to a fixed error).
+ * failure to a fixed error). The thread always runs ocr-worker.ts, found from `Bun.main`
+ * (`ocrWorkerPath`); the constructor takes no script, so no caller can start a thread on another.
  */
 export class OcrThread {
   readonly #worker: Worker;
@@ -32,8 +34,8 @@ export class OcrThread {
   #nextJob = 0;
   #stopped = false;
 
-  constructor(workerPath: string) {
-    this.#worker = new Worker(workerPath);
+  constructor() {
+    this.#worker = new Worker(ocrWorkerPath(Bun.main));
     this.#worker.on("message", (reply: unknown) => this.#settle(reply));
     this.#worker.on("error", () => this.#fail());
     this.#worker.on("exit", () => this.#fail());

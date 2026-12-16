@@ -5,13 +5,19 @@ import type { Repo } from "#src/repo.ts";
 export const withSlashes = (specifier: string) => specifier.replace(/\\+/g, "/");
 
 /**
- * True if a path or specifier has a `node_modules` segment. Case is ignored, and so are the
+ * True if a path or specifier has a segment named `name`. Case is ignored, and so are the
  * trailing dots and spaces Windows drops, because both name the same folder on some file systems.
  */
-export const hasNodeModules = (path: string) =>
+const hasSegment = (path: string, name: string) =>
   withSlashes(path)
     .split("/")
-    .some((segment) => segment.toLowerCase().replace(/[. ]+$/, "") === "node_modules");
+    .some((segment) => segment.toLowerCase().replace(/[. ]+$/, "") === name);
+
+/** True if a path or specifier has a `node_modules` segment. */
+export const hasNodeModules = (path: string) => hasSegment(path, "node_modules");
+
+/** True if a path or specifier has a `dist` segment: build output, which no check scans. */
+export const hasBuildOutput = (path: string) => hasSegment(path, "dist");
 
 /** The file extensions Bun tries, in place of a code extension or after the path. */
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json"];

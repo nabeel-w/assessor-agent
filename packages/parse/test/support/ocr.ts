@@ -17,7 +17,7 @@ export const readLanguageData = async (): Promise<Uint8Array> =>
 
 /** An OCR engine as the parse worker creates it, from source. Close it after the tests. */
 export const testOcrEngine = async (): Promise<OcrEngine> =>
-  createOcrEngine({ languageData: await readLanguageData(), workerPath: OCR_WORKER_SOURCE });
+  createOcrEngine({ languageData: await readLanguageData() });
 
 /** Parses bytes as the worker does with the OCR pack, with the real limits or tighter ones. */
 export const parseWithOcr = (

@@ -4,7 +4,14 @@ import { extractImports } from "#src/imports.ts";
 import { dependencyEntries, readManifest } from "#src/manifests.ts";
 import type { Repo } from "#src/repo.ts";
 import { listSourceFiles, listWorkspaces, type SourceFile } from "#src/sources.ts";
-import { hasNodeModules, leaves, localTarget, realTargets, withSlashes } from "#src/targets.ts";
+import {
+  hasBuildOutput,
+  hasNodeModules,
+  leaves,
+  localTarget,
+  realTargets,
+  withSlashes,
+} from "#src/targets.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
 /** `/x`, `file:` URLs and Windows drive paths (`C:/x`, after backslashes become `/`). */
@@ -36,7 +43,8 @@ const nodeModulesViolation = (file: SourceFile, line: number, specifier: string)
 
 /**
  * A relative or `#src/` import whose target leaves the workspace, as written or once symlinks
- * are followed on disk (a workspace's own node_modules links to every other workspace).
+ * are followed on disk (a workspace's own node_modules links to every other workspace), or that
+ * reaches into a `dist` folder, which the checks skip as build output.
  */
 function escapeViolation(
   repo: Repo,
@@ -48,6 +56,14 @@ function escapeViolation(
   if (target === undefined) return undefined;
   const reals = realTargets(repo, target);
   if (reals.some(hasNodeModules)) return nodeModulesViolation(file, line, specifier);
+  if (hasBuildOutput(target) || reals.some(hasBuildOutput)) {
+    return {
+      file: file.path,
+      line,
+      rule: "deps/build-output",
+      message: `"${specifier}" reaches into a dist folder, which no check scans; import source files`,
+    };
+  }
   const realWorkspace = repo.realPath(file.workspace) ?? file.workspace;
   if (!leaves(target, file.workspace) && !reals.some((real) => leaves(real, realWorkspace))) {
     return undefined;

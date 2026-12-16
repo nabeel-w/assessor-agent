@@ -1,9 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { bundledAssets, OCR_ASSETS, OCR_SELF_TEST_TEXT } from "@aa/assets";
-import { drawText, encodePng, goldenPath, OCR_GOLDEN, OCR_WORKER_SOURCE } from "@aa/parse/testing";
+import { drawText, encodePng, goldenPath, OCR_GOLDEN } from "@aa/parse/testing";
 import { checkOcr } from "#src/doctor/ocr-check.ts";
-import { ocrWorkerPath } from "#src/wiring.ts";
 import { BINARY, buildBinary } from "./compiled-binary.ts";
 import { parseFixture, SOURCE } from "./parse-fixtures.ts";
 
@@ -27,11 +26,6 @@ async function expectGoldens(command: [string, ...string[]]) {
 }
 
 describe("OCR pack wiring", () => {
-  test("the worker script is the source file, or the one compiled next to the entry", () => {
-    expect(ocrWorkerPath(Bun.resolveSync("#src/main.ts", import.meta.dir))).toBe(OCR_WORKER_SOURCE);
-    expect(ocrWorkerPath("/$bunfs/root/aa")).toBe("/$bunfs/root/ocr-worker.js");
-  });
-
   test("the embedded self-test image is the synthetic text it claims", async () => {
     const image = bundledAssets.readBytes(OCR_ASSETS.selfTestImage);
     expect(image.ok && image.value).toEqual(encodePng(drawText(OCR_SELF_TEST_TEXT)));

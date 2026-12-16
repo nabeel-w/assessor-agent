@@ -29,6 +29,7 @@ test("index re-exports the public API", () => {
     "AuditPublicKey",
     "Base64Bytes",
     "redactSecrets",
+    "isCompiledEntryPath",
   ]) {
     expect(core).toHaveProperty(name);
   }

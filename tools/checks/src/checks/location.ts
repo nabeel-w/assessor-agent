@@ -37,7 +37,9 @@ const EVAL_TOKEN = new RegExp(
 
 /**
  * Ways to load a module other than a static import or a `require("literal")` call:
- * `createRequire`, `module` in any value use (`module.require`, `const m = module`,
+ * `createRequire` and `getBuiltinModule` (`process.getBuiltinModule("module")` reaches
+ * `createRequire` by a computed key, and any other built-in past the import rules; `node:module`
+ * itself is refused as an import below), `module` in any value use (`module.require`, `const m = module`,
  * `const { require: r } = module`; product code is ESM and has no `module`; an ambient
  * `declare module "x"` is allowed), `mainModule`
  * (`process.mainModule.require`), `require` used as a value (`const r = require`,
@@ -48,6 +50,7 @@ const EVAL_TOKEN = new RegExp(
 const REQUIRE_TOKEN = new RegExp(
   [
     String.raw`\bcreateRequire\b`,
+    String.raw`\bgetBuiltinModule\b`,
     // `declare module "x" {…}` is a type declaration, erased at run time; on one line only, as
     // TypeScript reads `declare` then a line break as an identifier.
     `(?<!\\bdeclare[ \\t]+)(?:${valueUse("module")})`,
@@ -118,17 +121,24 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
   {
     rule: "location/require",
     message:
-      "createRequire, module, mainModule, import.meta.require and require other than called on a literal are banned in product code; use static imports",
+      "node:module, createRequire, getBuiltinModule, module, mainModule, import.meta.require and require other than called on a literal are banned in product code; use static imports",
     productOnly: true,
     token: REQUIRE_TOKEN,
+    ref: nodeModule("module"),
   },
   {
     rule: "location/worker",
-    message: `Worker, node:worker_threads and Bun.plugin are banned in product code outside the OCR thread (${OCR_THREAD_FILES.join(", ")})`,
+    message: `Worker and node:worker_threads are banned in product code outside the OCR thread (${OCR_THREAD_FILES.join(", ")})`,
     productOnly: true,
     exempt: OCR_THREAD_FILES,
     token: WORKER_TOKEN,
     ref: nodeModule("worker_threads"),
+  },
+  {
+    // Same rule as threads (a plugin, like a thread, loads code no import names), no exemption.
+    rule: "location/worker",
+    message: "Bun.plugin is banned in product code: it changes how modules resolve",
+    productOnly: true,
     bunApi: ["plugin"],
   },
   {

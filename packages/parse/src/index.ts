@@ -5,12 +5,7 @@ export { MEDIA, mediaTypeForName } from "#src/media-types.ts";
  * The OCR pack's engine: the parse worker creates one with the embedded language data and hands
  * it to `parseLeaves`, and closes it once the job is answered.
  */
-export {
-  createOcrEngine,
-  OCR_WORKER_SPECIFIER,
-  type OcrEngine,
-  type OcrEngineOptions,
-} from "#src/ocr/engine.ts";
+export { createOcrEngine, type OcrEngine, type OcrEngineOptions } from "#src/ocr/engine.ts";
 /**
  * `createParsers(undefined, PARSE_LIMITS, guard)` gives every parser the parse worker registers,
  * one per media type a caller may claim (with `application/octet-stream` for no claim). Each

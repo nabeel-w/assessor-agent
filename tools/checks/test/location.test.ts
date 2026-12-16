@@ -100,6 +100,27 @@ describe("check:location", () => {
       "location/require",
     ],
     ["const pick = ok ? module : other;", "location/require"],
+    [
+      'import * as nm from "node:module"; nm["create" + "Require"](u)("@aa/store/audit");',
+      "location/require",
+    ],
+    [
+      'const nm = await import("node:module"); nm["create" + "Require"](u)("x");',
+      "location/require",
+    ],
+    ['import m from "module";', "location/require"],
+    ['const m = require("node:module");', "location/require"],
+    [
+      'const mm = process.getBuiltinModule("module"); mm["create" + "Require"](u)("x");',
+      "location/require",
+    ],
+    ['const c = process.getBuiltinModule("node:net").connect;', "location/require"],
+    [
+      'const W = process.getBuiltinModule("node:worker_threads")["Wor" + "ker"];',
+      "location/require",
+    ],
+    ['const h = process.getBuiltinModule("node:crypto").createHash;', "location/require"],
+    ["const { getBuiltinModule: g } = process;", "location/require"],
     ['process.mainModule.require("@aa/store/audit");', "location/require"],
     ['process.mainModule?.require("@aa/store/audit");', "location/require"],
     ["const { mainModule } = process;", "location/require"],
@@ -149,11 +170,11 @@ describe("check:location", () => {
     expect(rulesOf(report)).toEqual(["location/eval"]);
   });
 
-  test("lets only the OCR thread's two files start a worker thread", () => {
+  test("lets only the OCR thread's two files start a worker thread, and neither use Bun.plugin", () => {
     const thread = 'import { Worker } from "node:worker_threads";\nnew Worker(path);\n';
     const report = checkLocation(
       repoWith({
-        "packages/parse/src/ocr/thread.ts": thread,
+        "packages/parse/src/ocr/thread.ts": `${thread}Bun.plugin({ name: "p", setup() {} });\n`,
         "packages/parse/src/ocr/ocr-worker.ts":
           'import { parentPort } from "node:worker_threads";\n',
         "packages/parse/src/ocr/engine.ts": thread,
@@ -165,6 +186,7 @@ describe("check:location", () => {
       "packages/ingest/src/ocr/thread.ts:2 location/worker",
       "packages/parse/src/ocr/engine.ts:1 location/worker",
       "packages/parse/src/ocr/engine.ts:2 location/worker",
+      "packages/parse/src/ocr/thread.ts:3 location/worker",
     ]);
   });
 
@@ -210,7 +232,8 @@ describe("check:location", () => {
           "// module.require and process.mainModule are banned",
           'const why = "module.require(x) and mainModule";',
           "const name = spec.module;",
-          'import * as path from "node:module";',
+          'import * as path from "node:path";',
+          "const builtin = { getBuiltin: 1 };",
           'declare module "*.gz" {',
           "  const path: string;",
           "}",

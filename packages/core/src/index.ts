@@ -4,6 +4,7 @@ export * from "#src/at-rest.ts";
 export * from "#src/base32.ts";
 export * from "#src/base64.ts";
 export * from "#src/constants.ts";
+export * from "#src/entry-path.ts";
 export * from "#src/errors.ts";
 export * from "#src/ids.ts";
 export * from "#src/json.ts";

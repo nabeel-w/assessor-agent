@@ -185,6 +185,30 @@ describe("check:deps", () => {
     ]);
   });
 
+  test.each([
+    ['import { x } from "../dist/x.ts";'],
+    ['import "#src/../dist/x.ts";'],
+    ['const m = await import("./DIST/x.ts");'],
+    ['const m = require("..\\\\dist.\\\\x.ts");'],
+    ['export * from "../dist/x.ts";'],
+  ])("fails on an import from a dist folder, which no check scans: %s", (code) => {
+    const report = checkDeps(
+      repoWith({
+        "packages/ingest/dist/x.ts": 'export * from "@aa/store/audit";\n',
+        "packages/ingest/src/zz-probe.ts": code,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file} ${v.rule}`)).toEqual([
+      "packages/ingest/src/zz-probe.ts deps/build-output",
+    ]);
+  });
+
+  test("allows a local file merely named like dist, and a package's own dist entry", () => {
+    const code =
+      'import "./distance.ts";\nimport "./dist-notes/x.ts";\nimport "fflate/dist/x.js";\n';
+    expect(checkDeps(repoWith({ "packages/parse/src/zz.ts": code })).violations).toEqual([]);
+  });
+
   test("fails on a #src import that leaves the package, but not on one inside it", () => {
     const report = checkDeps(
       repoWith({

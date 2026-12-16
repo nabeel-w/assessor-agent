@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseInSandbox } from "@aa/sandbox";
-import { isCompiledEntryPath, parseWorkerCommand } from "#src/wiring.ts";
+import { parseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
 import { BINARY, buildBinary } from "./compiled-binary.ts";
 import { entrySummary, parseFixture, SAMPLE_ZIP_ENTRIES } from "./parse-fixtures.ts";
@@ -36,14 +36,6 @@ async function run(argv: string[]) {
 }
 
 describe("parse worker command", () => {
-  test("tells a compiled entry from a source run on every platform", () => {
-    expect(isCompiledEntryPath("/$bunfs/root/aa")).toBe(true);
-    expect(isCompiledEntryPath("B:\\~BUN\\root\\aa.exe")).toBe(true);
-    expect(isCompiledEntryPath("B:/~BUN/root/aa.exe")).toBe(true);
-    expect(isCompiledEntryPath("/home/alex/aa/apps/cli/src/main.ts")).toBe(false);
-    expect(isCompiledEntryPath("C:\\aa\\apps\\cli\\src\\main.ts")).toBe(false);
-  });
-
   test("re-executes the binary itself, or bun with the entry from source", () => {
     expect(parseWorkerCommand({ execPath: "/opt/aa/aa", entryPath: "/$bunfs/root/aa" })).toEqual([
       "/opt/aa/aa",
