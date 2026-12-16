@@ -4,7 +4,7 @@ import { aaError, type EvalLabels, err, MiB, type ParseOutput, type Result } fro
 import { evidenceParser, ingestEvidence } from "@aa/ingest";
 import { createParsers, mediaTypeForName } from "@aa/parse";
 import { loadRuleInput, type RuleInput } from "@aa/rules";
-import { ENGAGEMENT_TABLE } from "@aa/store";
+import { ENGAGEMENT_TABLE, type EngagementStore } from "@aa/store";
 import { readLabels } from "#src/index.ts";
 import { LABELS_DIR, PACK_DIR } from "../support/pack/fixtures.ts";
 
@@ -37,6 +37,8 @@ export const packPath = (stored: string) =>
 export interface PackRun {
   readonly labels: EvalLabels;
   readonly input: RuleInput;
+  /** The unlocked engagement's store, for steps that read it as the guards do. */
+  readonly store: EngagementStore;
 }
 
 /** The engagement's pinned ISM release, as `aa init` pins it. */
@@ -74,5 +76,5 @@ export async function ingestPack(): Promise<PackRun> {
     documentSet: { assessmentDate, expectedDocuments },
     coverage: { release, classification, scope },
   };
-  return { labels, input };
+  return { labels, input, store: engagement.store };
 }
