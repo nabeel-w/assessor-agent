@@ -79,16 +79,25 @@ describe("tokenise", () => {
       fc.property(fc.string({ unit: "binary", maxLength: 200 }), (text) => {
         let last = 0;
         for (const token of tokenise(text)) {
+          // Tokens from one code point that NFKC expands (⅐ is 1⁄7) share its span.
           expect(token.start).toBeGreaterThanOrEqual(last);
           expect(token.end).toBeGreaterThan(token.start);
           expect(token.end).toBeLessThanOrEqual(text.length);
           expect(token.text.length).toBeGreaterThan(0);
           expect(normaliseToken(token.text)).toBe(token.text);
-          last = token.end;
+          last = token.start;
         }
       }),
       { numRuns: 2000 },
     );
+  });
+
+  test("gives the tokens of one expanded code point that code point's span", () => {
+    expect(tokenise("x ⅐")).toEqual([
+      { text: "x", start: 0, end: 1 },
+      { text: "1", start: 2, end: 3 },
+      { text: "7", start: 2, end: 3 },
+    ]);
   });
 
   test("finds each token again when its own span is tokenised", () => {

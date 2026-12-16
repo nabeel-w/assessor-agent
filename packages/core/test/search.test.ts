@@ -9,7 +9,7 @@ import {
   TextSpan,
 } from "#src/index.ts";
 
-const hit = {
+const hit: SearchHit = {
   chunkId: ChunkId.generate(),
   fileId: EvidenceFileId.generate(),
   path: "evidence/policies/mfa.txt",
@@ -34,7 +34,7 @@ describe("search schemas", () => {
   });
 
   test("a report holds hits with where each came from, and at most 100 of them", () => {
-    const report = {
+    const report: SearchReport = {
       engagementId: EngagementId.generate(),
       mode: "keyword",
       backend: "postings",
