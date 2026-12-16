@@ -11,7 +11,7 @@ function guarded(baseUrl: string) {
   const allowed = allowEndpoint(POLICY, { provider: "llama-cpp", baseUrl }, {});
   if (!allowed.ok) throw new Error("synthetic endpoint refused");
   const meter = newMeter();
-  return { fetch: guardedFetch(allowed.value, null, meter), meter };
+  return { fetch: guardedFetch(allowed.value, null, "bearer", meter), meter };
 }
 
 describe("guardedFetch", () => {

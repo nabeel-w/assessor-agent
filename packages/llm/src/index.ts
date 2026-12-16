@@ -8,4 +8,5 @@ export * from "#src/endpoint-host.ts";
 export * from "#src/hosted-policy.ts";
 export { DEFAULT_PARALLEL } from "#src/limiter.ts";
 export * from "#src/provider-hosts.ts";
+export * from "#src/provider-registry.ts";
 export { MAX_RESPONSE_BYTES } from "#src/transport.ts";

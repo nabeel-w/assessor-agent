@@ -1,0 +1,105 @@
+import { describe, expect, test } from "bun:test";
+import { ApiKeyEnvVar, ModelProvider } from "@aa/core";
+import { classifyEndpoint } from "#src/endpoint-host.ts";
+import { endpointIsPinnedBase, PROVIDER_HOSTS } from "#src/provider-hosts.ts";
+import {
+  authHeaders,
+  checkEmbeddingsProvider,
+  PROVIDER_REGISTRY,
+  providerProfile,
+} from "#src/provider-registry.ts";
+
+describe("PROVIDER_REGISTRY", () => {
+  test("has one row for every provider id", () => {
+    expect(Object.keys(PROVIDER_REGISTRY).sort()).toEqual([...ModelProvider.options].sort());
+  });
+
+  test("pins decision 0002's hosted base URLs and key variables", () => {
+    const pinned = Object.entries(PROVIDER_REGISTRY).flatMap(([id, row]) =>
+      row.base.kind === "pinned" ? [[id, row.base.url, row.keyVariable]] : [],
+    );
+    expect(pinned).toEqual([
+      ["openai", "https://api.openai.com/v1/", "OPENAI_API_KEY"],
+      ["anthropic", "https://api.anthropic.com/v1/", "ANTHROPIC_API_KEY"],
+      ["gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY"],
+      ["openrouter", "https://openrouter.ai/api/v1/", "OPENROUTER_API_KEY"],
+    ]);
+    expect(PROVIDER_HOSTS).toEqual({
+      openai: "api.openai.com",
+      anthropic: "api.anthropic.com",
+      gemini: "generativelanguage.googleapis.com",
+      openrouter: "openrouter.ai",
+    });
+  });
+
+  test("local server ids default to a loopback address and need no key", () => {
+    for (const id of ["llama-cpp", "ollama", "vllm"] as const) {
+      const { base, keyVariable } = providerProfile(id);
+      expect(base.kind).toBe("default");
+      if (base.kind === "default") expect(classifyEndpoint(base.url)).toBe("loopback");
+      expect(keyVariable).toBeNull();
+    }
+    expect(providerProfile("openai-compatible").base).toEqual({ kind: "user" });
+  });
+
+  test("every default key variable is one ApiKeyEnvVar accepts", () => {
+    for (const { keyVariable } of Object.values(PROVIDER_REGISTRY)) {
+      if (keyVariable !== null) expect(ApiKeyEnvVar.safeParse(keyVariable).success).toBe(true);
+    }
+  });
+
+  test("records each provider's request shape (review N10)", () => {
+    const shape = Object.fromEntries(
+      Object.entries(PROVIDER_REGISTRY).map(([id, row]) => [
+        id,
+        [row.maxTokensField, row.seed, row.jsonSchema, row.embeddings],
+      ]),
+    );
+    expect(shape).toEqual({
+      "llama-cpp": ["max_tokens", true, true, "yes"],
+      ollama: ["max_tokens", true, true, "yes"],
+      vllm: ["max_tokens", true, true, "yes"],
+      openai: ["max_completion_tokens", true, true, "yes"],
+      anthropic: ["max_tokens", false, false, "no"],
+      gemini: ["max_tokens", false, true, "yes"],
+      openrouter: ["max_tokens", false, false, "no"],
+      "openai-compatible": ["max_tokens", false, false, "if_offered"],
+    });
+  });
+
+  test("sends the key as a bearer token", () => {
+    expect(authHeaders("bearer", "sk-synthetic")).toEqual({ authorization: "Bearer sk-synthetic" });
+  });
+});
+
+describe("endpointIsPinnedBase", () => {
+  test.each([
+    ["openai", "https://api.openai.com/v1", true],
+    ["openai", "https://api.openai.com/v1/", true],
+    ["openai", "https://api.openai.com/v1/chat", false],
+    ["openai", "https://api.openai.com/", false],
+    ["anthropic", "https://api.anthropic.com/v1", true],
+    ["gemini", "https://generativelanguage.googleapis.com/v1beta/openai", true],
+    ["gemini", "https://generativelanguage.googleapis.com/v1beta", false],
+    ["openrouter", "https://openrouter.ai/api/v1", true],
+    ["openrouter", "https://openrouter.ai:8443/api/v1", false],
+    ["openai-compatible", "https://api.groq.com/openai/v1", true],
+    ["llama-cpp", "http://127.0.0.1:9999/anything", true],
+  ] as const)("%s at %s: %p", (provider, url, expected) => {
+    expect(endpointIsPinnedBase(provider, new URL(url))).toBe(expected);
+  });
+});
+
+describe("checkEmbeddingsProvider", () => {
+  test("refuses a provider with no embeddings endpoint", () => {
+    for (const id of ["anthropic", "openrouter"] as const) {
+      expect(checkEmbeddingsProvider(id)).toMatchObject({
+        ok: false,
+        error: { code: "USER_INVALID_ARGUMENT" },
+      });
+    }
+    for (const id of ["llama-cpp", "openai", "gemini", "openai-compatible"] as const) {
+      expect(checkEmbeddingsProvider(id).ok).toBe(true);
+    }
+  });
+});

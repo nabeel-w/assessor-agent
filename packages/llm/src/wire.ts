@@ -13,6 +13,7 @@ import type {
   ChatCompletionTool,
 } from "openai/resources/chat/completions";
 import { z } from "zod";
+import type { ProviderProfile } from "#src/provider-registry.ts";
 
 /**
  * The OpenAI chat-completions wire format (chat completions only, never the Responses API): the
@@ -61,29 +62,37 @@ const wireTool = (tool: LlmTool): ChatCompletionTool => ({
   },
 });
 
+/** The registry flags that shape a provider's request (`PROVIDER_REGISTRY`). */
+export type RequestShape = Pick<ProviderProfile, "jsonSchema" | "maxTokensField" | "seed">;
+
 /**
- * The request body for `request`, with `schema` as a `json_schema` response format. Throws when a
- * schema cannot be written as JSON Schema (a programmer error: a transform or a custom type).
+ * The request body for `request` in the provider's `shape`: the length cap under the field the
+ * provider reads, `seed` only where it is taken, and `schema` as a `json_schema` response format
+ * only where it is honoured. Throws when a schema cannot be written as JSON Schema (a programmer
+ * error: a transform or a custom type), whether or not the format is sent.
  */
 export function chatParams(
   request: ChatRequest,
   model: string,
   schema: z.ZodType | undefined,
+  shape: RequestShape,
 ): ChatCompletionCreateParamsBase {
   const tools = request.tools ?? [];
+  const jsonSchema = schema === undefined ? undefined : jsonSchemaOf(schema);
   return {
     model,
     messages: request.messages.map(wireMessage),
-    max_tokens: request.maxTokens ?? DEFAULT_MAX_TOKENS,
+    [shape.maxTokensField]: request.maxTokens ?? DEFAULT_MAX_TOKENS,
     temperature: request.temperature ?? DEFAULT_TEMPERATURE,
-    seed: request.seed ?? DEFAULT_SEED,
+    ...(shape.seed && { seed: request.seed ?? DEFAULT_SEED }),
     ...(tools.length > 0 && { tools: tools.map(wireTool) }),
-    ...(schema !== undefined && {
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: OUTPUT_NAME, schema: jsonSchemaOf(schema), strict: true },
-      },
-    }),
+    ...(jsonSchema !== undefined &&
+      shape.jsonSchema && {
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: OUTPUT_NAME, schema: jsonSchema, strict: true },
+        },
+      }),
   };
 }
 
