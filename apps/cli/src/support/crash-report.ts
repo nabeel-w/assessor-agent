@@ -4,11 +4,13 @@ import {
   CRASH_REPORT_FORMAT,
   CrashFrame,
   type CrashReport,
+  definedFields,
   MAX_CRASH_FRAMES,
+  only,
   REDACTED,
   reduceError,
 } from "@aa/core";
-import { definedFields, type HostInput, hostFacts, only } from "#src/support/host-facts.ts";
+import { type HostInput, hostFacts } from "#src/support/host-facts.ts";
 
 /** The facts a crash report is built from; `main.ts` passes the real ones. */
 export interface CrashContext {

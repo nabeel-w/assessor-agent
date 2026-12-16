@@ -216,6 +216,7 @@
         "@aa/core": "workspace:*",
         "@aa/search": "workspace:*",
         "@aa/store": "workspace:*",
+        "hucre": "1.4.0",
       },
     },
     "packages/sandbox": {
