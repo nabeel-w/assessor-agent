@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { LlmStreamEvent } from "@aa/core";
-import { setup, USER } from "./client-fixture.ts";
+import { collect, setup, USER } from "./client-fixture.ts";
 import { status, streamed } from "./mock-server.ts";
-
-async function collect(events: AsyncIterable<LlmStreamEvent>): Promise<LlmStreamEvent[]> {
-  const out: LlmStreamEvent[] = [];
-  for await (const event of events) out.push(event);
-  return out;
-}
 
 describe("stream", () => {
   test("yields deltas in order, then the whole reply with usage", async () => {

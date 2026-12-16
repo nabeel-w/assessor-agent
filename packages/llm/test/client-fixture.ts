@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { ApiKey, type ModelCallOutcome } from "@aa/core";
+import { ApiKey, type LlmStreamEvent, type ModelCallOutcome, type ModelEndpoint } from "@aa/core";
 import type { RetryPolicy } from "#src/call.ts";
 import { createLlmClient, type LlmClientOptions } from "#src/client.ts";
 import {
@@ -28,14 +28,12 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.stop();
 });
 
-/** A started mock server (stopped after the test) and a client for it. */
-export function setup(overrides: Partial<LlmClientOptions> = {}) {
-  const server = mockModelServer();
-  servers.push(server);
+/** A client for `endpoint` with a recording audit sink and instant retries. */
+export function connect(endpoint: ModelEndpoint, overrides: Partial<LlmClientOptions> = {}) {
   const audit = recordingSink();
   const retry = instantRetry();
   const created = createLlmClient({
-    endpoint: localEndpoint(server.baseUrl),
+    endpoint,
     apiKey: null,
     policy: { classification: "P", allowHosted: false, insecureLan: false },
     audit: audit.sink,
@@ -49,7 +47,14 @@ export function setup(overrides: Partial<LlmClientOptions> = {}) {
     audit.events.flatMap((event) =>
       event.action === "model.called" ? [event.payload.outcome] : [],
     );
-  return { server, client, audit, retry, outcomes };
+  return { client, audit, retry, outcomes };
+}
+
+/** A started mock server (stopped after the test) and a client for it. */
+export function setup(overrides: Partial<LlmClientOptions> = {}) {
+  const server = mockModelServer();
+  servers.push(server);
+  return { server, ...connect(localEndpoint(server.baseUrl), overrides) };
 }
 
 /** A second server, stopped after the test; for "never contacted" checks. */
@@ -66,3 +71,10 @@ export const plantedKey = () => {
 };
 
 export const USER = [{ role: "user" as const, content: "Synthetic question?" }];
+
+/** Every event of a stream, in order. */
+export async function collect(events: AsyncIterable<LlmStreamEvent>): Promise<LlmStreamEvent[]> {
+  const out: LlmStreamEvent[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+}
