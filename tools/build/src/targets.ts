@@ -22,9 +22,11 @@ export function isTarget(value: string): value is Target {
   return (TARGETS as readonly string[]).includes(value);
 }
 
+/** True if the target's binary runs on Windows (`host`: if this machine does). */
+export const isWindowsTarget = (target: BuildTarget): boolean =>
+  target === "host" ? process.platform === "win32" : target.startsWith("bun-windows-");
+
 /** Bun appends `.exe` to the outfile for Windows targets; callers use this to find the binary. */
 export function binaryName(target: BuildTarget, base = "aa"): string {
-  const windows =
-    target === "host" ? process.platform === "win32" : target.startsWith("bun-windows-");
-  return windows ? `${base}.exe` : base;
+  return isWindowsTarget(target) ? `${base}.exe` : base;
 }

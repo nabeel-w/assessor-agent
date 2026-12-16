@@ -61,7 +61,7 @@ Six targets, all first class. A feature is not done until it passes on all six.
 **Build rules**
 
 - Bun version pinned in `.bun-version` and `package.json` `engines` (at least 1.4.4). Upgrades are their own pull request with a full six-platform run.
-- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour. Since P2-T5 (#77) `tools/build` runs the same options through `Bun.build` in process, adding the OCR worker thread's script as a second entrypoint (`ocr-worker.js` next to the entry) and a plugin that compiles in tesseract.js-core's inlined-WASM builds (one SIMD, one plain).
+- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour. Since P2-T5 (#77) `tools/build` runs the same options through `Bun.build` in process, adding the OCR worker thread's script as a second entrypoint (`ocr-worker.js` next to the entry) and a plugin that compiles in tesseract.js-core's inlined-WASM builds (one SIMD, one plain). It is the one build runner: `bun run build:*` call it in process, and `tools/release` runs it in a child process with its own output folder and reproducible environment. The build sets `root` to the repo root and defines `import.meta.url`, `import.meta.dir` and the other module-location globals (and CommonJS `__filename`/`__dirname`) to the binary's embedded root, so no build-machine path is compiled in and two checkouts in different folders build identical binaries; product code must not depend on its own source path.
 - Do not use Bun's experimental `--aot` mode; it cannot cross-compile.
 - **No native addons (****`.node`**** files) and no ****`bun:ffi`**** in product code.** They break cross-compiling or need per-platform shared libraries. The only exception is the optional OS memory-limit helper described in the Security section, and only after a separate decision.
 - Embedded assets (ISM OSCAL snapshot, OCR language data, report templates) are added with `with { type: "file" }` imports and read through one `assets` module.
@@ -104,7 +104,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | Lint and format | Biome | 2.6.11 | MIT | One fast tool | ESLint + Prettier |
 | Type checking | TypeScript (native compiler) | 7.0.2 | Apache-2.0 | Fast `tsc` |  |
 | Tests | `bun test` + fast-check for property tests | 4.11.0 | MIT | Built in; property tests for parsers and crypto | vitest |
-| Supply chain (CI only) | `bun audit`, osv-scanner, syft (CycloneDX SBOM), minisign |  |  | All verify offline | cosign (keyless verify needs the internet) |
+| Supply chain (CI only) | `bun audit`, osv-scanner, CycloneDX SBOM from bun.lock via `tools/release` (decision 0003), minisign |  |  | All verify offline | cosign (keyless verify needs the internet) |
 
 **Fallbacks recorded, not installed**: hash-wasm 4.13.0 (Argon2id if Bun's fails on a target), @napi-rs/keyring 2.1.3 (if `Bun.secrets` fails on a target), @opentui/core 0.9.18 (if Ink is too slow on 10,000-row lists), SheetJS community tarball (if hucre fails fuzzing).
 
@@ -454,7 +454,7 @@ Goal: a signed offline bundle a pilot firm can install without internet. Exit: p
 
 | Id | Task | Package | Needs | Acceptance criteria |
 |---|---|---|---|---|
-| P7-T1 | Release pipeline: reproducible builds, macOS signing and notarisation, Windows Authenticode, minisign signatures, CycloneDX SBOM via syft, licence report | `tools/release` | P0-T4 | Two clean builds produce identical hashes (except signatures); SBOM attached |
+| P7-T1 | Release pipeline: reproducible builds, macOS signing and notarisation, Windows Authenticode, minisign signatures, CycloneDX SBOM from bun.lock (decision 0003), licence report | `tools/release` | P0-T4 | Two clean builds produce identical hashes (except signatures); SBOM attached |
 | P7-T2 | Offline bundle: six binaries, OCR pack, model setup guide for llama-server and Ollama, checksums, `aa doctor` verification of the bundle | `tools/release` | P7-T1 | Installs and verifies on all six platforms with networking off |
 | P7-T3 | Pilot support: issue intake that never includes client data, crash reports that are redacted by design | docs | P7-T2 | Pilot checklist signed off |
 

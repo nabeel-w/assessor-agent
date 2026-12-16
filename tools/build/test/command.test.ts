@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { buildConfig, ENTRY, OCR_WORKER_ENTRY, outfile } from "#src/command.ts";
 import { CORE_BUILDS, coreBuildFor, inlineTesseractWasm } from "#src/plugins.ts";
+import { buildScriptArgs, OUT_DIR_OPTION } from "#src/run.ts";
 import { binaryName, isTarget, TARGETS } from "#src/targets.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..");
@@ -36,6 +37,31 @@ describe("buildConfig", () => {
       const compile = buildConfig(target, ROOT).compile;
       expect(compile).toMatchObject({ target, outfile: join(ROOT, outfile(target)) });
     }
+  });
+
+  test("builds into another output folder when one is given", () => {
+    expect(outfile("bun-windows-arm64", "dist/release")).toBe(
+      "dist/release/bun-windows-arm64/aa.exe",
+    );
+    expect(buildConfig("bun-linux-x64", ROOT, "dist/release").compile).toMatchObject({
+      outfile: join(ROOT, "dist/release/bun-linux-x64/aa"),
+    });
+  });
+
+  test("records module paths relative to the repo root", () => {
+    expect(buildConfig("bun-linux-x64", ROOT).root).toBe(ROOT);
+  });
+
+  test("the release tool's child build runs build.ts with the folder and target", () => {
+    const args = buildScriptArgs("bun-linux-arm64", "dist/reproduce/a");
+    expect(basename(args[0] ?? "")).toBe("build.ts");
+    expect(args.slice(1)).toEqual([
+      OUT_DIR_OPTION,
+      "dist/reproduce/a",
+      "--target",
+      "bun-linux-arm64",
+    ]);
+    expect(buildScriptArgs("host", "dist").slice(1)).toEqual([OUT_DIR_OPTION, "dist", "--host"]);
   });
 
   test("host builds for this machine into dist/host", () => {

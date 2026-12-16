@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 import { CliCommand } from "@aa/core";
-import { OCR_WORKER_SOURCE } from "@aa/parse";
+import { OCR_WORKER_SPECIFIER } from "@aa/parse";
 
 /** The hidden subcommand the parse sandbox starts (BUILD-SPEC, Parser isolation). */
 export const PARSE_WORKER_COMMAND = CliCommand.enum.__parse;
@@ -43,6 +43,11 @@ export const selfParseWorkerCommand = (): [string, ...string[]] =>
  */
 export const OCR_WORKER_BUNDLED = "ocr-worker.js";
 
-/** The OCR worker script for this process: embedded in the binary, or the source file. */
+/**
+ * The OCR worker script for this process: embedded in the binary, or the source file, resolved
+ * from the entry at run time.
+ */
 export const ocrWorkerPath = (entryPath: string = Bun.main): string =>
-  isCompiledEntryPath(entryPath) ? join(dirname(entryPath), OCR_WORKER_BUNDLED) : OCR_WORKER_SOURCE;
+  isCompiledEntryPath(entryPath)
+    ? join(dirname(entryPath), OCR_WORKER_BUNDLED)
+    : Bun.resolveSync(OCR_WORKER_SPECIFIER, dirname(entryPath));

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ParseOutput } from "@aa/core";
 import { MEDIA } from "#src/media-types.ts";
-import { OCR_WORKER_SOURCE, type OcrEngine, paragraphsOf } from "#src/ocr/engine.ts";
+import { type OcrEngine, paragraphsOf } from "#src/ocr/engine.ts";
 import { ocrSegments } from "#src/ocr/image-parser.ts";
 import { OcrThread } from "#src/ocr/thread.ts";
 import { createParsers } from "#src/registry.ts";
 import { goldenPath, OCR_GOLDEN, readFixture } from "./support/fixtures.ts";
-import { parseWithOcr, readLanguageData, testOcrEngine } from "./support/ocr.ts";
+import { OCR_WORKER_SOURCE, parseWithOcr, readLanguageData, testOcrEngine } from "./support/ocr.ts";
 import { errorCode, expectOk, parseBytes } from "./support/parse.ts";
 import { drawText, encodePng } from "./support/text-image.ts";
 import { buildZip } from "./support/zip-builder.ts";

@@ -4,6 +4,12 @@
   "private": true,
   "type": "module",
   "description": "repo checks: dependency graph, network, crypto and SQL location, approved deps, licences, file size, embedded data hashes",
+  "exports": {
+    "./licence": "./src/checks/licence.ts",
+    "./lockfile": "./src/lockfile.ts",
+    "./repo": "./src/repo.ts",
+    "./sources": "./src/sources.ts"
+  },
   "imports": {
     "#src/*": "./src/*"
   }

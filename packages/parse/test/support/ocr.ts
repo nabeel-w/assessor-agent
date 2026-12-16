@@ -1,6 +1,6 @@
 import { PARSE_LIMITS, type ParseLimits, type ParseOutput, type Result } from "@aa/core";
 import { MEDIA } from "#src/media-types.ts";
-import { createOcrEngine, OCR_WORKER_SOURCE, type OcrEngine } from "#src/ocr/engine.ts";
+import { createOcrEngine, type OcrEngine } from "#src/ocr/engine.ts";
 import { parseFileBytes, parseLeaves } from "#src/registry.ts";
 
 /** The OCR pack's language data as installed (a devDependency here; embedded by @aa/assets). */
@@ -8,6 +8,9 @@ const LANGUAGE_DATA = Bun.resolveSync(
   "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz",
   import.meta.dir,
 );
+
+/** The OCR worker script in this package, for running from source. */
+export const OCR_WORKER_SOURCE = Bun.resolveSync("#src/ocr/ocr-worker.ts", import.meta.dir);
 
 export const readLanguageData = async (): Promise<Uint8Array> =>
   new Uint8Array(await Bun.file(LANGUAGE_DATA).arrayBuffer());

@@ -21,11 +21,24 @@ export const MEDIA = {
 } as const satisfies Record<string, MediaType>;
 
 /**
+ * The zip-based document types, each with the part that marks it beside `[Content_Types].xml`;
+ * the folder that part is in holds the type's own parts. Sniffing (`sniff.ts`), the zip check
+ * before a leaf (`ZIP_FAMILY`) and the part filter (`ooxml-parts.ts`) all read this one table, so
+ * a zip-based type the sniffer learns gets the other two with it.
+ */
+export const ZIP_DOCUMENTS: readonly { readonly mediaType: MediaType; readonly marker: string }[] =
+  [
+    { mediaType: MEDIA.docx, marker: "word/document.xml" },
+    { mediaType: MEDIA.xlsx, marker: "xl/workbook.xml" },
+    { mediaType: MEDIA.pptx, marker: "ppt/presentation.xml" },
+  ];
+
+/**
  * Types whose files are zips read by a leaf parser (JSZip under mammoth and hucre), not by the
  * zip walker. Before a leaf of one of these runs, the file passes the walker's zip checks
- * (`verifyZipContainer`). Any zip-based type that gets a leaf parser belongs here.
+ * (`verifyZipContainer`); so does any other leaf input that starts with a zip signature.
  */
-export const ZIP_FAMILY: ReadonlySet<MediaType> = new Set([MEDIA.docx, MEDIA.xlsx, MEDIA.pptx]);
+export const ZIP_FAMILY: ReadonlySet<MediaType> = new Set(ZIP_DOCUMENTS.map((d) => d.mediaType));
 
 /**
  * Images the OCR pack reads (`ocr/image-parser.ts`). Without the pack, a file of one of these

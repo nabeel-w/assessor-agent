@@ -7,7 +7,7 @@ export { MEDIA, mediaTypeForName } from "#src/media-types.ts";
  */
 export {
   createOcrEngine,
-  OCR_WORKER_SOURCE,
+  OCR_WORKER_SPECIFIER,
   type OcrEngine,
   type OcrEngineOptions,
 } from "#src/ocr/engine.ts";

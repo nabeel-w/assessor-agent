@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { err, ok, type Result } from "@aa/core";
 import { PARSE_ERRORS } from "#src/errors.ts";
 import { OcrThread } from "#src/ocr/thread.ts";
@@ -24,12 +23,15 @@ export interface OcrEngine {
 export interface OcrEngineOptions {
   /** The gzip-compressed `eng.traineddata` (tessdata best_int), as embedded in the binary. */
   readonly languageData: Uint8Array;
-  /** The worker script: `OCR_WORKER_SOURCE` from source, its bundled copy in the binary. */
+  /** The worker script: `OCR_WORKER_SPECIFIER` resolved from source, its bundled copy in the binary. */
   readonly workerPath: string;
 }
 
-/** The OCR worker script in this package, for running from source. */
-export const OCR_WORKER_SOURCE = join(import.meta.dir, "ocr-worker.ts");
+/**
+ * The OCR worker script's module specifier, resolved at run time when running from source. Not a
+ * path from `import.meta`: the bundler would compile the build machine's path into the binary.
+ */
+export const OCR_WORKER_SPECIFIER = "@aa/parse/ocr-worker";
 
 const LANGUAGE = "eng";
 /** Tesseract's `OEM.LSTM_ONLY`: the LSTM recogniser, the only one in the bundled data. */

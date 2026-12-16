@@ -6,6 +6,7 @@
   "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
   "exports": {
     ".": "./src/index.ts",
+    "./ocr-worker": "./src/ocr/ocr-worker.ts",
     "./testing": "./test/support/testing.ts"
   },
   "imports": {

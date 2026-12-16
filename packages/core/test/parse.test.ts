@@ -45,8 +45,20 @@ describe("parse schemas", () => {
     );
   });
 
-  test("EntryName takes relative paths and refuses traversal, roots, drives, controls and blanks", () => {
-    const fine = ["a.txt", "docs/policy v2.txt", "café/ü.md", "a..b.txt", "...txt", "a\u00a0b"];
+  test("EntryName takes relative paths with any spacing; refuses traversal, roots, drives, controls and blanks", () => {
+    const fine = [
+      "a.txt",
+      "docs/policy v2.txt",
+      "café/ü.md",
+      "a..b.txt",
+      "...txt",
+      "a\u00a0b",
+      "Security  Policy.docx",
+      "folder /a.txt",
+      " a",
+      "a\u00a0\u00a0b.pdf",
+      "報告書  最終.docx",
+    ];
     for (const ok of fine) {
       expect(EntryName.safeParse(ok).success).toBe(true);
     }
@@ -85,13 +97,12 @@ describe("parse schemas", () => {
       "a\u115fb",
       "a\uffa0b",
       "a\u2800b", // Braille blank
-      `invoice.pdf${" ".repeat(60)}.exe`,
-      "a  b",
-      "a\u3000\u3000b",
-      " a",
-      "a ",
-      "dir /a",
-      "\u00a0a",
+      "...",
+      ".. /a",
+      "a/. .",
+      " ",
+      "a/\u3000\u3000",
+      "\uff0e\u00a0\uff0e/a",
     ];
     for (const name of bad) expect(EntryName.safeParse(name).success).toBe(false);
   });
@@ -109,6 +120,9 @@ describe("parse schemas", () => {
     const tooDeep = Array.from({ length: PARSE_LIMITS.maxNestingDepth + 1 }, () => "a.zip");
     expect(ParsedEntry.safeParse({ ...entry, path: tooDeep }).success).toBe(false);
     expect(ParsedEntry.safeParse({ ...entry, status: "skipped" }).success).toBe(false);
+    const withheld = { ...entry, path: ["a.zip", "entry-2"], nameWithheld: true };
+    expect(ParsedEntry.safeParse(withheld).success).toBe(true);
+    expect(ParsedEntry.safeParse({ ...withheld, nameWithheld: false }).success).toBe(false);
     const refused = { ...entry, status: "refused" };
     expect(ParsedEntry.safeParse(refused).success).toBe(true);
     expect(ParsedEntry.safeParse({ ...refused, sizeBytes: 1 }).success).toBe(false);

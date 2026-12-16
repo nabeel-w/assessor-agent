@@ -10,14 +10,15 @@ export interface MsgSpec {
   readonly attachments?: readonly { readonly name: string; readonly data: Uint8Array }[];
 }
 
-interface Node {
+/** One storage or stream of a compound file, with what it holds. */
+export interface Node {
   readonly name: string;
   readonly type: TypeEnum;
   readonly data?: Uint8Array;
   readonly children?: readonly Node[];
 }
 
-const unicode = (tag: string, text: string): Node => ({
+export const unicode = (tag: string, text: string): Node => ({
   name: `__substg1.0_${tag}001F`,
   type: TypeEnum.DOCUMENT,
   data: new Uint8Array(Buffer.from(text, "utf16le")),
@@ -43,6 +44,9 @@ function flatten(root: Node) {
   return entries;
 }
 
+/** Writes a compound file with `root` as its root storage, with msgreader's own CFB writer. */
+export const burnTree = (root: Node): Uint8Array => burn(flatten(root));
+
 /** Builds a `.msg` (a compound file) in memory with msgreader's own CFB writer. */
 export function buildMsg(spec: MsgSpec): Uint8Array {
   const fields: [string, string | undefined][] = [
@@ -61,16 +65,14 @@ export function buildMsg(spec: MsgSpec): Uint8Array {
       ],
     }),
   );
-  return burn(
-    flatten({
-      name: "Root Entry",
-      type: TypeEnum.ROOT,
-      children: [
-        ...fields.flatMap(([tag, text]) => (text === undefined ? [] : [unicode(tag, text)])),
-        ...attachments,
-      ],
-    }),
-  );
+  return burnTree({
+    name: "Root Entry",
+    type: TypeEnum.ROOT,
+    children: [
+      ...fields.flatMap(([tag, text]) => (text === undefined ? [] : [unicode(tag, text)])),
+      ...attachments,
+    ],
+  });
 }
 
 /**
@@ -108,5 +110,23 @@ export function sharedChainMsg(copies: number, size: number): Uint8Array {
   const [first, ...rest] = directoryEntries(bytes, "__substg1.0_37010102");
   for (const at of rest)
     view.setUint32(at + 0x74, view.getUint32((first as number) + 0x74, true), true);
+  return bytes;
+}
+
+/**
+ * A `.msg` whose header claims 2^31 FAT sectors behind a DIFAT chain of one sector that names
+ * itself as the next: a reader that trusts the header's counts walks that loop until it runs out
+ * of memory.
+ */
+export function difatLoopMsg(): Uint8Array {
+  const msg = buildMsg({ subject: "s", body: "b" });
+  const loop = msg.byteLength / 512 - 1; // the sector appended below
+  const bytes = new Uint8Array(msg.byteLength + 512);
+  bytes.set(msg);
+  const view = new DataView(bytes.buffer);
+  view.setInt32(msg.byteLength + 127 * 4, loop, true); // every slot names sector 0; next: itself
+  view.setUint32(0x2c, 0x7fffffff, true);
+  view.setUint32(0x44, loop, true);
+  view.setUint32(0x48, 0x7fffffff, true);
   return bytes;
 }

@@ -100,19 +100,27 @@ describe(".eml", () => {
     expect(entry?.segments[0]?.text).toContain("Synthetic body line.");
   });
 
-  test("refuses an attachment whose file name climbs out of its folder", async () => {
+  test("withholds an attachment name that climbs out of its folder, and reads the file", async () => {
     const eml = sampleEml({ name: "../../evil.txt", type: "text/plain", bytes: encode("x") });
     expect(expectOk(await parseBytes(eml)).entries).toEqual([
-      { path: ["entry-1"], status: "refused", mediaType: MEDIA.unknown, segments: [] },
+      {
+        path: ["entry-1"],
+        nameWithheld: true,
+        status: "parsed",
+        mediaType: MEDIA.text,
+        sizeBytes: 1,
+        segments: [{ text: "x", lineStart: 1, lineEnd: 1 }],
+      },
     ]);
   });
 
-  test("refuses attachment names that show as something they are not", async () => {
+  test("withholds attachment names that show as something they are not", async () => {
     const names = ["invoice\u202efdp.exe", "a\u0085b.txt", "a\u2066b\u2069.txt", "a\u200bb.txt"];
     for (const name of [...names, "a\u2028b.txt"]) {
       const encoded = `=?UTF-8?B?${Buffer.from(name).toString("base64")}?=`;
       const eml = sampleEml({ name: encoded, type: "text/plain", bytes: encode("x") });
-      expect(expectOk(await parseBytes(eml)).entries?.[0]?.status).toBe("refused");
+      const [entry] = expectOk(await parseBytes(eml)).entries ?? [];
+      expect(entry).toMatchObject({ path: ["entry-1"], nameWithheld: true, status: "parsed" });
     }
   });
 
