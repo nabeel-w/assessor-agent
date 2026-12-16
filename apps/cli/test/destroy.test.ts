@@ -108,13 +108,18 @@ describe("aa destroy (SR-13)", () => {
   });
 
   test("files left by an earlier destroy are removed by running it again", async () => {
-    const { world, id, destroy } = await created();
+    const { world, report, id, destroy } = await created();
     const first = DestroyReport.parse(JSON.parse((await destroy()).stdout));
-    // As if removing the folder had failed after the keys were erased.
+    // As if the folder had come back after the keys, and the pin, were erased.
     const leftover = join(world.dataRoot, "engagements", id);
     await mkdir(join(leftover, "audit"), { recursive: true });
     await writeFile(join(leftover, "db.sqlite"), "ciphertext");
-    const again = await destroy(["--yes"], { env: {} });
+    // The pin is gone with the rest, so the kept record is checked against the key init printed.
+    const noKey = await destroy(["--yes"], { env: {} });
+    expect(noKey.stdout).toContain("pass --public-key with the key aa init printed");
+    expect(await engagementFolders(world.dataRoot)).toEqual([id]);
+    const publicKey = ["--public-key", report.auditPublicKey];
+    const again = await destroy(["--yes", ...publicKey], { env: {} });
     expect(again.code).toBe(0);
     expect(DestroyReport.parse(JSON.parse(again.stdout))).toEqual(first);
     expect(await engagementFolders(world.dataRoot)).toEqual([]);
@@ -123,11 +128,11 @@ describe("aa destroy (SR-13)", () => {
   });
 
   test("a malformed record from an earlier destroy is not trusted", async () => {
-    const { world, id, destroy } = await created();
+    const { world, report, id, destroy } = await created();
     const { recordPath } = DestroyReport.parse(JSON.parse((await destroy()).stdout));
     await writeFile(recordPath, "{}");
     await mkdir(join(world.dataRoot, "engagements", id), { recursive: true });
-    const again = await destroy();
+    const again = await destroy(["--yes", "--public-key", report.auditPublicKey]);
     expect(jsonErrorCode(again)).toBe("SECURITY_TAMPER_DETECTED");
   });
 

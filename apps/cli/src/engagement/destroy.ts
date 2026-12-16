@@ -28,6 +28,7 @@ import {
   type EngagementPaths,
   engagementPaths,
   readDestructionRecord,
+  readManifest,
   removeDestructionRecord,
   removeEngagementFolder,
   setAsideManifest,
@@ -39,7 +40,7 @@ import { readPinnedAuditKey } from "#src/engagement/pin.ts";
 import { type EngagementDeps, type UnlockedKeys, unlockKeys } from "#src/engagement/session.ts";
 
 const UNFINISHED =
-  "The engagement is past the point of no return and its destruction record is kept, but erasing it did not finish: run aa destroy again";
+  "The engagement is past the point of no return and its destruction record is kept, but erasing it did not finish: run aa destroy again (with --public-key and the key aa init printed, where no OS keychain pins it)";
 const unfinished = (cause: AaError) => aaError("INTERNAL_IO", UNFINISHED, cause);
 const notSetAside = (cause: AaError) =>
   aaError(
@@ -47,9 +48,23 @@ const notSetAside = (cause: AaError) =>
     "Not destroyed: engagement.toml could not be set aside, so the record was withdrawn; the passphrase and the recovery code still unlock it (the OS keychain may no longer)",
     cause,
   );
+const notWithdrawn = (cause: AaError) =>
+  aaError(
+    "INTERNAL_IO",
+    "Not destroyed, and the destruction record could not be withdrawn: it is still kept next to the live engagement, and the next aa unlock removes it; the passphrase and the recovery code still unlock the engagement (the OS keychain may no longer)",
+    cause,
+  );
 const OTHER_RECORD = aaError(
   "SECURITY_TAMPER_DETECTED",
   "The destruction record is another engagement's",
+);
+const NO_TRUSTED_KEY = aaError(
+  "USER_INVALID_ARGUMENT",
+  "A destruction record is kept for this engagement, but no audit key is pinned in the OS keychain to check it against: pass --public-key with the key aa init printed to finish the erase",
+);
+const OTHER_PUBLIC_KEY = aaError(
+  "USER_INVALID_ARGUMENT",
+  "--public-key is not this engagement's audit public key",
 );
 const auditWarning = (status: string) =>
   `aa: warning: the audit log was ${status} when the engagement was destroyed; the destruction record says so\n`;
@@ -61,11 +76,22 @@ const PAST_NO_RETURN: ReadonlySet<AaErrorCode> = new Set(["USER_NOT_FOUND", "SEC
 const keychainDone = (result: Result<unknown>): Result<void> =>
   result.ok || isKeychainUnavailable(result.error) ? ok(undefined) : result;
 
-/** The audit log's state, as verify finds it against the engagement's own key, signed. */
+/** `aa destroy`'s options: the secret to unlock with, and the trusted audit key if given. */
+export interface DestroyOptions {
+  readonly recovery: boolean;
+  /** `--public-key`: what a re-run checks the kept record against where nothing is pinned. */
+  readonly publicKey: Uint8Array | undefined;
+}
+
+/**
+ * The audit log's state, as verify finds it against the engagement's own key, signed. A
+ * `--public-key` that is not that key is refused before anything is written.
+ */
 async function signRecord(
   dataRoot: string,
   { manifest }: LoadedManifest,
   keys: UnlockedKeys,
+  given: Uint8Array | undefined,
   deps: EngagementDeps,
 ): Promise<Result<{ record: DestructionRecord; signer: AuditSigner }>> {
   const root = keys.session.rootKey();
@@ -73,6 +99,7 @@ async function signRecord(
   const signer = await openAuditSigningKey(root.value, manifest.id, manifest.auditKey);
   if (!signer.ok) return signer;
   const publicKey = signer.value.publicKey;
+  if (given !== undefined && given.toHex() !== publicKey.toHex()) return err(OTHER_PUBLIC_KEY);
   const audit = await verifyAuditLog(dataRoot, manifest.id, { publicKey });
   if (!audit.ok) return audit;
   const record = await signDestructionRecord(signer.value, {
@@ -126,40 +153,63 @@ async function finishErase(
 }
 
 /**
- * The record an earlier destroy kept, checked: signed by the pinned audit key when one is pinned,
- * else by the key it names, and for this engagement. Null when there is none.
+ * The record an earlier destroy kept, checked against every trusted copy of the audit key: the
+ * one pinned in the keychain and `--public-key`. A record that only verifies with the key it
+ * names proves nothing (anyone can sign one), so with neither it is refused, and so is a pin that
+ * could not be read (fail closed): only "no keychain here" or "no entry" count as no pin.
  */
 async function keptRecord(
-  dataRoot: string,
+  text: string,
   engagementId: EngagementId,
+  given: Uint8Array | undefined,
   keyStore: KeyStorePort,
-): Promise<Result<DestructionRecord | null>> {
-  const text = await readDestructionRecord(dataRoot, engagementId);
-  if (!text.ok) return text;
-  if (text.value === null) return ok(null);
-  const pinned = await readPinnedAuditKey(keyStore, engagementId);
+): Promise<Result<DestructionRecord>> {
+  const pinned = await readPinnedAuditKey(keyStore, engagementId, { failClosed: true });
   if (!pinned.ok) return pinned;
-  const record = await checkDestructionRecord(text.value, pinned.value);
+  let record: Result<DestructionRecord> = err(NO_TRUSTED_KEY);
+  for (const key of [pinned.value, given]) {
+    if (key === undefined) continue;
+    record = await checkDestructionRecord(text, key);
+    if (!record.ok) return record;
+  }
   if (!record.ok) return record;
   return record.value.engagementId === engagementId ? record : err(OTHER_RECORD);
 }
 
 /**
- * An engagement past the point of no return: its manifest set aside or no longer parsing, and a
- * valid destruction record kept. Finishes the erase; null when there is no record, so the
- * engagement is unknown (or its manifest is simply broken) and the load error stands.
+ * True when no live manifest is left at `engagement.toml`: none (shredded, or set aside to
+ * `engagement.toml.destroying`), or one that is all zeros (overwritten by an earlier destroy that
+ * stopped before its unlink). A manifest that merely does not parse is not erased: that is a
+ * broken engagement, which no destruction record, however valid, may erase without a secret.
+ */
+async function manifestErased(paths: EngagementPaths): Promise<Result<boolean>> {
+  const text = await readManifest(paths);
+  if (!text.ok) return text;
+  return ok(text.value === null || /^\0*$/.test(text.value));
+}
+
+/**
+ * An engagement past the point of no return: no live manifest left (set aside, shredded or all
+ * zeros) and a destruction record kept that verifies against a trusted copy of the audit key.
+ * Finishes the erase with no secret. Null when there is no record, or a manifest is still there,
+ * so the engagement is unknown or simply broken, and the load error stands.
  */
 async function finishEarlierDestroy(
   dataRoot: string,
   engagementId: string,
+  given: Uint8Array | undefined,
   deps: EngagementDeps,
 ): Promise<Result<DestroyReport> | null> {
   const id = EngagementId.safeParse(engagementId);
   const paths = engagementPaths(dataRoot, engagementId);
   const recordPath = destructionRecordPath(dataRoot, engagementId);
   if (!id.success || !paths.ok || !recordPath.ok) return null;
-  const record = await keptRecord(dataRoot, id.data, deps.keyStore);
-  if (!record.ok || record.value === null) return record.ok ? null : record;
+  const text = await readDestructionRecord(dataRoot, id.data);
+  if (!text.ok || text.value === null) return text.ok ? null : text;
+  const erased = await manifestErased(paths.value);
+  if (!erased.ok || !erased.value) return erased.ok ? null : erased;
+  const record = await keptRecord(text.value, id.data, given, deps.keyStore);
+  if (!record.ok) return record;
   // The KEK again: the earlier run may have stopped before or while erasing it.
   const kek = await eraseKek(id.data, deps.keyStore);
   const finished = kek.ok
@@ -178,10 +228,11 @@ async function destroyUnlocked(
   dataRoot: string,
   loaded: LoadedManifest,
   keys: UnlockedKeys,
+  given: Uint8Array | undefined,
   deps: EngagementDeps,
 ): Promise<Result<DestroyReport>> {
   const { manifest, paths } = loaded;
-  const signed = await signRecord(dataRoot, loaded, keys, deps);
+  const signed = await signRecord(dataRoot, loaded, keys, given, deps);
   if (!signed.ok) return signed;
   const { record, signer } = signed.value;
   const recordPath = await keepRecord(dataRoot, record, signer.publicKey);
@@ -189,8 +240,9 @@ async function destroyUnlocked(
   const kek = await eraseKek(manifest.id, deps.keyStore);
   const setAside = kek.ok ? await setAsideManifest(paths) : kek;
   if (!setAside.ok) {
-    await removeDestructionRecord(dataRoot, manifest.id);
-    return err(kek.ok ? notSetAside(setAside.error) : setAside.error);
+    const withdrawn = await removeDestructionRecord(dataRoot, manifest.id);
+    if (!withdrawn.ok) return err(notWithdrawn(setAside.error));
+    return kek.ok ? err(notSetAside(setAside.error)) : setAside;
   }
   const finished = await finishErase(manifest.id, paths, deps);
   if (!finished.ok) return finished;
@@ -206,26 +258,27 @@ async function destroyUnlocked(
  * removes the files. Copies of `engagement.toml` made before (backups, snapshots, old SSD blocks)
  * are out of its reach: with the passphrase or the recovery code they still open any surviving
  * copy of the data. Once past the point of no return the record is never withdrawn, and a run
- * on an engagement whose manifest is set aside or broken finishes the erase when a valid record
- * is kept.
+ * on an engagement whose manifest is set aside, shredded or zeroed finishes the erase when the
+ * kept record verifies against the pinned audit key or `--public-key`.
  */
 export async function destroyEngagement(
   dataRoot: string,
   engagementId: string,
-  recovery: boolean,
+  options: DestroyOptions,
   deps: EngagementDeps,
 ): Promise<Result<DestroyReport>> {
+  const { recovery, publicKey } = options;
   const loaded = await loadManifest(dataRoot, engagementId);
   if (!loaded.ok) {
     const earlier = PAST_NO_RETURN.has(loaded.error.code)
-      ? await finishEarlierDestroy(dataRoot, engagementId, deps)
+      ? await finishEarlierDestroy(dataRoot, engagementId, publicKey, deps)
       : null;
     return earlier ?? loaded;
   }
   const keys = await unlockKeys(loaded.value.manifest, recovery ? "recovery" : "passphrase", deps);
   if (!keys.ok) return keys;
   try {
-    return await destroyUnlocked(dataRoot, loaded.value, keys.value, deps);
+    return await destroyUnlocked(dataRoot, loaded.value, keys.value, publicKey, deps);
   } finally {
     keys.value.session.lock();
   }

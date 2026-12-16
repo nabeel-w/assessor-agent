@@ -118,18 +118,25 @@ const INSECURE_LAN_WARNING =
 
 /**
  * TLS for any host but this machine (BUILD-SPEC, `packages/llm` contract): plain http to a LAN
- * host needs `--insecure-lan`, with a warning, and the choice is audited at creation.
+ * host needs `--insecure-lan`, with a warning, and the choice is audited at creation. True when
+ * the endpoint uses that allowance (plain http, not loopback); `--insecure-lan` given for https or
+ * loopback allows nothing, so it is not recorded as used.
  */
 function checkTransport(
   url: ModelEndpointUrl,
   insecureLan: boolean,
   deps: WizardDeps,
-): Result<void> {
-  if (new URL(url).protocol === "https:" || classifyEndpoint(url) === "loopback")
-    return ok(undefined);
+): Result<boolean> {
+  if (new URL(url).protocol === "https:" || classifyEndpoint(url) === "loopback") return ok(false);
   if (!insecureLan) return err(NEEDS_TLS);
   deps.warn(INSECURE_LAN_WARNING);
-  return ok(undefined);
+  return ok(true);
+}
+
+/** The endpoint, and whether it is plain http to a LAN host that `--insecure-lan` allowed. */
+interface EndpointAnswer {
+  readonly endpoint: ModelEndpointUrl;
+  readonly insecureLan: boolean;
 }
 
 /** The endpoint, parsed and passed through the hosted-provider gate (Amendment A1) and TLS. */
@@ -137,7 +144,7 @@ async function askEndpoint(
   options: InitOptions,
   classification: Classification,
   deps: WizardDeps,
-): Promise<Result<ModelEndpointUrl>> {
+): Promise<Result<EndpointAnswer>> {
   const text = await answer(
     options.endpoint,
     deps,
@@ -151,7 +158,7 @@ async function askEndpoint(
   const gate = checkHostedEndpoint({ classification, allowHosted: false }, url.data);
   if (!gate.ok) return gate;
   const transport = checkTransport(url.data, options.insecureLan === true, deps);
-  return transport.ok ? ok(url.data) : transport;
+  return transport.ok ? ok({ endpoint: url.data, insecureLan: transport.value }) : transport;
 }
 
 /**
@@ -195,8 +202,7 @@ export async function askInitAnswers(
     name: name.value,
     classification: classification.value,
     ismVersion: ismVersion.value,
-    endpoint: endpoint.value,
-    insecureLan: options.insecureLan === true,
+    ...endpoint.value,
     passphrase: passphrase.value,
     recovery: recovery.value,
   });

@@ -148,6 +148,10 @@ describe("the aa init wizard (FR-1)", () => {
       insecureLan: true,
     });
     expect(await created(DEFAULT_ENDPOINT)).toMatchObject({ insecureLan: false });
+    // The flag allows nothing over https or to loopback, so it is not recorded as used there.
+    for (const endpoint of ["https://10.0.0.5/v1", DEFAULT_ENDPOINT]) {
+      expect(await created(endpoint, "--insecure-lan")).toMatchObject({ insecureLan: false });
+    }
     const warned = await world.run([
       "init",
       "--name",

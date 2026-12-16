@@ -40,7 +40,8 @@ export const AuditEvent = z.discriminatedUnion("action", [
   /**
    * `aa init` (FR-1): the choices it stored. The name is the client's, so the payload is sealed.
    * The endpoint is here so the one in `engagement.toml` is checked against it at every unlock,
-   * and `insecureLan` records the choice to allow plain http to a LAN host (BUILD-SPEC, `--insecure-lan`).
+   * and `insecureLan` records that it is plain http to a LAN host, allowed by `--insecure-lan`
+   * (BUILD-SPEC); it is false for https or loopback, even when the flag was passed.
    */
   event(
     "engagement.created",
@@ -54,6 +55,12 @@ export const AuditEvent = z.discriminatedUnion("action", [
   ),
   event("engagement.unlocked", z.strictObject({ via: UnlockMethod })),
   event("engagement.locked", z.strictObject({ reason: LockReason })),
+  /**
+   * An unlock found a destruction record kept for this engagement, whose manifest still loads, and
+   * removed it: a destroy stopped before its point of no return and could not withdraw it. Left
+   * there, it would let a later re-run finish an erase that never began.
+   */
+  event("destroy.record_removed", z.strictObject({})),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

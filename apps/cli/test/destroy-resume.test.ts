@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { join } from "node:path";
-import { checkDestructionRecord } from "@aa/audit";
 import { aaError, DestroyReport, err, type KeyStorePort, UnlockReport } from "@aa/core";
 import { auditKeyPinEntryName, kekEntryName } from "@aa/crypto";
-import { readDestructionRecord } from "@aa/store";
-import { engagementFolders, jsonErrorCode, newWorld } from "./engagement-support.ts";
+import {
+  created,
+  failing,
+  SET_ASIDE,
+  stoppedAfterOverwrite,
+  UNFINISHED,
+} from "./destroy-support.ts";
+import { engagementFolders, jsonErrorCode } from "./engagement-support.ts";
 
 /**
  * `aa destroy` past its point of no return (review of #108, B1): setting `engagement.toml` aside.
@@ -13,48 +18,9 @@ import { engagementFolders, jsonErrorCode, newWorld } from "./engagement-support
  * is never withdrawn, and a re-run finishes from what is left, checking the kept record first.
  */
 
-const SET_ASIDE = "engagement.toml.destroying";
-const UNFINISHED = "erasing it did not finish: run aa destroy again";
-
-const failing = (code: string) => Promise.reject(Object.assign(new Error("synthetic"), { code }));
-
 afterEach(() => {
   mock.restore();
 });
-
-/** A new engagement, `aa destroy --json` on it, and what is on disk and in the keychain. */
-async function created(options: { keychain?: boolean } = {}) {
-  const world = await newWorld(options);
-  const report = await world.init();
-  const id = report.engagementId;
-  const destroy = (overrides = {}, args: readonly string[] = []) =>
-    world.run(["destroy", "--engagement", id, "--yes", "--json", ...args], overrides);
-  const manifest = join(report.path, "engagement.toml");
-  const record = async () => {
-    const text = await readDestructionRecord(world.dataRoot, id);
-    if (!text.ok || text.value === null) return null;
-    const publicKey = Uint8Array.fromBase64(report.auditPublicKey);
-    const checked = await checkDestructionRecord(text.value, publicKey);
-    return checked.ok ? checked.value : null;
-  };
-  const gone = async () => {
-    expect(await engagementFolders(world.dataRoot)).toEqual([]);
-    expect(await world.keyStore.get(kekEntryName(id))).toEqual({ ok: true, value: null });
-    expect(await world.keyStore.get(auditKeyPinEntryName(id))).toEqual({ ok: true, value: null });
-  };
-  return { world, report, id, destroy, manifest, record, gone };
-}
-
-/** Destroys with the unlink of the set-aside manifest failing, as `chattr +a` makes it. */
-async function stoppedAfterOverwrite(engagement: Awaited<ReturnType<typeof created>>) {
-  const realRm = fsp.rm;
-  spyOn(fsp, "rm").mockImplementation((path, options) =>
-    String(path).endsWith(SET_ASIDE) ? failing("EPERM") : realRm(path, options),
-  );
-  const result = await engagement.destroy();
-  mock.restore();
-  return result;
-}
 
 describe("aa destroy past its point of no return", () => {
   test("an unlink that fails after the overwrite keeps the record, and a re-run finishes", async () => {
@@ -139,7 +105,7 @@ describe("aa destroy past its point of no return", () => {
     await gone();
   });
 
-  test("a re-run checks the kept record against the pinned key and the engagement id", async () => {
+  test("a re-run checks the kept record against the pinned key or --public-key", async () => {
     for (const keychain of [true, false]) {
       const engagement = await created({ keychain });
       await stoppedAfterOverwrite(engagement);
@@ -154,14 +120,12 @@ describe("aa destroy past its point of no return", () => {
       ]);
       const { recordPath } = DestroyReport.parse(JSON.parse(otherRun.stdout));
       expect(await engagement.record()).not.toBeNull();
-      const ourPath = join(engagement.world.dataRoot, "destroyed", `${engagement.id}.json`);
-      await Bun.write(ourPath, await Bun.file(recordPath).text());
-      const again = await engagement.destroy({ env: {} });
+      await Bun.write(engagement.recordFile, await Bun.file(recordPath).text());
+      // Headless, nothing is pinned: the key aa init printed is what the record is checked against.
+      const args = keychain ? [] : engagement.publicKeyArgs;
+      const again = await engagement.destroy({ env: {} }, args);
       expect(jsonErrorCode(again)).toBe("SECURITY_TAMPER_DETECTED");
-      // With a pin, the key is checked first; with none, only the engagement id can tell.
-      expect(again.stdout).toContain(
-        keychain ? "signed with a key other than the one given" : "another engagement's",
-      );
+      expect(again.stdout).toContain("signed with a key other than the one given");
       expect(await engagementFolders(engagement.world.dataRoot)).toEqual([engagement.id]);
     }
   });

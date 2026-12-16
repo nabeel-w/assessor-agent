@@ -47,6 +47,7 @@ describe("the audit table", () => {
       },
       "engagement.unlocked": { via: "recovery" },
       "engagement.locked": { reason: "manual" },
+      "destroy.record_removed": {},
       "audit.resealed": { entries: 1, signedEntries: 1, signedHead: "a".repeat(64) },
     };
     const sizes = new Set<string>();
