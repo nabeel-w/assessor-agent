@@ -39,10 +39,18 @@ const CANARY = {
   at: "2031-07-19T13:57:24.681Z",
   actor: "assessor",
   action: "engagement.created",
+  suppliedBy: "CANARY-supplier-Acme-ISSO-64b0",
+  parseFailure: "watchdog_unavailable",
+  entries: "CANARY-inner-entry-a07d.txt",
+  entryPath: "CANARY-chunk-entry-path-19fe.txt",
+  /** A file's label is one of five two-letter codes: too short to scan for, so not scanned. */
+  label: "TS",
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
 } as const;
-const CANARIES = Object.values(CANARY).map(String);
+const CANARIES = Object.entries(CANARY)
+  .filter(([field]) => field !== "label")
+  .map(([, value]) => String(value));
 
 async function plantedStore() {
   const { store, session } = await newStore();
@@ -52,9 +60,18 @@ async function plantedStore() {
     sha256: CANARY.sha256,
     mediaType: CANARY.mediaType,
     sizeBytes: CANARY.sizeBytes,
+    label: CANARY.label,
+    suppliedBy: CANARY.suppliedBy,
+    parseStatus: "failed" as const,
+    parseFailure: CANARY.parseFailure,
+    entries: [{ path: [CANARY.entries], status: "parsed" as const, mediaType: "text/plain" }],
   };
   const { text, page, lineStart, lineEnd, cellRange, tokens } = CANARY;
-  const chunk = { ...chunkRecord(evidence.id, text), page, lineStart, lineEnd, cellRange, tokens };
+  const chunk = {
+    ...chunkRecord(evidence.id, text),
+    entryPath: [CANARY.entryPath],
+    ...{ page, lineStart, lineEnd, cellRange, tokens },
+  };
   unwrap(await store.insert(ENGAGEMENT_TABLE, engagement));
   unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
   unwrap(await store.insert(CHUNKS_TABLE, chunk));

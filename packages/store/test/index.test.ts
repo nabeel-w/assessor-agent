@@ -11,6 +11,7 @@ test("index exports the store, the layout, the tables other than audit and the m
     "ENGAGEMENT_TABLE",
     "EVIDENCE_FILES_TABLE",
     "CHUNKS_TABLE",
+    "INGEST_ATTEMPTS_TABLE",
     "openSealedReader",
   ]) {
     expect(store).toHaveProperty(name);

@@ -15,6 +15,10 @@ on:
   push:
     branches: [staging, main]
   workflow_dispatch:
+  # Nightly, with the slow checks (BUILD-SPEC Testing: memory budget, nightly). GitHub runs a
+  # schedule on the default branch only.
+  schedule:
+    - cron: "17 16 * * *"
 
 # One run per ref; a newer push to a pull request cancels the older run.
 concurrency:
@@ -46,7 +50,12 @@ jobs:
           restore-keys: bun-install-${{ runner.os }}-
       # Package decisions: install only what the committed lockfile pins.
       - run: bun install --frozen-lockfile
+      # The nightly and manual runs also run the slow checks (AA_SLOW_TESTS): the 500-file ingest
+      # memory budget (BUILD-SPEC Testing: memory budget, nightly). Pull requests and pushes skip
+      # them.
       - run: bun run verify
+        env:
+          AA_SLOW_TESTS: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
 
   build:
     name: build (all targets)
