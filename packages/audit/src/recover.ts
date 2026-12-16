@@ -5,6 +5,7 @@ import {
   err,
   GENESIS_AUDIT_ACTION,
   ok,
+  type ProviderConfig,
   type Result,
 } from "@aa/core";
 import type { AuditSigner } from "@aa/crypto";
@@ -50,6 +51,8 @@ export interface LoadedChain {
   /** What the first entry, sealed and signed into the chain, recorded at `aa init`. */
   readonly created: CreatedPayload;
   readonly recovery: Extract<AuditEvent, { action: typeof RESEALED_ACTION }> | null;
+  /** The newest `model.configured` entry's config, or null when the log has none. */
+  readonly modelConfig: ProviderConfig | null;
 }
 
 type Hashes = readonly Uint8Array<ArrayBuffer>[];
@@ -88,6 +91,15 @@ function createdPayload(entries: readonly AuditEntry[]): CreatedPayload | null {
   const first = entries[0];
   const event = AuditEvent.safeParse({ action: first?.action, payload: first?.payload });
   return event.success && event.data.action === GENESIS_AUDIT_ACTION ? event.data.payload : null;
+}
+
+/** The config the newest `model.configured` entry recorded, or null when there is none. */
+function newestModelConfig(entries: readonly AuditEntry[]): ProviderConfig | null {
+  for (const entry of entries.toReversed()) {
+    const event = AuditEvent.safeParse({ action: entry.action, payload: entry.payload });
+    if (event.success && event.data.action === "model.configured") return event.data.payload.config;
+  }
+  return null;
 }
 
 /**
@@ -138,5 +150,6 @@ export async function loadChain(
           action: RESEALED_ACTION,
           payload: { entries: unsigned, signedEntries, signedHead },
         };
-  return ok({ state: { entries: rows.value.length, head }, created, recovery });
+  const modelConfig = newestModelConfig(entries.value);
+  return ok({ state: { entries: rows.value.length, head }, created, recovery, modelConfig });
 }

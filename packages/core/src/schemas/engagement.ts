@@ -34,9 +34,10 @@ export const EngagementManifest = z.strictObject({
   classification: Classification,
   ismVersion: IsmVersion,
   /**
-   * The model server's base URL; a local one (Amendment A1: hosted providers need A1-T4). This file
-   * is plain text, so the value is trusted only once unlock has checked it against the sealed
-   * `engagement.created` entry, which also records the `--insecure-lan` choice.
+   * The local model server's base URL named at `aa init`. This file is plain text, so the value
+   * is trusted only once unlock has checked it against the sealed `engagement.created` entry,
+   * which also records the `--insecure-lan` choice. The models in force (`aa model set`, hosted
+   * providers included; Amendment A1) are kept only in the sealed `model.configured` entries.
    */
   endpoint: ModelEndpointUrl,
   keys: EngagementKeyWraps,
