@@ -177,6 +177,11 @@ jobs:
         with:
           name: release-build-a
           path: dist/release
+      # This job re-signs the binaries, which changes them, so the build's SHA256SUMS no longer
+      # matches and `aa doctor`'s bundle check would fail. The bundle itself is checked by
+      # bundle-check, after the draft; here the binary runs as a plain, unbundled install.
+      - name: remove SHA256SUMS (the binaries are re-signed below)
+        run: rm dist/release/SHA256SUMS
       - name: without entitlements (evidence only, never fails)
         run: |
           cp "$AA" "$RUNNER_TEMP/aa-bare" && chmod +x "$RUNNER_TEMP/aa-bare"
