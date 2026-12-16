@@ -77,8 +77,12 @@ describe.each(PROVIDERS)("provider %s", (provider, baseUrl) => {
     server.script(completion(GOOD));
     const reply = await client.chat({ messages: USER, schema: Verdict });
     expect(reply).toMatchObject({ ok: true, value: { output: { outcome: "Effective" } } });
-    const body = server.requests[0]?.body as Record<string, unknown>;
+    const body = server.requests[0]?.body as { messages: { role: string; content: string }[] };
     expect("response_format" in body).toBe(profile.jsonSchema);
+    const [first] = body.messages;
+    expect(first?.role === "system" && first.content.includes("JSON Schema")).toBe(
+      !profile.jsonSchema,
+    );
   });
 
   test("a stream carries the same request shape", async () => {

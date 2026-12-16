@@ -74,6 +74,23 @@ describe("the audit table", () => {
         outcome: "ok",
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
+      "model.configured": {
+        config: {
+          chat: {
+            provider: "llama-cpp",
+            baseUrl: "http://127.0.0.1:8080/v1",
+            model: "synthetic-model",
+            apiKey: { from: "none" },
+          },
+          embeddings: {
+            provider: "llama-cpp",
+            baseUrl: "http://127.0.0.1:8080/v1",
+            model: "synthetic-embeddings",
+            apiKey: { from: "none" },
+          },
+          allowHosted: false,
+        },
+      },
     };
     const sizes = new Set<string>();
     let seq = 0;

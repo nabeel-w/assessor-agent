@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { ApiKey, type ModelCallOutcome } from "@aa/core";
+import { ApiKey, type ModelCallOutcome, type ModelProvider } from "@aa/core";
 import type { RetryPolicy } from "#src/call.ts";
 import { createLlmClient, type LlmClientOptions } from "#src/client.ts";
 import {
@@ -28,14 +28,14 @@ afterEach(() => {
   for (const server of servers.splice(0)) server.stop();
 });
 
-/** A started mock server (stopped after the test) and a client for it. */
-export function setup(overrides: Partial<LlmClientOptions> = {}) {
+/** A started mock server (stopped after the test) and a client for it, as a local `provider`. */
+export function setup(overrides: Partial<LlmClientOptions> = {}, provider?: ModelProvider) {
   const server = mockModelServer();
   servers.push(server);
   const audit = recordingSink();
   const retry = instantRetry();
   const created = createLlmClient({
-    endpoint: localEndpoint(server.baseUrl),
+    endpoint: { ...localEndpoint(server.baseUrl), ...(provider && { provider }) },
     apiKey: null,
     policy: { classification: "P", allowHosted: false, insecureLan: false },
     audit: audit.sink,

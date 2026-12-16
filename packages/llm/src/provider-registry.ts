@@ -38,8 +38,8 @@ export interface ProviderProfile {
   readonly embeddings: EmbeddingsSupport;
   /**
    * True when the provider honours `response_format: { type: "json_schema" }`. Otherwise it is
-   * not sent; the reply is still parsed with the zod schema and repaired once (A1-T3 adds the
-   * JSON-only instruction).
+   * not sent: the schema goes in a JSON-only instruction instead (A1-T3, `#src/structured.ts`),
+   * and the reply is still parsed with the zod schema and repaired once.
    */
   readonly jsonSchema: boolean;
   readonly maxTokensField: MaxTokensField;

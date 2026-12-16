@@ -221,3 +221,22 @@ export async function closeEngagement(
   if (!closed.ok) return closed;
   return dropped.ok ? locked : dropped;
 }
+
+/**
+ * Opens the engagement (any secret), runs `use` on it and closes it again with reason `exit`,
+ * whatever `use` returned: one session per command (principle P6). `use`'s error comes first;
+ * when it succeeded, a failed close is the result.
+ */
+export async function withEngagement<T>(
+  dataRoot: string,
+  engagementId: string,
+  deps: EngagementDeps,
+  use: (engagement: OpenEngagement) => Promise<Result<T>>,
+): Promise<Result<T>> {
+  const opened = await openEngagement(dataRoot, engagementId, "any", deps);
+  if (!opened.ok) return opened;
+  const used = await use(opened.value);
+  const closed = await closeEngagement(opened.value, "exit");
+  if (!used.ok) return used;
+  return closed.ok ? used : closed;
+}

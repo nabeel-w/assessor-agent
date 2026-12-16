@@ -1,5 +1,6 @@
 import { styleText } from "node:util";
 import type { CheckStatus, DoctorReport } from "#src/doctor/report.ts";
+import { renderModelLines } from "#src/model/render.ts";
 
 const STATUS_STYLE: Record<CheckStatus, "green" | "red" | "yellow" | "dim"> = {
   ok: "green",
@@ -25,5 +26,11 @@ export function renderDoctorText(report: DoctorReport, color: boolean): string {
     row("data root", paint("ok", `${report.dataRoot.path} (${report.dataRoot.source})`)),
     ...report.checks.map((check) => row(check.name, paint(check.status, check.detail))),
   ];
+  if (report.model !== undefined) {
+    lines.push(
+      `model of engagement ${report.model.engagementId}:\n`,
+      renderModelLines(report.model),
+    );
+  }
   return lines.join("");
 }

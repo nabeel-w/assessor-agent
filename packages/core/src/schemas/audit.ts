@@ -8,7 +8,12 @@ import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
-import { ModelEndpointUrl, ModelName, ModelRole } from "#src/schemas/model-provider.ts";
+import {
+  ModelEndpointUrl,
+  ModelName,
+  ModelRole,
+  ProviderConfig,
+} from "#src/schemas/model-provider.ts";
 import {
   Count,
   Engagement,
@@ -161,6 +166,13 @@ export const AuditEvent = z.discriminatedUnion("action", [
       hits: Count.max(MAX_SEARCH_HITS),
     }),
   ),
+  /**
+   * `aa model set`, or `aa init` with a provider chosen (Amendment A1, A1-T4): the whole model
+   * configuration after the change, `--allow-hosted` included. Never a key: the config names only
+   * where the key is found. The newest such entry is the engagement's configuration, so it is
+   * sealed and signed into the chain like the endpoint `engagement.created` records.
+   */
+  event("model.configured", z.strictObject({ config: ProviderConfig })),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was
