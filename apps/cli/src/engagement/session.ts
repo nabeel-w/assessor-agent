@@ -3,6 +3,7 @@ import {
   type AaError,
   aaError,
   type ClockPort,
+  type EngagementId,
   type EngagementManifest,
   err,
   type KeyStorePort,
@@ -18,7 +19,13 @@ import {
   unlockEngagementKeys,
   unlockWithFallback,
 } from "@aa/crypto";
-import { ENGAGEMENT_TABLE, type EngagementStore, openStore } from "@aa/store";
+import {
+  ENGAGEMENT_TABLE,
+  type EngagementStore,
+  openStore,
+  readDestructionRecord,
+  removeDestructionRecord,
+} from "@aa/store";
 import { type LoadedManifest, loadManifest } from "#src/engagement/manifest.ts";
 import { readPassphrase, readRecoveryCode, type SecretDeps } from "#src/engagement/secrets.ts";
 
@@ -109,8 +116,37 @@ async function checkManifest(
   return same ? ok(undefined) : err(ROW_MISMATCH);
 }
 
+const staleRecordStuck = (cause: AaError) =>
+  aaError(
+    "INTERNAL_IO",
+    "A destruction record is kept for this engagement, which is not destroyed, and it could not be removed: remove it from the data folder's destroyed/ folder",
+    cause,
+  );
+
+/**
+ * A destruction record kept for an engagement whose manifest still loads and unlocks is premature
+ * by construction: a destroy stopped before its point of no return and could not withdraw it (or
+ * was killed first). Left there, it would let a later `aa destroy` that finds the manifest gone
+ * finish an erase that never began, with no secret. So it is removed, the removal audited first;
+ * one that cannot be removed stops the command.
+ */
+async function removeStaleRecord(
+  dataRoot: string,
+  engagementId: EngagementId,
+  log: AuditLog,
+): Promise<Result<void>> {
+  const text = await readDestructionRecord(dataRoot, engagementId);
+  if (!text.ok) return text;
+  if (text.value === null) return ok(undefined);
+  const audited = await log.append("system", { action: "destroy.record_removed", payload: {} });
+  if (!audited.ok) return audited;
+  const removed = await removeDestructionRecord(dataRoot, engagementId);
+  return removed.ok ? removed : err(staleRecordStuck(removed.error));
+}
+
 /** The steps after unlock; on any failure the caller closes the store and locks the session. */
 async function openLogged(
+  dataRoot: string,
   loaded: LoadedManifest,
   keys: UnlockedKeys,
   store: EngagementStore,
@@ -131,14 +167,16 @@ async function openLogged(
     action: "engagement.unlocked",
     payload: { via: keys.via },
   });
-  return unlocked.ok ? ok({ ...loaded, ...keys, store, log: log.value }) : unlocked;
+  if (!unlocked.ok) return unlocked;
+  const stale = await removeStaleRecord(dataRoot, manifest.id, log.value);
+  return stale.ok ? ok({ ...loaded, ...keys, store, log: log.value }) : stale;
 }
 
 /**
  * Opens an engagement for one command (each `aa` process is one session; principle P6): loads
  * its manifest, unlocks its keys, opens its store and its audit log, which checks the chain and
  * the seal with the data key, checks the manifest against the engagement row and the log's
- * creation entry, and records `engagement.unlocked`. Any
+ * creation entry, records `engagement.unlocked`, and removes a premature destruction record. Any
  * failure after the unlock closes the store and locks the session before it returns.
  */
 export async function openEngagement(
@@ -156,7 +194,7 @@ export async function openEngagement(
     keys.value.session.lock();
     return store;
   }
-  const opened = await openLogged(loaded.value, keys.value, store.value, deps);
+  const opened = await openLogged(dataRoot, loaded.value, keys.value, store.value, deps);
   if (!opened.ok) {
     await store.value.close();
     keys.value.session.lock();

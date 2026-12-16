@@ -2,6 +2,7 @@ import { aaError, err, ok, type Result } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { destroyEngagement } from "#src/engagement/destroy.ts";
+import { PUBLIC_KEY_HELP, parsePublicKey } from "#src/engagement/pin.ts";
 import { renderDestroyText } from "#src/engagement/render.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
@@ -30,10 +31,12 @@ async function confirmDestroy(
 }
 
 /**
- * `aa destroy --engagement <id> [--yes] [--recovery] [--data-dir] [--json]` (SR-13): asks for the
- * passphrase (or `--recovery` for the recovery code; the keychain alone is not enough), keeps a
- * signed destruction record outside the engagement folder, erases the wrapped keys, then the
- * files. Without `--yes`, the id must be typed back at the terminal first.
+ * `aa destroy --engagement <id> [--yes] [--recovery] [--public-key] [--data-dir] [--json]`
+ * (SR-13): asks for the passphrase (or `--recovery` for the recovery code; the keychain alone is
+ * not enough), keeps a signed destruction record outside the engagement folder, erases the
+ * wrapped keys, then the files. Without `--yes`, the id must be typed back at the terminal first.
+ * A re-run that finishes an erase an earlier run left (no secret needed then) checks the kept
+ * record against the key pinned in the OS keychain, or, where none is pinned, `--public-key`.
  */
 export function registerDestroy(program: Command, deps: CommandDeps): void {
   program
@@ -42,9 +45,18 @@ export function registerDestroy(program: Command, deps: CommandDeps): void {
     .requiredOption("--engagement <id>", ENGAGEMENT_HELP)
     .option("--yes", "do not ask to confirm (needed when there is no terminal)")
     .option("--recovery", "unlock with the recovery code instead of the passphrase")
+    .option(
+      "--public-key <base64>",
+      `${PUBLIC_KEY_HELP}; needed to finish an interrupted destroy where no OS keychain pins it`,
+    )
     .option("--data-dir <path>", DATA_DIR_HELP)
     .option("--json", JSON_HELP)
     .action(async (options) => {
+      const publicKey = parsePublicKey(options.publicKey);
+      if (!publicKey.ok) {
+        reportError(publicKey.error, options);
+        return;
+      }
       const confirmed = await confirmDestroy(
         options.engagement,
         options.yes === true,
@@ -58,7 +70,7 @@ export function registerDestroy(program: Command, deps: CommandDeps): void {
       const destroyed = await destroyEngagement(
         dataRoot,
         options.engagement,
-        options.recovery === true,
+        { recovery: options.recovery === true, publicKey: publicKey.value },
         deps,
       );
       writeResult(destroyed, options, renderDestroyText);

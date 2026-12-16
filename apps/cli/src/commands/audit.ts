@@ -1,22 +1,10 @@
 import { verifyAuditLog } from "@aa/audit";
-import {
-  AuditPublicKey,
-  type AuditVerifyReport,
-  aaError,
-  EXIT_CODE,
-  type KeyStorePort,
-  ok,
-} from "@aa/core";
+import { type AuditVerifyReport, EXIT_CODE, type KeyStorePort, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { renderAuditVerifyText } from "#src/audit/render.ts";
 import { DATA_DIR_HELP, dataRootFrom, type Env } from "#src/data-root.ts";
-import { readPinnedAuditKey } from "#src/engagement/pin.ts";
+import { PUBLIC_KEY_HELP, parsePublicKey, readPinnedAuditKey } from "#src/engagement/pin.ts";
 import { reportError, writeResult } from "#src/output.ts";
-
-const BAD_PUBLIC_KEY = aaError(
-  "USER_INVALID_ARGUMENT",
-  "--public-key: expected a 32-byte Ed25519 public key in base64",
-);
 
 /** The exit code for each verdict: only a log checked against a key given exits 0. */
 const EXIT_FOR_STATUS: Record<AuditVerifyReport["status"], number> = {
@@ -50,20 +38,20 @@ export function registerAudit(
     .requiredOption("--engagement <id>", "engagement id")
     .option(
       "--public-key <base64>",
-      "the engagement's audit public key from a trusted copy (default: the key aa init pinned in the OS keychain); with neither, the seal's own key is used and the best verdict is 'consistent' (exit 1)",
+      `${PUBLIC_KEY_HELP} (default: the key aa init pinned in the OS keychain); with neither, the seal's own key is used and the best verdict is 'consistent' (exit 1)`,
     )
     .option("--data-dir <path>", DATA_DIR_HELP)
     .option("--json", "print the report (or the error) as JSON")
     .action(async (options) => {
-      const key = options.publicKey;
-      if (key !== undefined && !AuditPublicKey.safeParse(key).success) {
-        reportError(BAD_PUBLIC_KEY, options);
+      const key = parsePublicKey(options.publicKey);
+      if (!key.ok) {
+        reportError(key.error, options);
         return;
       }
       const pinned =
-        key === undefined
+        key.value === undefined
           ? await readPinnedAuditKey(deps.keyStore, options.engagement)
-          : ok(Uint8Array.fromBase64(key));
+          : ok(key.value);
       if (!pinned.ok) {
         reportError(pinned.error, options);
         return;

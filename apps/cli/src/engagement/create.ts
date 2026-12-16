@@ -38,7 +38,7 @@ export interface InitAnswers {
   readonly classification: Classification;
   readonly ismVersion: IsmVersion;
   readonly endpoint: ModelEndpointUrl;
-  /** `--insecure-lan` was given: plain http to a LAN host is allowed, and that is audited. */
+  /** The endpoint is plain http to a LAN host, which `--insecure-lan` allowed; that is audited. */
   readonly insecureLan: boolean;
   readonly passphrase: string;
   readonly recovery: boolean;
