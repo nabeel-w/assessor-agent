@@ -30,9 +30,12 @@ function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
   };
 }
 
-/** The labelled findings of every rule in `RULES`. */
+/** The labelled findings of every rule in `RULES` (two rules may share a requirement id). */
 const allLabelled = () =>
-  RULES.reduce((sum, rule) => sum + labelledFindings(pack, rule.id).length, 0);
+  [...new Set(RULES.map((rule) => rule.id))].reduce(
+    (sum, id) => sum + labelledFindings(pack, id).length,
+    0,
+  );
 
 describe("rules before the model, on the synthetic pack", () => {
   test("every rule runs rules-only with the model client stubbed to throw", async () => {
@@ -44,11 +47,11 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(run.model).toBeUndefined();
     expect(run.rules.map((output) => output.ruleId)).toEqual(RULES.map((rule) => rule.id));
     const expected: EngineLogRow[] = [
-      ...RULES.map((rule) => ({
-        step: `${rule.id} ${rule.title}`,
-        engine: rule.engine,
+      ...run.rules.map((output) => ({
+        step: `${output.ruleId} ${output.title}`,
+        engine: output.engine,
         status: "done" as const,
-        findings: labelledFindings(pack, rule.id).length,
+        findings: output.findings.length,
       })),
       {
         step: "Gap proposals",
@@ -58,6 +61,8 @@ describe("rules before the model, on the synthetic pack", () => {
       },
     ];
     expect(run.engineRecord.rows).toEqual(expected);
+    expect(run.rules.map((output) => output.engine)).toEqual(RULES.map((rule) => rule.engine));
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 
   test("a model step that throws fails alone; the rule outputs stand", async () => {

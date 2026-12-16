@@ -39,8 +39,12 @@ export {
   controlMatrix,
   crossReferences,
   documentSet,
+  documentsReviewed,
   evidenceRegister,
+  lintErrors,
+  matrixLint,
   RULES,
+  redactionCheck,
 } from "#src/rules/index.ts";
 export {
   type ModelStep,
@@ -49,6 +53,7 @@ export {
   type TaskOptions,
   type TaskRun,
 } from "#src/run.ts";
+export { findSensitive, type Sensitive } from "#src/sensitive.ts";
 export { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 export { markdownCell, toMarkdown } from "#src/views/markdown.ts";
 export { engineText, findingsTable } from "#src/views/tables.ts";

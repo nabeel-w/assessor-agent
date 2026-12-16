@@ -1,4 +1,4 @@
-import type { Chunk, ConfirmedColumnMapping, EvidenceFile } from "@aa/core";
+import type { Chunk, ConfirmedColumnMapping, EvidenceFile, LintRuleSet } from "@aa/core";
 import type { CoverageInput } from "#src/rules/control-coverage.ts";
 import type { DocumentSetInput } from "#src/rules/document-set.ts";
 
@@ -18,6 +18,8 @@ export interface RuleInput {
   readonly coverage?: CoverageInput;
   /** FR-42: the column mappings the assessor confirmed, one per control spreadsheet. */
   readonly columnMappings?: readonly ConfirmedColumnMapping[];
+  /** The firm's matrix lint rule set (FR-48), from its configuration; the built-in checks alone if absent. */
+  readonly lintRules?: LintRuleSet;
 }
 
 /** One evidence file and its chunks, in order. */

@@ -66,6 +66,10 @@ function redactRecoveryCodes(text: string, isRecoveryCode: RecoveryCodeCheck): s
   return redacted + text.slice(at);
 }
 
+/** Every secret-shaped run in `text` (a key, a token), in pattern order; the redaction check uses it. */
+export const secretMatches = (text: string): string[] =>
+  SECRET_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[0]));
+
 /** `text` with every secret-shaped run replaced by `[redacted]`. */
 export const redactSecrets = (text: string, isRecoveryCode: RecoveryCodeCheck = () => true) =>
   redactRecoveryCodes(

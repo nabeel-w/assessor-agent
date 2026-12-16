@@ -12,7 +12,7 @@ import {
 } from "@aa/core";
 import type { RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata, frontLine } from "#src/metadata.ts";
-import { inOrder, originalFirst } from "#src/order.ts";
+import { inOrder, inPathOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 import { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 
@@ -191,7 +191,7 @@ export const documentSet = defineRule({
       );
     }
     const date = config.assessmentDate;
-    const sorted = [...documents].sort((a, b) => inOrder(a.file.originalPath, b.file.originalPath));
+    const sorted = inPathOrder(documents);
     const dated = sorted.map((document) => ({ document, metadata: documentMetadata(document) }));
     const groups = byDocumentId(dated);
     const rows: DocumentSetRow[] = [];

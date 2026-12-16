@@ -1,7 +1,7 @@
 import { definedFields, type EvidenceRegisterRow, ok } from "@aa/core";
 import { ownLines, type RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata } from "#src/metadata.ts";
-import { inOrder, originalFirst } from "#src/order.ts";
+import { inPathOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 
 /**
@@ -128,7 +128,7 @@ export const evidenceRegister = defineRule({
   kinds: KINDS,
   columns: COLUMNS,
   evaluate: ({ documents }) => {
-    const sorted = [...documents].sort((a, b) => inOrder(pathOf(a), pathOf(b)));
+    const sorted = inPathOrder(documents);
     const copies = duplicates(sorted);
     const rows: EvidenceRegisterRow[] = [];
     const findings: FindingDraft<Kind>[] = [];

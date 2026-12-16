@@ -77,7 +77,15 @@ const HEADERS: readonly (readonly [ControlColumn, readonly string[], RegExp])[] 
   ],
   [
     "title",
-    ["topic", "title", "control title", "control name", "name", "description"],
+    [
+      "topic",
+      "title",
+      "control title",
+      "control name",
+      "name",
+      "description",
+      "control description",
+    ],
     /\btopic\b|\btitle\b/,
   ],
 ];
@@ -164,8 +172,8 @@ function tableRows(table: TextTable, mapping: ColumnMapping, state: MappingState
 /**
  * Every control row of `document`, table by table: read with the mapping the assessor confirmed
  * for the file, or else with the one each table's headers suggest. A proposed table must give at
- * least one id with the ISM prefix, so a column of plain numbers alone never makes a control
- * sheet.
+ * least one id with the ISM prefix or have an outcome (status) column, so a column of plain
+ * numbers alone never makes a control sheet.
  */
 export function controlRows(document: RuleDocument, input: RuleInput): ControlRow[] {
   const path = document.file.originalPath;
@@ -179,7 +187,8 @@ export function controlRows(document: RuleDocument, input: RuleInput): ControlRo
   return textTables(document, (headers) => controlIdColumn(headers) !== undefined).flatMap(
     (table) => {
       const rows = tableRows(table, proposeColumnMapping(table.headerCells), "proposed");
-      return rows.some((row) => row.ismId !== undefined && hasIsmPrefix(row.writtenAs)) ? rows : [];
+      const prefixed = rows.some((row) => row.ismId !== undefined && hasIsmPrefix(row.writtenAs));
+      return prefixed || rows[0]?.mapped.has("status") === true ? rows : [];
     },
   );
 }

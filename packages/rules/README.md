@@ -8,14 +8,14 @@ throw.
 
 | File | What it holds |
 |---|---|
-| `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory, and each rule's settings (`documentSet`, `coverage`, `columnMappings`). `ownLines(document)` gives a file's own text as trimmed lines; `ownRawLines` as written. |
+| `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory, and each rule's settings (`documentSet`, `coverage`, `columnMappings`, `lintRules`). `ownLines(document)` gives a file's own text as trimmed lines; `ownRawLines` as written. |
 | `src/load.ts` | `loadRuleInput(store)`: the `RuleInput` of an unlocked engagement. |
 | `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. |
 | `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark); `frontLine(document, field)` the line that states one, for a quote. Reuse them; do not parse front pages again. |
 | `src/own-text.ts` | `pagedRawLines(document)`: a file's own lines as written, with their page, each once (the lines neighbouring chunks share are dropped); `pagedLines` the same trimmed; `isTabular(document)`. |
 | `src/text-tables.ts` | `textTables(document, isHeader)`: the tab-separated tables (spreadsheet and CSV rows) in a file's text, found by their header, one per sheet at most; `columnOf` finds a column by its header names. |
 | `src/control-columns.ts` | The one reader of control sheets (annexes and matrices): `proposeColumnMapping(headers)` and `controlIdColumn(headers)` from the known headers, `controlRows(document, input)` each row's cells by field (the assessor's confirmed mapping first) with its id through `normaliseIsmId` (`@aa/core`). |
-| `src/order.ts` | `inOrder` (code-unit order) and `originalFirst` (of two copies, the shorter path). |
+| `src/order.ts` | `inOrder` (code-unit order), `inPathOrder` (the one order every rule lists files in) and `originalFirst` (of two copies, the shorter path). |
 | `src/run.ts` | FR-50: `runRules` and `runTask`. A task runs every rule first, then its model step (if any) with the rule outputs; its engine record lists which engine made each part. |
 | `src/views/` | `toMarkdown(outputs)` and `toXlsx(outputs)`: the two views every rule gets for free. |
 | `src/rules/` | One file per rule, and `RULES`, the list `runTask` is given. |
@@ -65,7 +65,17 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | FR-42 Client control matrix | `src/rules/control-matrix.ts` | the client's control spreadsheet, in its own columns, as one row per control with its ISM id (`control-columns.ts` proposes the column mapping; `RuleInput.columnMappings` holds the assessor's confirmed one); `id-normalised` findings |
 | FR-43 Control coverage | `src/rules/control-coverage.ts` | given the pinned ISM release, earlier releases, the classification and the scope (`input.coverage`; scope defaults to the classification's baseline): one row per control in scope or listed in an annex (a table with a control-id column; ids read as clients write them); `not-covered`, `unknown-control`, `rescinded-control`, `not-applicable` and `revision-changed` findings |
 | FR-44 Cross-references | `src/rules/cross-references.ts` | every "document X, section Y" followed to its section (`references.ts`), quoting what it says; `reference-missing` and `reference-unsupported` findings |
+| FR-48 Matrix lint | `src/rules/matrix-lint.ts` | in every controls matrix in the evidence (a control sheet with an outcome column, read through `controlRows`): `no-justification`, `effective-on-poor-evidence`, `inconsistent-term`, `copied-justification`, `malformed-id`, then the firm's own checks; each a row with its severity, and `lintErrors(output)` counts the errors that block `aa seal` |
+| FR-49 Documents reviewed | `src/rules/documents-reviewed.ts` | the report's appendix: one row per file with title, id, version, approval date, marking and SHA-256 |
+| FR-49 Redaction check | `src/rules/redaction-check.ts` | `secret` and `personal-information` in any file's text, one finding per file and kind, named by its ticket or document id |
 | FR-50 Engine record | `src/run.ts` | which engine produced each step of a task, and how it ended |
+
+### Shared pieces
+
+| File | What it holds |
+|---|---|
+| `src/lint-checks.ts` | The built-in lint checks and the firm's (`LintRuleSet` in `@aa/core`, given as `RuleInput.lintRules`): a firm can change a built-in check's severity or switch it off, and add checks that test one field of the control sheet (`ControlColumn`) against a pattern, for rows of given outcomes. |
+| `src/sensitive.ts` | `findSensitive(text)`: the redaction check's detectors, for the export to run on the quotes it writes as well. |
 
 ## Data handling
 

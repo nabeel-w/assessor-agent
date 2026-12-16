@@ -14,7 +14,7 @@ import {
 } from "@aa/core";
 import { controlIdColumn } from "#src/control-columns.ts";
 import type { RuleDocument } from "#src/input.ts";
-import { inOrder } from "#src/order.ts";
+import { inOrder, inPathOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 import { columnOf, textTables } from "#src/text-tables.ts";
 
@@ -204,7 +204,7 @@ export const controlCoverage = defineRule({
     const scope = new Set(
       input.scope ?? controlsFor(input.release, input.classification).map((c) => c.ismId),
     );
-    const sorted = [...documents].sort((a, b) => inOrder(a.file.originalPath, b.file.originalPath));
+    const sorted = inPathOrder(documents);
     const { listed, annexes } = annexListings(sorted);
     const rows: ControlCoverageRow[] = [];
     const findings: FindingDraft<Kind>[] = [];
