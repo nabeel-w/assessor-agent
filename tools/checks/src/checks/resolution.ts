@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { RESTRICTED_ENTRIES } from "#src/graph.ts";
-import { isRecord, readJson } from "#src/json.ts";
+import { duplicateKeys, isRecord, readJson } from "#src/json.ts";
 import { listManifests, type Manifest } from "#src/manifests.ts";
 import { BUILD_DIRS, type Repo, walkFiles } from "#src/repo.ts";
 import { PRODUCT_ROOTS } from "#src/sources.ts";
@@ -14,6 +14,13 @@ import type { Violation } from "#src/types.ts";
  * source (or test support), no other package.json and no tsconfig, jsconfig or bunfig lives
  * under packages/ or apps/ (Bun reads `imports` from the nearest package.json), and the root
  * tsconfig files set no path mapping.
+ *
+ * The manifests must also read the same to this check as to Bun: no package.json has a key twice
+ * in one object (Bun keeps the first, `JSON.parse` the last), no workspace names an entry by
+ * `main`, `module` or `browser`, and every packages/* manifest has an `exports` object, since
+ * without one Bun lets any file of the package be imported by its path. apps/* and tools/* may
+ * leave `exports` out: no product workspace may import an app or a tool (WORKSPACE_GRAPH), and
+ * `deps/graph` reports any import that tries.
  */
 const RULE = "deps/resolution-config";
 
@@ -56,8 +63,17 @@ function importsViolations(repo: Repo): Violation[] {
     );
 }
 
-/** A literal `exports` key: `.` or `./<path>`, with no `*` pattern. */
-const LITERAL_EXPORT_KEY = /^\.(?:\/[^*]+)?$/;
+/**
+ * A literal `exports` key: `.` or `./<path>`, with no `*` pattern, no `%` (Bun decodes it in a
+ * target) and no trailing `/` (a folder mapping).
+ */
+const LITERAL_EXPORT_KEY = /^\.(?:\/[^*%]*[^*%/])?$/;
+
+/** Fields that name a package entry outside `exports`; Bun falls back to them without one. */
+const ENTRY_FIELDS = ["main", "module", "browser"] as const;
+
+/** The workspaces whose manifest must have `exports`: those other workspaces may import. */
+const EXPORTING_ROOT = "packages/";
 
 /** The test-support key, whose target lies under `./test/`; every other target is under `./src/`. */
 const TESTING_KEY = "./testing";
@@ -85,9 +101,14 @@ function restrictedTargetOf(repo: Repo, workspace: string, key: string, path: st
 
 /** What is wrong with one `exports` entry of `workspace`, if anything. */
 function exportProblem(repo: Repo, workspace: string, key: string, target: unknown) {
-  if (!LITERAL_EXPORT_KEY.test(key)) return `key "${key}" must be "." or "./<path>", with no "*"`;
+  if (!LITERAL_EXPORT_KEY.test(key)) {
+    return `key "${key}" must be "." or "./<path>", with no "*", "%" or trailing "/"`;
+  }
   if (typeof target !== "string") return `"${key}" must map to one path, with no conditions`;
   const path = withSlashes(target);
+  if (path.includes("%") || path.endsWith("/")) {
+    return `"${key}" must name one file, with no "%" and no trailing "/"`;
+  }
   const base = key === TESTING_KEY ? "./test/" : "./src/";
   if (!path.startsWith(base)) return `"${key}" must point under ${base}`;
   if (path.split("/").includes("..") || hasBuildOutput(path) || hasNodeModules(path)) {
@@ -104,17 +125,25 @@ function exportProblem(repo: Repo, workspace: string, key: string, target: unkno
 }
 
 function manifestExportProblems(repo: Repo, manifest: Manifest): string[] {
+  const fields = ENTRY_FIELDS.filter((field) => manifest.data?.[field] !== undefined).map(
+    (field) => `"${field}" is not allowed; name every entry in "exports"`,
+  );
   const exports = manifest.data?.exports;
-  if (exports === undefined) return [];
-  if (!isRecord(exports)) return ['"exports" must be an object of "./<path>" keys'];
+  if (exports === undefined) {
+    if (!manifest.path.startsWith(EXPORTING_ROOT)) return fields;
+    return [...fields, '"exports" is required, or Bun lets any file be imported by its path'];
+  }
+  if (!isRecord(exports)) return [...fields, '"exports" must be an object of "./<path>" keys'];
   const workspace = posix.dirname(manifest.path);
   return Object.entries(exports)
     .map(([key, target]) => exportProblem(repo, workspace, key, target))
-    .filter((problem): problem is string => problem !== undefined);
+    .filter((problem): problem is string => problem !== undefined)
+    .concat(fields);
 }
 
 /**
- * Every workspace's `exports` keys are literal, `./testing` points under `./test/` and every
+ * Every workspace's manifest names its entries in `exports` alone (required under packages/),
+ * its `exports` keys are literal, `./testing` points under `./test/` and every
  * other key under `./src/`, never into `dist` or out through `..`, and a restricted entry's file
  * is exported under its own key only, so `deps/restricted-entry` sees every import of it.
  */
@@ -124,6 +153,18 @@ function exportsViolations(repo: Repo): Violation[] {
     .flatMap((manifest) =>
       manifestExportProblems(repo, manifest).map((problem) => violation(manifest.path, problem)),
     );
+}
+
+/** A key that appears twice in one object of a package.json, root or workspace. */
+function duplicateKeyViolations(repo: Repo): Violation[] {
+  return listManifests(repo).flatMap(({ path }) =>
+    duplicateKeys(repo.readText(path) ?? "").map((keys) =>
+      violation(
+        path,
+        `key ${keys.map((key) => JSON.stringify(key)).join(" > ")} appears twice; Bun reads the first`,
+      ),
+    ),
+  );
 }
 
 /** True for `<root>/<workspace>/package.json`, the one package.json a workspace may have. */
@@ -175,6 +216,7 @@ export function resolutionViolations(repo: Repo): Violation[] {
   return [
     ...importsViolations(repo),
     ...exportsViolations(repo),
+    ...duplicateKeyViolations(repo),
     ...nestedConfigViolations(repo),
     ...rootConfigs.flatMap((path) => rootConfigViolations(repo, path)),
   ];

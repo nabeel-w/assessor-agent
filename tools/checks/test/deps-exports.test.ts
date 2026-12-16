@@ -64,6 +64,87 @@ describe("check:deps refuses exports that load what the imports do not name", ()
   );
 
   test.each([
+    [{ ...STORE_EXPORTS, "./a/": "./src/" }],
+    [{ ...STORE_EXPORTS, "./a/": "./src/audit.ts" }],
+    [{ ...STORE_EXPORTS, "./a": "./src/" }],
+  ])("a store folder mapping, key or target ending in / (review row 1): %j", (exports) => {
+    const files = {
+      ...withExports("packages/store", exports),
+      "apps/cli/src/zz.ts": 'import { writeAuditSeal } from "@aa/store/a/audit.ts";\n',
+    };
+    expect(reports(files)).toEqual([MANIFEST("packages/store")]);
+  });
+
+  test.each([
+    [{ ...STORE_EXPORTS, "./a": "./src/%61udit.ts" }],
+    [{ ...STORE_EXPORTS, "./%61": "./src/index.ts" }],
+  ])(
+    "a store entry with a percent sign, which Bun decodes in a target (review row 2): %j",
+    (exports) => {
+      const files = {
+        ...withExports("packages/store", exports),
+        "apps/cli/src/zz.ts": 'import { writeAuditSeal } from "@aa/store/a";\n',
+      };
+      expect(reports(files)).toEqual([MANIFEST("packages/store")]);
+    },
+  );
+
+  test("an ingest target that percent-encodes a dist segment (review row 3)", () => {
+    const files = {
+      ...withExports("packages/ingest", { ".": "./src/index.ts", "./zz": "./src/%64ist/x.ts" }),
+      "packages/ingest/src/dist/x.ts": 'export * from "@aa/store/audit";\n',
+      "apps/cli/src/zz.ts": 'import { writeAuditSeal } from "@aa/ingest/zz";\n',
+    };
+    expect(reports(files)).toEqual([MANIFEST("packages/ingest")]);
+  });
+
+  test.each([
+    ['"./a": "./src/index.ts"', '"./a": "./src/audit.ts",\n    "./a": "./src/index.ts"'],
+    ['"exports": {', '"exports": { "./a": "./src/audit.ts" },\n  "exports": {'],
+    ['"./a": "./src/index.ts"', '"./a": "./src/audit.ts",\n    "\\u002e/a": "./src/index.ts"'],
+  ])(
+    "a duplicate store key, which Bun reads first and JSON.parse last (review row 4)",
+    (from, to) => {
+      const text = withExports("packages/store", { ...STORE_EXPORTS, "./a": "./src/index.ts" });
+      const manifest = text["packages/store/package.json"]?.replace(from, to) ?? "";
+      expect(manifest).not.toEqual(text["packages/store/package.json"]);
+      const files = {
+        "packages/store/package.json": manifest,
+        "apps/cli/src/zz.ts": 'import { writeAuditSeal } from "@aa/store/a";\n',
+      };
+      expect(reports(files)).toEqual([MANIFEST("packages/store")]);
+    },
+  );
+
+  test.each([
+    [{ main: "./src/index.ts" }, 2],
+    [{ main: "./test/zzfx/x.ts" }, 2],
+    [{}, 1],
+    [{ exports: { ".": "./src/index.ts" }, module: "./src/index.ts" }, 1],
+    [{ exports: { ".": "./src/index.ts" }, browser: "./src/index.ts" }, 1],
+  ])(
+    "an ingest manifest without exports, or with main, module or browser (review row 5): %j",
+    (fields, count) => {
+      const { exports: _, ...clean } = JSON.parse(
+        cleanFiles()["packages/ingest/package.json"] ?? "{}",
+      );
+      const files = {
+        "packages/ingest/package.json": json({ ...clean, ...fields }),
+        "packages/ingest/test/zzfx/x.ts": 'export * from "@aa/store/audit";\n',
+        "apps/cli/src/zz.ts": 'import { writeAuditSeal } from "@aa/ingest/test/zzfx/x.ts";\n',
+      };
+      expect(reports(files)).toEqual(Array(count).fill(MANIFEST("packages/ingest")));
+    },
+  );
+
+  test.each([["main"], ["module"], ["browser"]])("an app manifest with %s", (field) => {
+    const files = withExports("apps/cli", undefined);
+    const manifest = JSON.parse(files["apps/cli/package.json"] ?? "{}");
+    const app = { "apps/cli/package.json": json({ ...manifest, [field]: "./src/index.ts" }) };
+    expect(reports(app)).toEqual([MANIFEST("apps/cli")]);
+  });
+
+  test.each([
     [{ ".": "./src/index.ts", "./zz/*": "./src/zz/*.ts" }],
     [{ ".": "./src/index.ts", "./*.ts": "./src/x.ts" }],
     [{ import: "./src/index.ts" }],
