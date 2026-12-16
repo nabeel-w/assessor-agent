@@ -104,6 +104,33 @@ describe("check:embedded-data", () => {
     ]);
   });
 
+  test("fails when another product file imports from the recorded package", () => {
+    const stray = "packages/parse/src/ocr/extra.ts";
+    const otherFile = IMPORTER.replace("model/data.gz", "model/older.gz");
+    const report = checkEmbeddedData(repo({ [stray]: otherFile }), [RECORD]);
+    expect(rulesOf(report)).toEqual(["embedded-data/importer"]);
+    expect(report.violations[0]?.file).toBe(stray);
+    const sameFile = checkEmbeddedData(repo({ [stray]: IMPORTER }), [RECORD]);
+    expect(rulesOf(sameFile)).toEqual(["embedded-data/importer"]);
+  });
+
+  test("applies when only another product file imports the package", () => {
+    const strayOnly = memoryRepo({
+      "bun.lock": '{ "lockfileVersion": 1, "packages": {} }',
+      "apps/cli/src/extra.ts": IMPORTER,
+    });
+    expect(rulesOf(checkEmbeddedData(strayOnly, [RECORD])).sort()).toEqual([
+      "embedded-data/import",
+      "embedded-data/importer",
+      "embedded-data/not-locked",
+    ]);
+  });
+
+  test("ignores test code, which never reaches the binary", () => {
+    const testFile = "packages/parse/test/support/ocr.ts";
+    expect(checkEmbeddedData(repo({ [testFile]: IMPORTER }), [RECORD]).violations).toEqual([]);
+  });
+
   test("the repo's own record matches what packages/assets imports", () => {
     const [record] = EMBEDDED_DATA;
     expect(record?.importedBy).toBe("packages/assets/src/embedded.ts");

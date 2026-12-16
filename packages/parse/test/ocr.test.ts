@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ParseOutput } from "@aa/core";
+import { firstImport } from "@aa/core/testing";
 import { MEDIA } from "#src/media-types.ts";
 import { type OcrEngine, paragraphsOf } from "#src/ocr/engine.ts";
 import { ocrSegments } from "#src/ocr/image-parser.ts";
@@ -190,8 +191,7 @@ describe("the OCR worker thread reaches nothing but its job", () => {
 
   test("the thread's network APIs are refused before tesseract.js loads", async () => {
     const source = await Bun.file(OCR_WORKER_SOURCE).text();
-    const firstImport = source.match(/^import .*$/m)?.[0];
-    expect(firstImport).toBe('import "#src/ocr/offline.ts";');
+    expect(firstImport(source)).toBe('import "#src/ocr/offline.ts";');
     const probe = new Worker(Bun.resolveSync("./support/offline-worker-probe.ts", import.meta.dir));
     const answers = await new Promise<{ globals: string[]; bun: string[] }>((resolve) => {
       probe.onmessage = (event) => resolve(event.data);

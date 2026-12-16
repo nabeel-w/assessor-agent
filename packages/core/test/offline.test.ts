@@ -7,10 +7,11 @@ const probe = () => {
   return JSON.parse(new TextDecoder().decode(run.stdout));
 };
 
-test("refuseNetwork replaces every connection API with a refusal that stays", () => {
+test("refuseNetwork replaces every connection API with a refusal that neither assignment nor defineProperty undoes", () => {
   expect(probe()).toEqual({
     globals: ["refused", "refused", "refused", "refused"],
     bun: ["refused", "refused", "refused", "refused"],
+    attempts: 8,
     restored: false,
   });
 });

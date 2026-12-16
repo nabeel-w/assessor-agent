@@ -5,6 +5,7 @@ import { extractImports } from "#src/imports.ts";
 import { ALLOWED_LICENCES } from "#src/licences.ts";
 import { installedManifestPath, LOCKFILE, readLockedPackages } from "#src/lockfile.ts";
 import type { Repo } from "#src/repo.ts";
+import { listSourceFiles, type SourceFile } from "#src/sources.ts";
 import { satisfies } from "#src/spdx.ts";
 import type { CheckReport, Violation } from "#src/types.ts";
 
@@ -44,10 +45,37 @@ function recordViolations(repo: Repo, record: EmbeddedData, installed: string): 
 const fromPackage = (specifier: string | null, pkg: string): boolean =>
   specifier === pkg || specifier?.startsWith(`${pkg}/`) === true;
 
-/** The specifiers `record.importedBy` imports from the record's package. */
-function importsOf(repo: Repo, record: EmbeddedData) {
-  const text = repo.readText(record.importedBy) ?? "";
-  return extractImports(text).filter((ref) => fromPackage(ref.specifier, record.package));
+type ImportRef = ReturnType<typeof extractImports>[number];
+
+/** Every import from the record's package, in each product source file that has one. */
+function importersOf(files: readonly SourceFile[], record: EmbeddedData) {
+  return files.flatMap((file) => {
+    const refs = extractImports(file.text).filter((ref) =>
+      fromPackage(ref.specifier, record.package),
+    );
+    return refs.length > 0 ? [{ path: file.path, refs }] : [];
+  });
+}
+
+/**
+ * Only the record's own source file may import its package: data that another product file
+ * embeds from it (a second file of the package with `type: "file"`, say) would reach the binary
+ * unchecked.
+ */
+function strayImporterViolations(
+  record: EmbeddedData,
+  importers: ReturnType<typeof importersOf>,
+): Violation[] {
+  return importers
+    .filter((importer) => importer.path !== record.importedBy)
+    .flatMap(({ path, refs }) =>
+      refs.map((ref) => ({
+        file: path,
+        line: ref.line,
+        rule: "embedded-data/importer",
+        message: `${path} imports ${ref.specifier}; only ${record.importedBy} may import ${record.package}`,
+      })),
+    );
 }
 
 /**
@@ -55,7 +83,7 @@ function importsOf(repo: Repo, record: EmbeddedData) {
  * nothing else from the package, so a switch to another file of the package cannot pass on the
  * recorded file's hash.
  */
-function importViolations(record: EmbeddedData, refs: ReturnType<typeof importsOf>): Violation[] {
+function importViolations(record: EmbeddedData, refs: readonly ImportRef[]): Violation[] {
   const expected = `${record.package}/${record.file}`;
   const wrong = refs.find((ref) => ref.specifier !== expected);
   if (refs.length > 0 && wrong === undefined) return [];
@@ -71,22 +99,27 @@ function importViolations(record: EmbeddedData, refs: ReturnType<typeof importsO
 /**
  * check:embedded-data — every recorded data file the binary embeds is the one its source file
  * imports, locked in bun.lock and installed at its pinned version, with the recorded SHA-256 and
- * an allowed data licence. A record applies once its source file imports the package or bun.lock
- * holds any version of it; it then fails unless bun.lock holds its exact version, so a changed
- * version can never skip the check.
+ * an allowed data licence; no other product file imports the record's package. A record applies
+ * once any product file imports the package or bun.lock holds any version of it; it then fails
+ * unless bun.lock holds its exact version, so a changed version can never skip the check.
  */
 export function checkEmbeddedData(
   repo: Repo,
   records: readonly EmbeddedData[] = EMBEDDED_DATA,
 ): CheckReport {
   const locked = readLockedPackages(repo) ?? [];
+  const products = listSourceFiles(repo).filter((file) => file.area === "src");
   const violations: Violation[] = [];
   let checked = 0;
   for (const record of records) {
-    const refs = importsOf(repo, record);
+    const importers = importersOf(products, record);
     const lockedAtAll = locked.some((p) => p.name === record.package);
-    if (refs.length === 0 && !lockedAtAll) continue;
-    violations.push(...importViolations(record, refs));
+    if (importers.length === 0 && !lockedAtAll) continue;
+    const own = importers.find((importer) => importer.path === record.importedBy)?.refs ?? [];
+    violations.push(
+      ...importViolations(record, own),
+      ...strayImporterViolations(record, importers),
+    );
     const pkg = locked.find((p) => p.name === record.package && p.version === record.version);
     if (pkg === undefined) {
       const message = `${record.package}@${record.version} is not in bun.lock`;

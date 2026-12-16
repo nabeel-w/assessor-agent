@@ -76,8 +76,8 @@ Shared CI runners are noisy: darwin-x64 ranged from 252 to 521 ms in the recorde
 
 | Finding | Decision | Owner |
 |---|---|---|
-| darwin-x64 keychain failure | Workaround: re-sign darwin-x64 binaries after cross-compiling; change to the build rule proposed in #77 | human (two reviewers, build scripts) |
-| Ink and tesseract.js in compiled binaries | Workaround: ESM bytecode, `react-devtools-core` stub, tesseract worker entrypoint and inlined WASM; proposed in #77 | human |
+| darwin-x64 keychain failure | Workaround: re-sign darwin-x64 binaries after cross-compiling. Approved on #77 (2026-12-16); CI's macOS smoke test re-signs and runs a keychain round trip, and `tools/build` re-signs dev builds on a Mac | human (two reviewers, build scripts) |
+| Ink and tesseract.js in compiled binaries | Workaround: ESM bytecode, `react-devtools-core` stub, tesseract worker entrypoint and inlined WASM. Approved on #77 (2026-12-16); all four are in `tools/build` (BUILD-SPEC, Build rules). Since PR #105's review (B1) the stub is Ink's own DevTools module, compiled in as an empty module, so neither React DevTools nor Ink's hook that dials `localhost:8097` is in the binary | human |
 | msgreader default import | Workaround in `packages/parse` code (P2) | P2 task |
 | Headless Linux keychain | Spec fallback (passphrase-only unlock) stands | none |
 | `eng` OCR data has no approved source | Open: #75 | human |

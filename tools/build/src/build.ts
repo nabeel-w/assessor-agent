@@ -1,27 +1,24 @@
-import { parseArgs } from "#src/cli-args.ts";
-import { DIST } from "#src/command.ts";
-import { buildInProcess, OUT_DIR_OPTION } from "#src/run.ts";
+import { adhocSignDevBuild } from "#src/adhoc-sign.ts";
+import { parseBuildArgs } from "#src/cli-args.ts";
+import { buildInProcess, REPO_ROOT } from "#src/run.ts";
 
 /** Exit codes follow the CLI contract: 1 for a usage error, 3 when a build fails. */
 const EXIT_USAGE = 1;
 const EXIT_BUILD_FAILED = 3;
 
-/** A leading `--out-dir <dir>` (relative to the repo root), then the target options. */
-function splitOutDir(argv: readonly string[]): { outDir: string; rest: readonly string[] } {
-  if (argv[0] !== OUT_DIR_OPTION || argv[1] === undefined) return { outDir: DIST, rest: argv };
-  return { outDir: argv[1], rest: argv.slice(2) };
-}
-
-/** Builds targets one at a time so logs stay readable; stops at the first failure. */
+/**
+ * Builds targets one at a time so logs stay readable; stops at the first failure. A dev build of
+ * darwin-x64 is then re-signed ad hoc (#77 item 4).
+ */
 async function main(argv: readonly string[]): Promise<number> {
-  const { outDir, rest } = splitOutDir(argv);
-  const parsed = parseArgs(rest);
+  const parsed = parseBuildArgs(argv);
   if (!parsed.ok) {
     process.stderr.write(`${parsed.message}\n`);
     return EXIT_USAGE;
   }
   for (const target of parsed.targets) {
-    if (!(await buildInProcess(target, outDir))) return EXIT_BUILD_FAILED;
+    if (!(await buildInProcess(target, parsed.outDir))) return EXIT_BUILD_FAILED;
+    if (!(await adhocSignDevBuild(target, parsed.outDir, REPO_ROOT))) return EXIT_BUILD_FAILED;
   }
   return 0;
 }
