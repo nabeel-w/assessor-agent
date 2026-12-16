@@ -8,6 +8,7 @@ import { ioError } from "#src/io-error.ts";
  *
  *   <data-root>/engagements/<engagement-id>/
  *     engagement.toml          plaintext metadata only (written by `aa init`)
+ *     engagement.toml.destroying   the manifest set aside by `aa destroy` before it is shredded
  *     db.sqlite (-wal, -shm)   rows with encrypted columns
  *     evidence/<blob-id>.enc   encrypted evidence copies
  *     exports/                 encrypted until `aa export --out`
@@ -17,6 +18,8 @@ import { ioError } from "#src/io-error.ts";
 export interface EngagementPaths {
   readonly root: string;
   readonly manifest: string;
+  /** Where `aa destroy` moves the manifest before shredding it, so a re-run can tell. */
+  readonly destroying: string;
   readonly database: string;
   readonly evidence: string;
   readonly exports: string;
@@ -59,6 +62,7 @@ export function engagementPaths(dataRoot: string, engagementId: string): Result<
   return ok({
     root,
     manifest: join(root, "engagement.toml"),
+    destroying: join(root, "engagement.toml.destroying"),
     database: join(root, "db.sqlite"),
     evidence: join(root, "evidence"),
     exports: join(root, "exports"),

@@ -3,6 +3,7 @@ import {
   aaError,
   EngagementId,
   err,
+  isKeychainUnavailable,
   type KeyStorePort,
   ok,
   type Result,
@@ -21,8 +22,6 @@ const MALFORMED_PIN = aaError(
   "The audit key pinned in the keychain is not a public key",
 );
 
-const unavailable = (code: string) => code === "INTERNAL_KEYCHAIN_UNAVAILABLE";
-
 /** Pins the key; true when it was stored, false when there is no keychain. */
 export async function pinAuditKey(
   keyStore: KeyStorePort,
@@ -31,7 +30,7 @@ export async function pinAuditKey(
 ): Promise<Result<boolean>> {
   const stored = await keyStore.set(auditKeyPinEntryName(engagementId), publicKey.toBase64());
   if (stored.ok) return ok(true);
-  return unavailable(stored.error.code) ? ok(false) : stored;
+  return isKeychainUnavailable(stored.error) ? ok(false) : stored;
 }
 
 /**

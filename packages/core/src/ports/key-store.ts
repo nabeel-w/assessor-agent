@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aaError } from "#src/errors.ts";
+import { type AaError, aaError } from "#src/errors.ts";
 import { err, ok, type Result } from "#src/result.ts";
 
 /**
@@ -36,6 +36,10 @@ const EMPTY_VALUE = aaError("USER_INVALID_ARGUMENT", "A stored secret must not b
 /** The keychain could not be reached. `cause` keeps the platform error for `aa doctor`. */
 export const keychainUnavailable = (cause?: unknown) =>
   aaError("INTERNAL_KEYCHAIN_UNAVAILABLE", "The OS keychain is not available", cause);
+
+/** True when an error only says there is no keychain here (headless Linux), not that it failed. */
+export const isKeychainUnavailable = (error: AaError): boolean =>
+  error.code === "INTERNAL_KEYCHAIN_UNAVAILABLE";
 
 /** Checks a name (a cast can forge the brand) and, for `set`, the value; every adapter calls it. */
 export function checkKeyStoreEntry(name: string, value?: string): Result<void> {

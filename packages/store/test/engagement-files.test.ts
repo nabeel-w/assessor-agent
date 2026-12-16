@@ -8,6 +8,7 @@ import {
   readManifest,
   removeDestructionRecord,
   removeEngagementFolder,
+  setAsideManifest,
   shredManifest,
   writeDestructionRecord,
   writeManifest,
@@ -49,6 +50,18 @@ describe("engagement.toml on disk", () => {
     unwrap(await removeEngagementFolder(engagement));
     unwrap(await removeEngagementFolder(engagement));
     expect(await Bun.file(engagement.root).exists()).toBe(false);
+  });
+
+  test("setting it aside moves it whole; shredding then removes it, and one left in place", async () => {
+    const { engagement } = await paths();
+    expect(errorCode(await setAsideManifest(engagement))).toBe("INTERNAL_IO");
+    unwrap(await writeManifest(engagement, "secret wraps"));
+    unwrap(await setAsideManifest(engagement));
+    expect(unwrap(await readManifest(engagement))).toBeNull();
+    expect(await Bun.file(engagement.destroying).text()).toBe("secret wraps");
+    unwrap(await writeManifest(engagement, "an older layout"));
+    unwrap(await shredManifest(engagement));
+    expect(await readdir(engagement.root)).toEqual([]);
   });
 
   test("shredding refuses a symlink or a folder and leaves the target alone", async () => {

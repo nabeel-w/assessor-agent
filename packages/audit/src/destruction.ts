@@ -65,17 +65,19 @@ export const destructionRecordText = (record: DestructionRecord): string =>
 
 /**
  * Checks a destruction record offline: well formed, made with `publicKey` (the audit public key
- * recorded at `aa init`) and signed by it. Anything else is SECURITY_TAMPER_DETECTED.
+ * recorded at `aa init`) and signed by it. Anything else is SECURITY_TAMPER_DETECTED. With no
+ * `publicKey` (none was pinned), it checks only that the record is signed by the key it names,
+ * which shows it is intact but not whose it is.
  */
 export async function checkDestructionRecord(
   text: string,
-  publicKey: Uint8Array,
+  publicKey: Uint8Array | undefined,
 ): Promise<Result<DestructionRecord>> {
   const parsed = parseJson(DestructionRecord, text, () => MALFORMED);
   if (!parsed.ok) return parsed;
   const { signature, ...body } = parsed.value;
   const recordKey = Uint8Array.fromBase64(body.publicKey);
-  if (recordKey.toHex() !== publicKey.toHex()) return err(OTHER_KEY);
+  if (publicKey !== undefined && recordKey.toHex() !== publicKey.toHex()) return err(OTHER_KEY);
   const key = await importVerifyKey(recordKey);
   if (!key.ok) return err(BAD_SIGNATURE);
   const verified = await verify(key.value, message(body), Uint8Array.fromBase64(signature));

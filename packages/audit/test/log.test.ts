@@ -75,7 +75,13 @@ describe("appending to the audit log", () => {
     ];
     const audited = await auditedEngagement();
     for (const name of names) {
-      const payload = { name, classification: "P", ismVersion: "2026.12" } as const;
+      const payload = {
+        name,
+        classification: "P",
+        ismVersion: "2026.12",
+        endpoint: "http://127.0.0.1:8080/v1",
+        insecureLan: false,
+      } as const;
       unwrap(await audited.log.append("assessor", { action: "engagement.created", payload }));
     }
     const rows = unwrap(audited.store.sealedRows(AUDIT_TABLE, "seq")).slice(1);
@@ -153,9 +159,12 @@ describe("starting the audit log", () => {
 
   test("is refused once the engagement row exists: init starts the log first", async () => {
     const engagement = await newEngagement();
+    const { name, classification, ismVersion } = CREATED.payload;
     const row = {
       id: engagement.engagementId,
-      ...CREATED.payload,
+      name,
+      classification,
+      ismVersion,
       createdAt: "2026-12-15T01:02:03.456Z",
     };
     unwrap(await engagement.store.insert(ENGAGEMENT_TABLE, row));

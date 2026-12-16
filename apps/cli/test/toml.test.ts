@@ -39,11 +39,22 @@ describe("encodeToml (engagement.toml writer)", () => {
       fc.property(
         fc.string({ unit: "grapheme" }),
         fc.string({ unit: "binary" }).filter((text) => text.isWellFormed()),
-        (a, b) => {
-          expect(Bun.TOML.parse(encodeToml({ a, table: { b } }))).toEqual({ a, table: { b } });
+        // Control characters, DEL among them, which TOML requires escaped.
+        fc.string({
+          unit: fc.integer({ min: 0, max: 0xa0 }).map((code) => String.fromCharCode(code)),
+        }),
+        (a, b, c) => {
+          const table = { a, table: { b, c } };
+          expect(Bun.TOML.parse(encodeToml(table))).toEqual(table);
         },
       ),
     );
+  });
+
+  test("escapes DEL, which JSON leaves raw and TOML refuses raw", () => {
+    const text = encodeToml({ x: "a\u007fb" });
+    expect(text).toBe('x = "a\\u007Fb"\n');
+    expect(Bun.TOML.parse(text)).toEqual({ x: "a\u007fb" });
   });
 
   test("refuses what the manifest never holds", () => {

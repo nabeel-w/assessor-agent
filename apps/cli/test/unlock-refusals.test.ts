@@ -58,6 +58,22 @@ describe("aa unlock stops at anything it cannot trust, and never starts a new au
     expect(jsonErrorCode(result)).toBe("SECURITY_TAMPER_DETECTED");
   });
 
+  test("a model endpoint edited in engagement.toml is tampering (B2: it is the egress allow-list)", async () => {
+    const { unlock, manifest } = await created();
+    const text = await Bun.file(manifest).text();
+    const edited = text.replace(
+      'endpoint = "http://127.0.0.1:8080/v1"',
+      'endpoint = "http://127.0.0.1:9999/v1"',
+    );
+    expect(edited).not.toBe(text);
+    await writeFile(manifest, edited);
+    const result = await unlock();
+    expect(result.code).toBe(2);
+    expect(jsonErrorCode(result)).toBe("SECURITY_TAMPER_DETECTED");
+    await writeFile(manifest, text);
+    expect((await unlock()).code).toBe(0);
+  });
+
   test("a manifest that is not TOML, or names another engagement, is refused", async () => {
     const { unlock, manifest, report } = await created();
     const text = await Bun.file(manifest).text();

@@ -38,6 +38,8 @@ export interface InitAnswers {
   readonly classification: Classification;
   readonly ismVersion: IsmVersion;
   readonly endpoint: ModelEndpointUrl;
+  /** `--insecure-lan` was given: plain http to a LAN host is allowed, and that is audited. */
+  readonly insecureLan: boolean;
   readonly passphrase: string;
   readonly recovery: boolean;
 }
@@ -75,14 +77,17 @@ async function build(
   const store = await openStore(dataRoot, session);
   if (!store.ok) return store;
   opened.store = store.value;
-  const { name, classification, ismVersion } = answers;
+  const { name, classification, ismVersion, endpoint, insecureLan } = answers;
   const log = await createAuditLog({
     store: store.value,
     session,
     signingKey: signing.value.record,
     clock: deps.clock,
     actor: "assessor",
-    genesis: { action: "engagement.created", payload: { name, classification, ismVersion } },
+    genesis: {
+      action: "engagement.created",
+      payload: { name, classification, ismVersion, endpoint, insecureLan },
+    },
   });
   if (!log.ok) return log;
   const createdAt = deps.clock.now().toString();
@@ -105,7 +110,7 @@ async function build(
     createdAt,
     classification,
     ismVersion,
-    endpoint: answers.endpoint,
+    endpoint,
     keys: keys.wraps,
     auditKey: signing.value.record,
   };

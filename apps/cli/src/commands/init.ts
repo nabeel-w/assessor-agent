@@ -8,10 +8,13 @@ import { JSON_HELP, parseIsmVersion } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 
+const INIT_JSON_NOTE =
+  "\nWith --json the recovery code is in the JSON on stdout: a run whose output is logged writes it to that log.";
+
 /**
- * `aa init [--name] [--class] [--ism] [--endpoint] [--no-recovery] [--data-dir] [--json]`: the
- * setup wizard (FR-1). Options answer its questions ahead; at a terminal it asks the rest. The
- * passphrase is asked twice, or read from `AA_PASSPHRASE_FILE`. Needs no model.
+ * `aa init [--name] [--class] [--ism] [--endpoint] [--insecure-lan] [--no-recovery] [--data-dir]
+ * [--json]`: the setup wizard (FR-1). Options answer its questions ahead; at a terminal it asks
+ * the rest. The passphrase is asked twice, or read from `AA_PASSPHRASE_FILE`. Needs no model.
  */
 export function registerInit(program: Command, deps: CommandDeps): void {
   program
@@ -25,9 +28,11 @@ export function registerInit(program: Command, deps: CommandDeps): void {
     )
     .option("--ism <version>", "ISM release to pin (default: newest bundled)", parseIsmVersion)
     .option("--endpoint <url>", `local model server base URL (default: ${DEFAULT_ENDPOINT})`)
+    .option("--insecure-lan", "allow plain http to a model server on the LAN (audited)")
     .option("--no-recovery", "make no recovery key (not recommended)")
     .option("--data-dir <path>", DATA_DIR_HELP)
     .option("--json", JSON_HELP)
+    .addHelpText("after", INIT_JSON_NOTE)
     .action(async (options) => {
       const answers = await askInitAnswers(options, deps);
       if (!answers.ok) {

@@ -22,7 +22,13 @@ import {
 import { ENGAGEMENT_TABLE, type EngagementStore } from "@aa/store";
 import { AUDIT_TABLE, writeAuditSeal } from "@aa/store/audit";
 import { entryHash, genesisHash } from "#src/chain.ts";
-import { type ChainState, loadChain, MALFORMED_ROW } from "#src/recover.ts";
+import {
+  type ChainState,
+  type CreatedPayload,
+  type GenesisAuditEvent,
+  loadChain,
+  MALFORMED_ROW,
+} from "#src/recover.ts";
 import { sealText, signSeal } from "#src/seal.ts";
 
 /** The signed head after an append: how many entries the chain holds and its newest hash. */
@@ -41,6 +47,11 @@ export interface AuditLog {
    * refused before it writes anything: at most one entry is ever left unsigned.
    */
   append(actor: AuditActor, event: AuditEvent): Promise<Result<AuditHead>>;
+  /**
+   * What the engagement's creation recorded (its first entry, sealed and signed into the chain):
+   * the values `engagement.toml` is checked against, since the folder's plain files can be edited.
+   */
+  readonly created: CreatedPayload;
 }
 
 export interface OpenAuditLogInput {
@@ -51,8 +62,7 @@ export interface OpenAuditLogInput {
   readonly clock?: ClockPort;
 }
 
-/** The first event of every log: the engagement's creation. */
-export type GenesisAuditEvent = Extract<AuditEvent, { action: typeof GENESIS_AUDIT_ACTION }>;
+export type { GenesisAuditEvent } from "#src/recover.ts";
 
 export interface CreateAuditLogInput extends OpenAuditLogInput {
   readonly actor: AuditActor;
@@ -78,7 +88,12 @@ async function openSigner(input: OpenAuditLogInput): Promise<Result<AuditSigner>
 }
 
 /** The appending side of a log whose chain stands at `state`, signed with `opened`. */
-function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: ChainState): AuditLog {
+function auditWriter(
+  input: OpenAuditLogInput,
+  opened: AuditSigner,
+  state: ChainState,
+  created: CreatedPayload,
+): AuditLog {
   const { store, session } = input;
   const clock = input.clock ?? systemClock;
   let signer: AuditSigner | undefined = opened;
@@ -131,6 +146,7 @@ function auditWriter(input: OpenAuditLogInput, opened: AuditSigner, state: Chain
 
   let queue: Promise<unknown> = Promise.resolve();
   return {
+    created,
     append(actor, event) {
       const next = queue.then(() => appendNow(actor, event));
       queue = next.catch(() => undefined);
@@ -160,7 +176,7 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<Result
   if (!engagement.ok) return engagement;
   if (engagement.value !== null) return err(EXISTS);
   const state: ChainState = { entries: 0, head: genesisHash(store.engagementId) };
-  const log = auditWriter(input, opened.value, state);
+  const log = auditWriter(input, opened.value, state, input.genesis.payload);
   const created = await log.append(input.actor, input.genesis);
   return created.ok ? ok(log) : created;
 }
@@ -178,7 +194,7 @@ export async function openAuditLog(input: OpenAuditLogInput): Promise<Result<Aud
   if (!opened.ok) return opened;
   const loaded = await loadChain(input.store, opened.value);
   if (!loaded.ok) return loaded;
-  const log = auditWriter(input, opened.value, loaded.value.state);
+  const log = auditWriter(input, opened.value, loaded.value.state, loaded.value.created);
   const { recovery } = loaded.value;
   if (recovery !== null) {
     const resealed = await log.append("system", recovery);

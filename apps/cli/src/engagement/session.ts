@@ -88,12 +88,15 @@ const ROW_MISMATCH = aaError(
 );
 
 /**
- * Checks the encrypted engagement row against the plaintext manifest: an edited classification
- * or ISM version in `engagement.toml` (to slip past the hosted-provider gate, say) is tampering.
+ * Checks the plaintext manifest against what only the data key vouches for: the encrypted
+ * engagement row (classification, ISM version, creation time) and the sealed `engagement.created`
+ * entry (the model endpoint, which is the egress allow-list). An edited `engagement.toml`, to
+ * slip past the hosted-provider gate or send chunks to another host, is tampering.
  */
-async function checkEngagementRow(
+async function checkManifest(
   store: EngagementStore,
   manifest: EngagementManifest,
+  log: AuditLog,
 ): Promise<Result<void>> {
   const row = await store.get(ENGAGEMENT_TABLE, manifest.id);
   if (!row.ok) return row;
@@ -101,7 +104,8 @@ async function checkEngagementRow(
   const same =
     row.value.classification === manifest.classification &&
     row.value.ismVersion === manifest.ismVersion &&
-    row.value.createdAt === manifest.createdAt;
+    row.value.createdAt === manifest.createdAt &&
+    log.created.endpoint === manifest.endpoint;
   return same ? ok(undefined) : err(ROW_MISMATCH);
 }
 
@@ -121,7 +125,7 @@ async function openLogged(
     clock: deps.clock,
   });
   if (!log.ok) return log;
-  const row = await checkEngagementRow(store, manifest);
+  const row = await checkManifest(store, manifest, log.value);
   if (!row.ok) return row;
   const unlocked = await log.value.append("assessor", {
     action: "engagement.unlocked",
@@ -133,7 +137,8 @@ async function openLogged(
 /**
  * Opens an engagement for one command (each `aa` process is one session; principle P6): loads
  * its manifest, unlocks its keys, opens its store and its audit log, which checks the chain and
- * the seal with the data key, checks the engagement row and records `engagement.unlocked`. Any
+ * the seal with the data key, checks the manifest against the engagement row and the log's
+ * creation entry, and records `engagement.unlocked`. Any
  * failure after the unlock closes the store and locks the session before it returns.
  */
 export async function openEngagement(

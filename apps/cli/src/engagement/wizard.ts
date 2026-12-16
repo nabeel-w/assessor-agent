@@ -11,7 +11,7 @@ import {
   ok,
   type Result,
 } from "@aa/core";
-import { checkHostedEndpoint } from "@aa/llm";
+import { checkHostedEndpoint, classifyEndpoint } from "@aa/llm";
 import type { InitAnswers } from "#src/engagement/create.ts";
 import { readPassphrase, type SecretDeps } from "#src/engagement/secrets.ts";
 
@@ -26,6 +26,8 @@ export interface InitOptions {
   readonly endpoint?: string | undefined;
   /** False with `--no-recovery`; the wizard asks only when it is not false. */
   readonly recovery: boolean;
+  /** `--insecure-lan`: allows plain http to a LAN host; the choice is audited. */
+  readonly insecureLan?: boolean | undefined;
 }
 
 export interface WizardDeps extends SecretDeps {
@@ -107,7 +109,30 @@ async function askIsmVersion(options: InitOptions, deps: WizardDeps): Promise<Re
   return ok(version.data);
 }
 
-/** The endpoint, parsed and passed through the hosted-provider gate (Amendment A1). */
+const NEEDS_TLS = aaError(
+  "SECURITY_ENDPOINT_NOT_ALLOWED",
+  "Plain http is only for a model server on this machine: use https, or pass --insecure-lan to send to a LAN host unencrypted",
+);
+const INSECURE_LAN_WARNING =
+  "aa: warning: --insecure-lan: prompts and evidence go to the model server unencrypted over the LAN; this choice is recorded in the audit log\n";
+
+/**
+ * TLS for any host but this machine (BUILD-SPEC, `packages/llm` contract): plain http to a LAN
+ * host needs `--insecure-lan`, with a warning, and the choice is audited at creation.
+ */
+function checkTransport(
+  url: ModelEndpointUrl,
+  insecureLan: boolean,
+  deps: WizardDeps,
+): Result<void> {
+  if (new URL(url).protocol === "https:" || classifyEndpoint(url) === "loopback")
+    return ok(undefined);
+  if (!insecureLan) return err(NEEDS_TLS);
+  deps.warn(INSECURE_LAN_WARNING);
+  return ok(undefined);
+}
+
+/** The endpoint, parsed and passed through the hosted-provider gate (Amendment A1) and TLS. */
 async function askEndpoint(
   options: InitOptions,
   classification: Classification,
@@ -124,7 +149,9 @@ async function askEndpoint(
   if (!url.success) return err(BAD_ENDPOINT);
   // Hosted providers and --allow-hosted come with A1-T4 (#68); until then only a local server.
   const gate = checkHostedEndpoint({ classification, allowHosted: false }, url.data);
-  return gate.ok ? ok(url.data) : gate;
+  if (!gate.ok) return gate;
+  const transport = checkTransport(url.data, options.insecureLan === true, deps);
+  return transport.ok ? ok(url.data) : transport;
 }
 
 /**
@@ -169,6 +196,7 @@ export async function askInitAnswers(
     classification: classification.value,
     ismVersion: ismVersion.value,
     endpoint: endpoint.value,
+    insecureLan: options.insecureLan === true,
     passphrase: passphrase.value,
     recovery: recovery.value,
   });

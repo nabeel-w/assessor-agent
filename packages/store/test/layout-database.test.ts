@@ -19,6 +19,7 @@ describe("engagement folder layout", () => {
     expect(paths).toEqual({
       root,
       manifest: join(root, "engagement.toml"),
+      destroying: join(root, "engagement.toml.destroying"),
       database: join(root, "db.sqlite"),
       evidence: join(root, "evidence"),
       exports: join(root, "exports"),
