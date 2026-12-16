@@ -1,16 +1,11 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { type FileDigest, parseSums, SUMS_FILE } from "@aa/core";
 import { runBuild } from "@aa/tools-build/run";
 import type { Target } from "@aa/tools-build/targets";
 import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
-import {
-  compareSums,
-  describeDiff,
-  type FileDigest,
-  isIdentical,
-  parseSums,
-  SUMS_FILE,
-} from "#src/checksums.ts";
+import { BUNDLE_DOCS, missingFiles } from "#src/bundle.ts";
+import { compareSums, describeDiff, isIdentical } from "#src/checksums.ts";
 import type { Command } from "#src/cli-args.ts";
 import {
   fromRoot,
@@ -21,17 +16,18 @@ import {
   runtimeVersion,
 } from "#src/context.ts";
 import { epochToIso, reproducibleEnv } from "#src/epoch.ts";
-import { writeSums } from "#src/files.ts";
+import { listFiles, writeSums } from "#src/files.ts";
 import { readInventory } from "#src/inventory.ts";
 import {
   disallowed,
-  embeddedLicences,
   formatLicenceReport,
   LICENCE_REPORT_FILE,
   LICENCE_TEXTS,
   licenceTextFile,
+  licenceTextsToShip,
 } from "#src/licence-report.ts";
 import { buildSbom, formatSbom, SBOM_FILE } from "#src/sbom.ts";
+import { type PackageNotices, packageNotices, THIRD_PARTY_DIR } from "#src/third-party.ts";
 
 /** Exit codes of the CLI contract: 1 for something the user can fix, 3 for a failed build. */
 export const EXIT_USER = 1;
@@ -93,12 +89,46 @@ async function writeOut(outDir: string, name: string, text: string): Promise<voi
   say(`wrote ${outDir}/${name}`);
 }
 
-/** The full text of a licence the release ships for embedded data. */
+/** The full text of a licence the release ships. */
 function licenceText(spdx: string): string {
   const path = LICENCE_TEXTS.get(spdx);
   const text = path === undefined ? undefined : repo.readText(path);
   if (text === undefined) throw new ReleaseError(`no licence text for ${spdx} (LICENCE_TEXTS)`);
   return text;
+}
+
+/** Copies each shipped package's licence and notice files into a fresh third-party/ folder. */
+async function writeNotices(outDir: string, notices: readonly PackageNotices[]): Promise<void> {
+  rmSync(join(fromRoot(outDir), THIRD_PARTY_DIR), { recursive: true, force: true });
+  const files = notices.flatMap((entry) => entry.files);
+  for (const file of files) {
+    const bytes = repo.readBytes(file.source);
+    if (bytes === undefined) throw new ReleaseError(`cannot read ${file.source}`);
+    await Bun.write(join(fromRoot(outDir), file.target), bytes);
+  }
+  say(
+    `wrote ${outDir}/${THIRD_PARTY_DIR}/ (${files.length} files from ${notices.length} packages)`,
+  );
+}
+
+/**
+ * Turns a built release folder into the offline bundle: checks that every target's binary, the
+ * SBOM and the licence report are there, then adds the guides. `checksums` runs after it.
+ */
+async function bundle(outDir: string): Promise<number> {
+  const dir = fromRoot(outDir);
+  const missing = existsSync(dir) ? missingFiles(listFiles(dir)) : missingFiles([]);
+  for (const path of missing) say(`missing: ${outDir}/${path}`);
+  if (missing.length > 0) {
+    say("not a complete release folder: run build, sbom and licences into it first");
+    return EXIT_USER;
+  }
+  for (const doc of BUNDLE_DOCS) {
+    const text = repo.readText(doc.source);
+    if (text === undefined) throw new ReleaseError(`no such guide: ${doc.source}`);
+    await writeOut(outDir, doc.target, text);
+  }
+  return 0;
 }
 
 /** Runs one parsed command and returns its exit code. */
@@ -116,14 +146,22 @@ export async function run(command: Command): Promise<number> {
     }
     case "licences": {
       const { packages } = inventory();
+      const notices = packageNotices(repo, packages);
       await writeOut(
         command.outDir,
         LICENCE_REPORT_FILE,
-        formatLicenceReport(readProduct(undefined), runtimeVersion(), packages, EMBEDDED_DATA),
+        formatLicenceReport(
+          readProduct(undefined),
+          runtimeVersion(),
+          packages,
+          EMBEDDED_DATA,
+          notices,
+        ),
       );
-      for (const spdx of embeddedLicences(EMBEDDED_DATA)) {
+      for (const spdx of licenceTextsToShip(packages, EMBEDDED_DATA)) {
         await writeOut(command.outDir, licenceTextFile(spdx), licenceText(spdx));
       }
+      await writeNotices(command.outDir, notices);
       const bad = disallowed(packages);
       for (const pkg of bad) {
         const id = `${pkg.name}@${pkg.version}`;
@@ -135,6 +173,8 @@ export async function run(command: Command): Promise<number> {
       }
       return bad.length === 0 ? 0 : EXIT_USER;
     }
+    case "bundle":
+      return bundle(command.outDir);
     case "checksums": {
       const digests = await writeSums(fromRoot(command.outDir));
       say(`wrote ${command.outDir}/${SUMS_FILE} (${digests.length} files)`);

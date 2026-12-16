@@ -23,4 +23,5 @@ export * from "#src/schemas/model-provider.ts";
 export * from "#src/schemas/records.ts";
 export * from "#src/search-index.ts";
 export * from "#src/secrets.ts";
+export * from "#src/sha256sums.ts";
 export * from "#src/units.ts";

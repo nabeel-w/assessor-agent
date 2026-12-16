@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { isSafeRelativePath } from "@aa/tools-build/paths";
+import { type FileDigest, isPlainRelativePath, parseSums } from "@aa/core";
 import fc from "fast-check";
-import {
-  compareSums,
-  describeDiff,
-  type FileDigest,
-  formatSums,
-  isIdentical,
-  parseSums,
-} from "#src/checksums.ts";
+import { compareSums, describeDiff, formatSums, isIdentical } from "#src/checksums.ts";
 
 const hex = (c: string) => c.repeat(64);
 
@@ -27,35 +20,12 @@ describe("formatSums", () => {
   });
 });
 
-describe("parseSums", () => {
-  test("reads text and binary mode lines", () => {
-    expect(parseSums(`${hex("a")}  x/aa\n${hex("b")} *x/aa.exe\n`)).toEqual({
-      ok: true,
-      digests: [
-        { path: "x/aa", sha256: hex("a") },
-        { path: "x/aa.exe", sha256: hex("b") },
-      ],
-    });
-  });
-
-  test.each([
-    [`${hex("a")} x`, "one space and no mode"],
-    [`${hex("A")}  x`, "upper-case hex"],
-    [`${"a".repeat(63)}  x`, "short hash"],
-    [`${hex("a")}  /etc/passwd`, "absolute path"],
-    [`${hex("a")}  ../x`, "path leaves the folder"],
-    [`${hex("a")}  a//b`, "empty path part"],
-    [`${hex("a")}  x\n${hex("b")}  x`, "duplicate path"],
-    ["\n", "blank line"],
-  ])("rejects %j (%s)", (text) => {
-    expect(parseSums(text).ok).toBe(false);
-  });
-
+describe("formatSums and parseSums", () => {
   const digest = fc.record({
     path: fc
       .array(fc.stringMatching(/^[A-Za-z0-9._-]{1,12}$/), { minLength: 1, maxLength: 3 })
       .map((parts) => parts.join("/"))
-      .filter(isSafeRelativePath),
+      .filter(isPlainRelativePath),
     sha256: fc.stringMatching(/^[0-9a-f]{64}$/),
   });
 

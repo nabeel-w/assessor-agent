@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { bundledAssets } from "@aa/assets";
 import { EXIT_CODE, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
+import { checkRunningBundle } from "#src/doctor/bundle-check.ts";
 import { detectLibc } from "#src/doctor/libc.ts";
 import { checkOcr } from "#src/doctor/ocr-check.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
@@ -19,7 +20,9 @@ import { selfParseWorkerCommand } from "#src/wiring.ts";
 export function registerDoctor(program: Command): void {
   program
     .command("doctor")
-    .description("check platform, keychain, SQLite, parse sandbox, OCR and model endpoint")
+    .description(
+      "check the offline bundle, platform, keychain, SQLite, parse sandbox, OCR and model endpoint",
+    )
     .option("--offline", "skip every check that would use the network")
     .option("--json", "print the report as JSON")
     .action(async (options) => {
@@ -35,6 +38,7 @@ export function registerDoctor(program: Command): void {
         homedir: homedir(),
         sandbox: await checkSandbox({ command }),
         ocr: await checkOcr({ command, assets: bundledAssets }),
+        bundle: await checkRunningBundle(),
       });
       writeResult(ok(report), options, (value) =>
         renderDoctorText(value, shouldUseColor(process.env, process.stdout.isTTY === true)),

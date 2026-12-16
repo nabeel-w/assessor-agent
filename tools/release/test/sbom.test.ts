@@ -10,6 +10,7 @@ import {
   LICENCE_TEXTS,
 } from "#src/licence-report.ts";
 import { buildSbom, formatSbom, integrityHash, npmPurl, runtimePurl } from "#src/sbom.ts";
+import { packageNotices } from "#src/third-party.ts";
 import { fixtureRepo, sri } from "./support.ts";
 
 const PRODUCT = { name: "assessor-agent", version: "1.2.3" };
@@ -83,7 +84,11 @@ describe("buildSbom", () => {
 
 describe("licence report", () => {
   test("matches the golden report", async () => {
-    expect(formatLicenceReport(PRODUCT, RUNTIME, packages())).toBe(await golden("LICENCES.md"));
+    const repo = fixtureRepo();
+    const notices = packageNotices(repo, packages(repo));
+    expect(formatLicenceReport(PRODUCT, RUNTIME, packages(repo), [], notices)).toBe(
+      await golden("LICENCES.md"),
+    );
   });
 
   test("lists embedded data under its own licence, with the text shipped beside it", () => {

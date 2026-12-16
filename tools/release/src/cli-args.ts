@@ -8,7 +8,7 @@ export const RELEASE_DIR = "dist/release";
 export type Command =
   | { readonly name: "build"; readonly outDir: string; readonly targets: readonly Target[] }
   | { readonly name: "reproduce"; readonly targets: readonly Target[] }
-  | { readonly name: "sbom" | "licences" | "checksums"; readonly outDir: string }
+  | { readonly name: "sbom" | "licences" | "bundle" | "checksums"; readonly outDir: string }
   | { readonly name: "compare"; readonly first: string; readonly second: string }
   | { readonly name: "version"; readonly tag: string | undefined };
 
@@ -20,7 +20,10 @@ export const USAGE = `usage: bun tools/release/src/cli.ts <command>
   build [--out <dir>] [<targets>]   reproducible build of every (or the given) target
   reproduce [<targets>]             build twice from clean folders and compare SHA-256
   sbom [--out <dir>]                write the CycloneDX SBOM
-  licences [--out <dir>]            write the licence report; fails on a disallowed or missing package
+  licences [--out <dir>]            write the licence report, licence texts and third-party notices;
+                                    fails on a disallowed or missing package
+  bundle [--out <dir>]              add the install and model setup guides to a built release
+                                    folder; fails unless every target, the SBOM and licences are in it
   checksums [--out <dir>]           write <dir>/SHA256SUMS over every file in <dir>
   compare <SHA256SUMS> <SHA256SUMS> fail unless the two checksum files list the same files and hashes
   version [--tag <vX.Y.Z>]          print the release version; fail if the tag does not match
@@ -89,6 +92,7 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
     }
     case "sbom":
     case "licences":
+    case "bundle":
     case "checksums": {
       const out = withOutDir(args);
       if (typeof out === "string") return fail(out);

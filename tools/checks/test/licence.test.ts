@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { checkLicence, declaredLicence } from "#src/checks/licence.ts";
 import { ALLOWED_LICENCES } from "#src/licences.ts";
 import { memoryRepo } from "#src/repo.ts";
-import { satisfies } from "#src/spdx.ts";
+import { licenceIds, satisfies } from "#src/spdx.ts";
 import { rulesOf } from "./support.ts";
 
 /** A bun.lock in Bun's text format (trailing commas included) listing the given entries. */
@@ -34,6 +34,19 @@ describe("satisfies", () => {
     ["SEE LICENSE IN LICENSE.txt", false],
   ])("%p is %p", (expression, expected) => {
     expect(satisfies(expression, ALLOWED_LICENCES)).toBe(expected);
+  });
+});
+
+describe("licenceIds", () => {
+  test.each([
+    ["MIT", ["MIT"]],
+    ["(MIT OR Apache-2.0)", ["Apache-2.0", "MIT"]],
+    ["MIT AND Zlib AND MIT", ["MIT", "Zlib"]],
+    ["Apache-2.0 WITH LLVM-exception OR ISC", ["Apache-2.0", "ISC"]],
+    ["MIT OR", []],
+    ["", []],
+  ])("%j names %j", (expression, expected) => {
+    expect(licenceIds(expression)).toEqual(expected);
   });
 });
 

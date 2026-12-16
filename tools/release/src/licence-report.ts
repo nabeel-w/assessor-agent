@@ -1,7 +1,9 @@
 import type { EmbeddedData } from "@aa/tools-checks/embedded-data";
+import { licenceIds } from "@aa/tools-checks/spdx";
 import type { PackageRecord } from "#src/inventory.ts";
 import { byCodeUnit } from "#src/order.ts";
 import type { Product } from "#src/sbom.ts";
+import { noticeDir, type PackageNotices, THIRD_PARTY_DIR } from "#src/third-party.ts";
 
 export const LICENCE_REPORT_FILE = "LICENCES.md";
 
@@ -53,7 +55,7 @@ function packageTable(packages: readonly PackageRecord[]): string[] {
   return ["| Package | Version | Licence | Use | Allowed |", "|---|---|---|---|---|", ...rows];
 }
 
-/** The licence texts the release ships for embedded data, by SPDX id: their path in the repo. */
+/** The full licence texts the release can ship, by SPDX id: their path in the repo. */
 export const LICENCE_TEXTS: ReadonlyMap<string, string> = new Map([
   ["Apache-2.0", "tools/release/licences/Apache-2.0.txt"],
 ]);
@@ -64,6 +66,25 @@ export const licenceTextFile = (spdx: string): string => `LICENCE-${spdx}.txt`;
 /** The licences of the embedded data, each once, sorted. */
 export const embeddedLicences = (embedded: readonly EmbeddedData[]): string[] =>
   [...new Set(embedded.map((record) => record.licence))].sort(byCodeUnit);
+
+/** Shipped packages that name `spdx` in their licence expression. */
+const shippedUnder = (packages: readonly PackageRecord[], spdx: string): PackageRecord[] =>
+  packages.filter((pkg) => pkg.shipped && licenceIds(pkg.licence ?? "").includes(spdx));
+
+/**
+ * The licences whose full text the release ships, sorted: every licence of the embedded data
+ * (which must have a text) and every licence a shipped package names that has one in
+ * LICENCE_TEXTS. Apache-2.0 requires its text in every copy; packages often ship only a notice.
+ */
+export function licenceTextsToShip(
+  packages: readonly PackageRecord[],
+  embedded: readonly EmbeddedData[],
+): string[] {
+  const fromPackages = [...LICENCE_TEXTS.keys()].filter(
+    (spdx) => shippedUnder(packages, spdx).length > 0,
+  );
+  return [...new Set([...embeddedLicences(embedded), ...fromPackages])].sort(byCodeUnit);
+}
 
 function embeddedSection(embedded: readonly EmbeddedData[]): string[] {
   if (embedded.length === 0) return [];
@@ -85,6 +106,52 @@ function embeddedSection(embedded: readonly EmbeddedData[]): string[] {
   ];
 }
 
+const idList = (ids: readonly string[]) => (ids.length === 0 ? "none" : ids.join(", "));
+
+function textsSection(packages: readonly PackageRecord[], embedded: readonly EmbeddedData[]) {
+  const rows = licenceTextsToShip(packages, embedded).map((spdx) => {
+    const shipped = shippedUnder(packages, spdx).map((pkg) => `${pkg.name} ${pkg.version}`);
+    const data = embedded.filter((r) => r.licence === spdx).map((r) => `${r.package} ${r.file}`);
+    return `| ${cell(spdx)} | ${cell(licenceTextFile(spdx))} | ${cell(idList(shipped))} | ${cell(idList(data))} |`;
+  });
+  if (rows.length === 0) return [];
+  return [
+    "## Licence texts",
+    "",
+    "The full text of each of these licences ships next to this report.",
+    "",
+    "| Licence | Text | Shipped packages | Embedded data |",
+    "|---|---|---|---|",
+    ...rows,
+    "",
+  ];
+}
+
+function noticesSection(notices: readonly PackageNotices[]): string[] {
+  if (notices.length === 0) return [];
+  const rows = notices.map(({ pkg, files }) => {
+    const copied = files.map((file) => file.target).join(", ");
+    const shown =
+      files.length > 0
+        ? copied
+        : pkg.manifest === undefined
+          ? "(not installed on this host)"
+          : "(none in the package)";
+    return `| ${cell(pkg.name)} | ${cell(pkg.version)} | ${cell(label(pkg))} | ${cell(shown)} |`;
+  });
+  return [
+    "## Notices",
+    "",
+    `Each shipped package's own licence and notice files, with its copyright lines, are copied`,
+    `unchanged under ${THIRD_PARTY_DIR}/ (${noticeDir({ name: "<name>", version: "<version>" })}/).`,
+    "",
+    "| Package | Version | Licence | Files |",
+    "|---|---|---|---|",
+    ...rows,
+    "",
+  ];
+}
+
 /**
  * The licence report shipped with a release: totals by licence, then every package. Uses the
  * licence data and allow-list of the tools/checks licence gate, so the two never disagree.
@@ -94,6 +161,7 @@ export function formatLicenceReport(
   runtimeVersion: string,
   packages: readonly PackageRecord[],
   embedded: readonly EmbeddedData[] = [],
+  notices: readonly PackageNotices[] = [],
 ): string {
   const shipped = packages.filter((pkg) => pkg.shipped).length;
   return [
@@ -120,5 +188,7 @@ export function formatLicenceReport(
     ...packageTable(packages),
     "",
     ...embeddedSection(embedded),
+    ...textsSection(packages, embedded),
+    ...noticesSection(notices),
   ].join("\n");
 }

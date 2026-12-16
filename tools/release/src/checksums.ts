@@ -1,44 +1,10 @@
-import { isSafeRelativePath } from "@aa/tools-build/paths";
+import type { FileDigest } from "@aa/core";
 import { byCodeUnit } from "#src/order.ts";
-
-/** Name of the checksums file, in the format `sha256sum --check` reads. */
-export const SUMS_FILE = "SHA256SUMS";
-
-/** One file's SHA-256, by its path relative to the release folder (always with `/`). */
-export interface FileDigest {
-  readonly path: string;
-  readonly sha256: string;
-}
-
-const HEX_SHA256 = /^[0-9a-f]{64}$/;
 
 /** The checksums file: one `<hex>  <path>` line per file, sorted by path. */
 export function formatSums(digests: readonly FileDigest[]): string {
   const sorted = [...digests].sort((a, b) => byCodeUnit(a.path, b.path));
   return sorted.map((d) => `${d.sha256}  ${d.path}\n`).join("");
-}
-
-export type ParsedSums =
-  | { readonly ok: true; readonly digests: readonly FileDigest[] }
-  | { readonly ok: false; readonly message: string };
-
-/** Parses a checksums file written by `formatSums` or `sha256sum` (text or `*` binary mode). */
-export function parseSums(text: string): ParsedSums {
-  const digests: FileDigest[] = [];
-  const seen = new Set<string>();
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
-  for (const [index, line] of lines.entries()) {
-    const match = /^([0-9a-f]+) [ *](.+)$/.exec(line);
-    const sha256 = match?.[1] ?? "";
-    const path = match?.[2] ?? "";
-    if (!HEX_SHA256.test(sha256) || !isSafeRelativePath(path) || seen.has(path)) {
-      return { ok: false, message: `line ${index + 1} is not a valid, unique checksum line` };
-    }
-    seen.add(path);
-    digests.push({ path, sha256 });
-  }
-  return { ok: true, digests };
 }
 
 /** How two checksum lists differ, each list sorted by path. */
