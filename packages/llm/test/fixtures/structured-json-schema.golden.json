@@ -1,0 +1,108 @@
+[
+  {
+    "model": "synthetic-model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You assess synthetic controls."
+      },
+      {
+        "role": "user",
+        "content": "Synthetic question?"
+      }
+    ],
+    "max_tokens": 4096,
+    "temperature": 0,
+    "seed": 0,
+    "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+        "name": "output",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "Effective",
+                "Ineffective"
+              ]
+            },
+            "spans": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "outcome",
+            "spans"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    },
+    "stream": false
+  },
+  {
+    "model": "synthetic-model",
+    "messages": [
+      {
+        "role": "system",
+        "content": "You assess synthetic controls."
+      },
+      {
+        "role": "user",
+        "content": "Synthetic question?"
+      },
+      {
+        "role": "assistant",
+        "content": "{\"outcome\":\"Probably fine\",\"spans\":[]}"
+      },
+      {
+        "role": "user",
+        "content": "The reply did not match the required JSON schema:\n✖ Invalid option: expected one of \"Effective\"|\"Ineffective\"\n  → at outcome\n✖ Too small: expected array to have >=1 items\n  → at spans\nReply again with only the JSON value, matching the schema."
+      }
+    ],
+    "max_tokens": 4096,
+    "temperature": 0,
+    "seed": 0,
+    "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+        "name": "output",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "Effective",
+                "Ineffective"
+              ]
+            },
+            "spans": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "outcome",
+            "spans"
+          ],
+          "additionalProperties": false
+        },
+        "strict": true
+      }
+    },
+    "stream": false
+  }
+]

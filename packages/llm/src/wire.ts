@@ -14,6 +14,7 @@ import type {
 } from "openai/resources/chat/completions";
 import { z } from "zod";
 import type { ProviderProfile } from "#src/provider-registry.ts";
+import { jsonOnlyInstruction, withInstruction } from "#src/structured.ts";
 
 /**
  * The OpenAI chat-completions wire format (chat completions only, never the Responses API): the
@@ -68,8 +69,9 @@ export type RequestShape = Pick<ProviderProfile, "jsonSchema" | "maxTokensField"
 /**
  * The request body for `request` in the provider's `shape`: the length cap under the field the
  * provider reads, `seed` only where it is taken, and `schema` as a `json_schema` response format
- * only where it is honoured. Throws when a schema cannot be written as JSON Schema (a programmer
- * error: a transform or a custom type), whether or not the format is sent.
+ * where it is honoured, otherwise as a JSON-only instruction in the leading system message (A1-T3).
+ * Throws when a schema cannot be written as JSON Schema (a programmer error: a transform or a
+ * custom type).
  */
 export function chatParams(
   request: ChatRequest,
@@ -79,9 +81,13 @@ export function chatParams(
 ): ChatCompletionCreateParamsBase {
   const tools = request.tools ?? [];
   const jsonSchema = schema === undefined ? undefined : jsonSchemaOf(schema);
+  const instructed = jsonSchema !== undefined && !shape.jsonSchema;
+  const messages = instructed
+    ? withInstruction(request.messages, jsonOnlyInstruction(jsonSchema))
+    : request.messages;
   return {
     model,
-    messages: request.messages.map(wireMessage),
+    messages: messages.map(wireMessage),
     [shape.maxTokensField]: request.maxTokens ?? DEFAULT_MAX_TOKENS,
     temperature: request.temperature ?? DEFAULT_TEMPERATURE,
     ...(shape.seed && { seed: request.seed ?? DEFAULT_SEED }),

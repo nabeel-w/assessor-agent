@@ -14,12 +14,13 @@ import {
 import { checkHostedEndpoint, classifyEndpoint } from "@aa/llm";
 import type { InitAnswers } from "#src/engagement/create.ts";
 import { readPassphrase, type SecretDeps } from "#src/engagement/secrets.ts";
+import { askInitModel, type InitModelOptions } from "#src/model/init-choice.ts";
 
 /** The local model server the wizard offers first: llama.cpp's `llama-server` on its own port. */
 export const DEFAULT_ENDPOINT = "http://127.0.0.1:8080/v1";
 
 /** What `aa init` was given as options; the wizard asks for the rest at a terminal. */
-export interface InitOptions {
+export interface InitOptions extends InitModelOptions {
   readonly name?: string | undefined;
   readonly class?: Classification | undefined;
   readonly ism?: IsmVersion | undefined;
@@ -154,7 +155,7 @@ async function askEndpoint(
   if (!text.ok) return text;
   const url = ModelEndpointUrl.safeParse(text.value);
   if (!url.success) return err(BAD_ENDPOINT);
-  // Hosted providers and --allow-hosted come with A1-T4 (#68); until then only a local server.
+  // The local server; a hosted chat provider is chosen after this (askInitModel).
   const gate = checkHostedEndpoint({ classification, allowHosted: false }, url.data);
   if (!gate.ok) return gate;
   const transport = checkTransport(url.data, options.insecureLan === true, deps);
@@ -162,8 +163,8 @@ async function askEndpoint(
 }
 
 /**
- * The `aa init` wizard (FR-1): name, classification, ISM release, model endpoint, passphrase and
- * recovery key, in that order. Each comes from its option when given, else is asked at a
+ * The `aa init` wizard (FR-1): name, classification, ISM release, model endpoint, chat model
+ * (local, or hosted on NC only; Amendment A1), passphrase and recovery key, in that order. Each comes from its option when given, else is asked at a
  * terminal; with no terminal, the name and the classification are required (and the ISM release
  * while no release is bundled), the newest bundled ISM release and the local endpoint are the
  * defaults, a recovery key is made, and the passphrase is read from `AA_PASSPHRASE_FILE`.
@@ -189,6 +190,12 @@ export async function askInitAnswers(
   if (!ismVersion.ok) return ismVersion;
   const endpoint = await askEndpoint(options, classification.value, deps);
   if (!endpoint.ok) return endpoint;
+  const model = await askInitModel(options, {
+    ...deps,
+    ...endpoint.value,
+    classification: classification.value,
+  });
+  if (!model.ok) return model;
   const passphrase = await readPassphrase(deps, "new");
   if (!passphrase.ok) return passphrase;
   const recovery = await answer(
@@ -203,6 +210,7 @@ export async function askInitAnswers(
     classification: classification.value,
     ismVersion: ismVersion.value,
     ...endpoint.value,
+    model: model.value,
     passphrase: passphrase.value,
     recovery: recovery.value,
   });

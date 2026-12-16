@@ -10,6 +10,7 @@ import {
   err,
   GENESIS_AUDIT_ACTION,
   ok,
+  type ProviderConfig,
   type Result,
   systemClock,
 } from "@aa/core";
@@ -52,6 +53,12 @@ export interface AuditLog {
    * the values `engagement.toml` is checked against, since the folder's plain files can be edited.
    */
   readonly created: CreatedPayload;
+  /**
+   * The engagement's model configuration: the config of the newest `model.configured` entry,
+   * sealed and signed into the chain, or null when none was recorded (Amendment A1, A1-T4). It
+   * follows this log's own appends.
+   */
+  readonly modelConfig: ProviderConfig | null;
 }
 
 export interface OpenAuditLogInput {
@@ -92,6 +99,7 @@ function auditWriter(
   opened: AuditSigner,
   state: ChainState,
   created: CreatedPayload,
+  recorded: ProviderConfig | null,
 ): AuditLog {
   const { store, session } = input;
   const clock = input.clock ?? systemClock;
@@ -101,6 +109,7 @@ function auditWriter(
   });
   /** True while the newest entry's head is not in `audit/seal.json`. */
   let unsigned = false;
+  let modelConfig = recorded;
 
   const signHead = async (): Promise<Result<AuditHead>> => {
     const key = signer;
@@ -141,12 +150,16 @@ function auditWriter(
     state.entries += 1;
     state.head = hash;
     unsigned = true;
+    if (parsed.value.action === "model.configured") modelConfig = parsed.value.payload.config;
     return signHead();
   };
 
   let queue: Promise<unknown> = Promise.resolve();
   return {
     created,
+    get modelConfig() {
+      return modelConfig;
+    },
     append(actor, event) {
       const next = queue.then(() => appendNow(actor, event));
       queue = next.catch(() => undefined);
@@ -176,7 +189,7 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<Result
   if (!engagement.ok) return engagement;
   if (engagement.value !== null) return err(EXISTS);
   const state: ChainState = { entries: 0, head: genesisHash(store.engagementId) };
-  const log = auditWriter(input, opened.value, state, input.genesis.payload);
+  const log = auditWriter(input, opened.value, state, input.genesis.payload, null);
   const created = await log.append(input.actor, input.genesis);
   return created.ok ? ok(log) : created;
 }
@@ -194,7 +207,8 @@ export async function openAuditLog(input: OpenAuditLogInput): Promise<Result<Aud
   if (!opened.ok) return opened;
   const loaded = await loadChain(input.store, opened.value);
   if (!loaded.ok) return loaded;
-  const log = auditWriter(input, opened.value, loaded.value.state, loaded.value.created);
+  const { state, created, modelConfig } = loaded.value;
+  const log = auditWriter(input, opened.value, state, created, modelConfig);
   const { recovery } = loaded.value;
   if (recovery !== null) {
     const resealed = await log.append("system", recovery);
