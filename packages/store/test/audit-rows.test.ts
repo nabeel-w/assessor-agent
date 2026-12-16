@@ -2,7 +2,14 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { AuditEntry, EngagementId, type RecordSchema } from "@aa/core";
+import {
+  AuditAction,
+  AuditActor,
+  AuditEntry,
+  type AuditEvent,
+  EngagementId,
+  type RecordSchema,
+} from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
 import { defineTable } from "#src/codec.ts";
 import { ENGAGEMENT_TABLE, openSealedReader, openStore, type TableCodec } from "#src/index.ts";
@@ -20,6 +27,38 @@ describe("the audit table", () => {
     unwrap(await store.insert(AUDIT_TABLE, entry));
     expect(errorCode(store.remove(AUDIT_TABLE, entry.id))).toBe("USER_CONFLICT");
     expect(unwrap(await store.get(AUDIT_TABLE, entry.id))).toEqual(entry);
+    unwrap(await store.close());
+  });
+
+  test("keeps only the id, sequence number and chain link in clear (issue #101)", () => {
+    const clear = AUDIT_TABLE.columns.filter((column) => !column.encrypted);
+    expect(clear.map((column) => column.name)).toEqual(["id", "seq", "prev_hash"]);
+  });
+
+  test("seals every action and actor to one size, so the stored length tells none apart", async () => {
+    const { store } = await newStore();
+    const payloads: { [A in AuditAction]: Extract<AuditEvent, { action: A }>["payload"] } = {
+      "engagement.created": {
+        name: "Synthetic Pty Ltd",
+        classification: "P",
+        ismVersion: "2026.12",
+      },
+      "engagement.unlocked": { via: "recovery" },
+      "engagement.locked": { reason: "manual" },
+      "audit.resealed": { entries: 1, signedEntries: 1, signedHead: "a".repeat(64) },
+    };
+    const sizes = new Set<string>();
+    let seq = 0;
+    for (const action of AuditAction.options) {
+      for (const actor of AuditActor.options) {
+        const entry = { ...auditRecord(), seq: seq++, actor, action };
+        const row = unwrap(
+          await store.insert(AUDIT_TABLE, { ...entry, payload: payloads[action] }),
+        );
+        sizes.add(`${(row.action as Uint8Array).length}/${(row.actor as Uint8Array).length}`);
+      }
+    }
+    expect([...sizes]).toHaveLength(1);
     unwrap(await store.close());
   });
 

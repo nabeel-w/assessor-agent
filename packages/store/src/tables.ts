@@ -14,7 +14,7 @@ export const EVIDENCE_FILES_TABLE = defineTable("evidence_files", 1, EvidenceFil
 });
 export const CHUNKS_TABLE = defineTable("chunks", 1, Chunk);
 
-/** Schema version 2: the audit log, whose payload is the only encrypted column. */
+/** Schema version 2: the audit log. Only its id, sequence number and chain link are in clear. */
 export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
 
 export const TABLES = [ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, CHUNKS_TABLE, AUDIT_TABLE] as const;

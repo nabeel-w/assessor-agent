@@ -9,7 +9,6 @@ const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
   signature_invalid: "the seal's signature does not verify",
   entry_malformed: "an entry is not a valid audit entry",
   sequence_gap: "an entry is missing, repeated or out of order",
-  genesis_missing: "the first entry is not the engagement's creation",
   chain_broken: "an entry does not link to the one before it (edited, moved or replayed)",
   head_mismatch: "the last signed entry does not match the signed head (edited)",
   truncated: "entries the seal signed are missing from the end",

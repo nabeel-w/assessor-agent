@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { AUDIT_TABLE } from "@aa/store/audit";
+import { AuditEntryId } from "@aa/core";
+import { openAuditSigningKey } from "@aa/crypto";
+import { AUDIT_TABLE, writeAuditSeal } from "@aa/store/audit";
+import { entryHash, genesisHash } from "#src/chain.ts";
 import { openAuditLog } from "#src/index.ts";
+import { sealText, signSeal } from "#src/seal.ts";
 import {
   type AuditedEngagement,
   auditedEngagement,
   blockSealWrites,
   errorCode,
   laterEvent,
+  newEngagement,
   openAgain,
   rawSql,
   unwrap,
@@ -163,7 +168,8 @@ describe("opening the audit log again", () => {
 
   test("refuses a tampered log", async () => {
     const audited = await auditedEngagement(3);
-    const edit = "UPDATE audit_log SET actor = 'agent' WHERE seq = 1";
+    const edit =
+      "UPDATE audit_log SET actor = (SELECT actor FROM audit_log WHERE seq = 2) WHERE seq = 1";
     const { store, log } = await editAndReopen(audited, edit);
     expect(errorCode(log)).toBe("SECURITY_TAMPER_DETECTED");
     unwrap(await store.close());
@@ -182,6 +188,30 @@ describe("opening the audit log again", () => {
     expect((await verified(audited)).problem).toEqual({ kind: "unsigned_entries", seq: 2 });
     const { store, log } = await openAgain(audited);
     expect(errorCode(log)).toBe("SECURITY_DECRYPT_FAILED");
+    unwrap(await store.close());
+  });
+
+  test("refuses a signed log whose first entry is not the creation, which only DK shows", async () => {
+    // A writer bug, signed with the engagement's own key: the keyless check cannot read actions.
+    const fresh = await newEngagement();
+    const { store, session, signingKey, engagementId } = fresh;
+    const signer = unwrap(
+      await openAuditSigningKey(unwrap(session.rootKey()), engagementId, signingKey),
+    );
+    const entry = {
+      id: AuditEntryId.generate(),
+      seq: 0,
+      prevHash: genesisHash(engagementId).toHex(),
+      at: "2026-12-16T01:02:03.456Z",
+      actor: "system" as const,
+      ...laterEvent(1),
+    };
+    const row = unwrap(await store.insert(AUDIT_TABLE, entry));
+    const head = String(entryHash(engagementId, row)?.toHex());
+    const seal = { engagementId, entries: 1, head, at: entry.at };
+    unwrap(await writeAuditSeal(store, sealText(unwrap(await signSeal(signer, seal)))));
+    expect(await verified(fresh)).toMatchObject({ status: "intact", entries: 1 });
+    expect(errorCode(await fresh.reopen())).toBe("SECURITY_TAMPER_DETECTED");
     unwrap(await store.close());
   });
 

@@ -6,7 +6,8 @@ import { ioError } from "#src/io-error.ts";
 /**
  * `audit/seal.json`, the latest signed chain head (BUILD-SPEC, Engagement folder layout). The
  * store reads and writes its text; `@aa/audit` owns its format and checks its signature. It holds
- * no client data, so it is the one file the store writes in clear besides `engagement.toml`.
+ * no client data, so it is the one file the store writes in clear besides `engagement.toml`; its
+ * fields are on the spec's plaintext list (Amendment A2).
  */
 
 /** Far above any real seal (a few hundred bytes): a larger file is not one we wrote. */

@@ -65,23 +65,27 @@ export const AuditAction = z.enum(
 export const GENESIS_AUDIT_ACTION = "engagement.created" satisfies AuditAction;
 
 /**
- * The fields of an entry the store keeps in clear: ids, the sequence number and the chain link
- * we compute, our own timestamp and two closed sets. None can hold client text. The entry's hash
- * is not stored: it is computed over the stored row, and the next entry's `prevHash` and the
- * signed head in `audit/seal.json` hold it.
+ * The fields of an entry the store keeps in clear: its id, its sequence number and its chain
+ * link, all of which we generate, so `aa audit verify` can check the chain with no key. When an
+ * entry was written, by whom and what it records are sealed with the payload (issue #101): they
+ * would show when the engagement was created, unlocked and locked. The entry's hash is not
+ * stored: it is computed over the stored row, sealed columns included, and the next entry's
+ * `prevHash` and the signed head in `audit/seal.json` hold it.
  */
 export const AuditEntryHeader = z.strictObject({
   id: plaintextAtRest(AuditEntryId),
   seq: plaintextAtRest(count),
   prevHash: plaintextAtRest(Sha256Hex),
-  at: plaintextAtRest(IsoInstant),
-  actor: plaintextAtRest(AuditActor),
-  action: plaintextAtRest(AuditAction),
 });
 export type AuditEntryHeader = z.infer<typeof AuditEntryHeader>;
 
-/** One stored audit entry: its header in clear and its payload sealed by the store. */
-export const AuditEntry = AuditEntryHeader.extend({ payload: z.unknown() }).refine(
+/** One stored audit entry: its header in clear, and when, who, what and the payload sealed. */
+export const AuditEntry = AuditEntryHeader.extend({
+  at: IsoInstant,
+  actor: AuditActor,
+  action: AuditAction,
+  payload: z.unknown(),
+}).refine(
   (entry) => AuditEvent.safeParse({ action: entry.action, payload: entry.payload }).success,
   "The payload does not match its action",
 );
@@ -95,8 +99,9 @@ export const AUDIT_SEAL_FORMAT_VERSION = 1;
 
 /**
  * `audit/seal.json`: the latest signed chain head (BUILD-SPEC, Engagement folder layout). Plain
- * text: the head hash is on the spec's plaintext list; the count, the signing time, the public
- * key and the signature say nothing about the client.
+ * text, so `aa audit verify` needs no key; every field is on the spec's plaintext list. The count
+ * and the signing time show how many entries there are and when the last was written (the
+ * owner accepted that on issue #101); the public key and the signature say nothing more.
  */
 export const AuditSeal = z.strictObject({
   formatVersion: z.literal(AUDIT_SEAL_FORMAT_VERSION),
@@ -134,12 +139,10 @@ export const AuditProblemKind = z.enum([
   /** The seal's public key is not the one given to check against. */
   "public_key_mismatch",
   "signature_invalid",
-  /** A stored row's clear fields are not a valid entry header. */
+  /** A stored row's clear fields are not a valid entry header, or a sealed column is not bytes. */
   "entry_malformed",
   /** A sequence number is missing, repeated or out of place: an entry deleted or moved. */
   "sequence_gap",
-  /** The first entry is not the engagement's creation. */
-  "genesis_missing",
   /** An entry does not link to the one before it: an entry edited, moved or replayed. */
   "chain_broken",
   /** The last signed entry does not hash to the signed head: an entry edited. */

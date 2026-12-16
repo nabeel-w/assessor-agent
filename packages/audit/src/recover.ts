@@ -1,4 +1,12 @@
-import { AuditEvent, aaError, err, ok, type Result } from "@aa/core";
+import {
+  type AuditEntry,
+  AuditEvent,
+  aaError,
+  err,
+  GENESIS_AUDIT_ACTION,
+  ok,
+  type Result,
+} from "@aa/core";
 import type { AuditSigner } from "@aa/crypto";
 import type { EngagementStore, SealedRow } from "@aa/store";
 import { AUDIT_TABLE } from "@aa/store/audit";
@@ -40,7 +48,7 @@ export interface LoadedChain {
 type Hashes = readonly Uint8Array<ArrayBuffer>[];
 
 /** True if a reseal's payload says what it signed over: its unsigned entries, then the head. */
-function resealAddsUp(entry: { seq: number; action: string; payload: unknown }, hashes: Hashes) {
+function resealAddsUp(entry: AuditEntry, hashes: Hashes) {
   const event = AuditEvent.safeParse({ action: entry.action, payload: entry.payload });
   if (!event.success || event.data.action !== RESEALED_ACTION) return false;
   const { entries, signedEntries, signedHead } = event.data.payload;
@@ -48,32 +56,37 @@ function resealAddsUp(entry: { seq: number; action: string; payload: unknown }, 
 }
 
 /**
- * Opens with the data key every entry after the signed head, and every `audit.resealed` entry:
- * the store opens each one's sealed payload, which is bound to its row id and to every clear
- * column (sequence number and chain link included), so only rows this engagement wrote pass. Each
- * reseal must add up: `signedEntries + entries` is its own sequence number and `signedHead` the
- * hash of the last entry it counts as signed, which catches a writer that recorded them wrong.
+ * Opens every entry with the data key. The store opens each sealed column (when, who, what and
+ * the payload), which is bound to its row id and to every clear column (sequence number and
+ * chain link included), so only rows this engagement wrote pass.
  */
-async function checkEntries(
+async function openEntries(
   store: EngagementStore,
   rows: readonly SealedRow[],
-  signedEntries: number,
-  hashes: Hashes,
-): Promise<Result<void>> {
-  for (const [seq, row] of rows.entries()) {
-    const resealed = row.action === RESEALED_ACTION;
-    if (seq < signedEntries && !resealed) continue;
+): Promise<Result<AuditEntry[]>> {
+  const entries: AuditEntry[] = [];
+  for (const row of rows) {
     const entry = await store.get(AUDIT_TABLE, String(row.id));
     if (!entry.ok) return entry;
     if (entry.value === null) return err(MALFORMED_ROW);
-    if (resealed && !resealAddsUp(entry.value, hashes)) return err(TAMPERED);
+    entries.push(entry.value);
   }
-  return ok(undefined);
+  return ok(entries);
 }
 
-/** At most one entry of any kind after the signed head, then only `audit.resealed` entries. */
-const isCrashTail = (tail: readonly SealedRow[]): boolean =>
-  tail.slice(1).every((row) => row.action === RESEALED_ACTION);
+/**
+ * What only the data key shows (`aa audit verify` reads no sealed column): the first entry is the
+ * engagement's creation; after the signed head comes at most one entry of any kind, then only
+ * `audit.resealed` entries (a crash's tail); and every reseal adds up: `signedEntries + entries`
+ * is its own sequence number and `signedHead` the hash of the last entry it counts as signed,
+ * which catches a writer that recorded them wrong.
+ */
+function entriesAddUp(entries: readonly AuditEntry[], signedEntries: number, hashes: Hashes) {
+  if (entries[0]?.action !== GENESIS_AUDIT_ACTION) return false;
+  const tail = entries.slice(signedEntries + 1);
+  if (!tail.every((entry) => entry.action === RESEALED_ACTION)) return false;
+  return entries.every((entry) => entry.action !== RESEALED_ACTION || resealAddsUp(entry, hashes));
+}
 
 /** The stored log, checked; SECURITY_TAMPER_DETECTED for anything but a crash's unsigned tail. */
 export async function loadChain(
@@ -95,16 +108,16 @@ export async function loadChain(
   const head = chain.hashes.at(-1);
   const { signedEntries, head: signedHead } = report;
   if (head === undefined || signedEntries === null || signedHead === null) return err(TAMPERED);
-  const tail = rows.value.slice(signedEntries);
-  if (!isCrashTail(tail)) return err(TAMPERED);
-  const checked = await checkEntries(store, rows.value, signedEntries, chain.hashes);
-  if (!checked.ok) return checked;
+  const entries = await openEntries(store, rows.value);
+  if (!entries.ok) return entries;
+  if (!entriesAddUp(entries.value, signedEntries, chain.hashes)) return err(TAMPERED);
+  const unsigned = rows.value.length - signedEntries;
   const recovery =
-    tail.length === 0
+    unsigned === 0
       ? null
       : {
           action: RESEALED_ACTION,
-          payload: { entries: tail.length, signedEntries, signedHead },
+          payload: { entries: unsigned, signedEntries, signedHead },
         };
   return ok({ state: { entries: rows.value.length, head }, recovery });
 }

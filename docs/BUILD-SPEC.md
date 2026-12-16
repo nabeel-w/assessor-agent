@@ -220,7 +220,7 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 - **Vectors**: int8 vectors in encrypted shards of 4,096; the 1-bit sign codes used for prefiltering are also encrypted on disk and only decoded into memory after unlock.
 - **Nonce rule**: never reuse a nonce with a key. Per-row and per-file subkeys keep encryptions per key far below the random-nonce limit. A property test checks uniqueness across a million seals.
 
-**What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, and the audit chain head hash. Nothing else.
+**What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, the audit chain head hash, each audit entry's id, sequence number and previous-entry hash, and the other fields of `audit/seal.json` (format version, engagement id, entry count, signing time, public key and signature). Nothing else. The audit fields are in clear so that `aa audit verify` can check the chain and the signed head with no key, by hashing every entry's stored row, sealed columns included; an entry's time, actor, action and payload are encrypted (Amendment A2). The seal's entry count and signing time show how many entries there are and when the last was written; the product owner accepted that (Amendment A2).
 
 **Runtime rules**
 
@@ -490,7 +490,8 @@ Proposal     { id, ismId, outcome, evidenceQuality, rationale*enc, citations: Sp
 Decision     { id, proposalId?, ismId, action: 'accept'|'edit'|'reject', outcome, rationale*enc, assessor, at }
 MemoryItem   { id, kind: 'note'|'decision'|'style'|'rfi', text*enc, ismIds[], spans[], createdAt }
 Rfi          { id, ismIds[], question*enc, status, answer*enc?, raisedAt, closedAt? }
-AuditEntry   { seq, prevHash, at, actor: 'assessor'|'agent'|'system', action, payload*enc, hash }
+AuditEntry   { id, seq, prevHash, at*enc, actor*enc: 'assessor'|'agent'|'system', action*enc, payload*enc }  // hash computed over the stored row, never stored (Amendment A2)
+AuditSeal    { formatVersion, engagementId, entries, head, at, publicKey, signature }  // audit/seal.json, plaintext (Amendment A2)
 ```
 
 Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective, Alternate control, Not assessed, Not applicable, No visibility, Not implemented. Evidence quality: Excellent, Good, Fair, Poor.
@@ -614,3 +615,13 @@ Assessors may try the product with a hosted model they already pay for. This nar
 - Consumer subscription logins (ChatGPT Plus or Pro, Google Antigravity and similar) are out of scope: these plans offer no API for other applications, and reusing their sign-in tokens would likely breach the providers' terms. Users of those plans can use an API key from the same provider.
 - The minimisation rules still apply: only selected chunks are sent, every request is audited by size and chunk ids, TLS is required.
 - Earlier statements that the product never calls a hosted model (PRD summary, non-goals and SR-1; Implementation plan, Repository and workflow) are amended to the same effect; each carries a pointer to this amendment.
+
+## Amendment A2 (16 December 2026): what the audit log keeps in clear
+
+Decided by the product owner on 16 December 2026 in issue #101 (option 2), following the review of P1-T5. Like every change to the Data security section, it needs two human reviewers. Where this amendment and an earlier section disagree, this amendment wins.
+
+- An audit entry keeps only its id, sequence number and previous-entry hash in clear. Its time, actor, action and payload are encrypted columns, each bound to the row like every other encrypted column. Before this amendment the time, actor and action were in clear and showed when the engagement was created, unlocked and locked.
+- `aa audit verify` stays keyless: each entry's hash covers the engagement id and every column of the stored row, the ciphertext of the encrypted ones included, so any edit, deletion, reordering or replay is still detected with only the public key. Verify reports sequence numbers and counts, never an entry's time, actor or action.
+- What needs the data key moves to the unlock that opens the log for appending: it decrypts every entry and checks that the first is the engagement's creation and that any recovery records add up. `aa audit verify` no longer reports `genesis_missing`; an entry edited on disk shows as `chain_broken` or `head_mismatch` instead.
+- `audit/seal.json` stays plaintext: format version, engagement id, entry count, head hash, signing time, public key and signature. The count and the signing time say how many entries there are and when the last was written; the owner accepted that.
+- The Data security plaintext list and Appendix A are amended to match.

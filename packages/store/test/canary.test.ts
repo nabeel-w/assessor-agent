@@ -35,6 +35,10 @@ const CANARY = {
   tokens: 6_420_135_798,
   /** The engagement name inside an audit entry's payload. */
   payload: "CANARY-audit-payload-name-3e9d",
+  /** An audit entry's time, actor and action: sealed too (issue #101), so none is on disk. */
+  at: "2031-07-19T13:57:24.681Z",
+  actor: "assessor",
+  action: "engagement.created",
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
 } as const;
@@ -54,7 +58,8 @@ async function plantedStore() {
   unwrap(await store.insert(ENGAGEMENT_TABLE, engagement));
   unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
   unwrap(await store.insert(CHUNKS_TABLE, chunk));
-  const audit = auditRecord(CANARY.payload);
+  const { at, actor, action } = CANARY;
+  const audit = { ...auditRecord(CANARY.payload), at, actor, action };
   unwrap(await store.insert(AUDIT_TABLE, audit));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();

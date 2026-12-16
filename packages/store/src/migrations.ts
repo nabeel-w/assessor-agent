@@ -48,15 +48,17 @@ export const MIGRATIONS: readonly Migration[] = [
     version: 2,
     // The audit log (P1-T5). Append-only: the triggers refuse every update and delete, so no
     // code path can rewrite history by mistake. Someone who edits the file can drop them; the
-    // signed hash chain (`@aa/audit`) is what detects that.
+    // signed hash chain (`@aa/audit`) is what detects that. Only the id, the sequence number and
+    // the chain link are in clear, so the chain can be checked with no key; when, who and what
+    // are sealed with the payload (issue #101).
     up: [
       `CREATE TABLE audit_log (
         id TEXT PRIMARY KEY,
         seq INTEGER NOT NULL UNIQUE CHECK (seq >= 0),
         prev_hash TEXT NOT NULL,
-        at TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        action TEXT NOT NULL,
+        at BLOB NOT NULL,
+        actor BLOB NOT NULL,
+        action BLOB NOT NULL,
         payload BLOB NOT NULL
       ) STRICT`,
       `CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log

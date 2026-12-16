@@ -76,15 +76,28 @@ test("the untouched copy verifies, pinned and unpinned", async () => {
 describe("an edited entry is detected", () => {
   test.each([
     ["the sealed payload of a middle entry", "payload = randomblob(length(payload))", 2, 3],
-    ["the action of a middle entry", "action = 'audit.resealed'", 1, 2],
-    ["the actor of a middle entry", "actor = 'agent'", 2, 3],
-    ["the time of a middle entry", "at = '2027-01-01T00:00:00.000Z'", 3, 4],
+    ["the sealed action of a middle entry", "action = randomblob(length(action))", 1, 2],
+    ["the sealed actor of a middle entry", "actor = randomblob(length(actor))", 2, 3],
+    ["the sealed time of a middle entry", "at = randomblob(length(at))", 3, 4],
     ["the id of a middle entry", `id = '${Bun.randomUUIDv7()}'`, 1, 2],
   ])("%s", async (_, set, seq, brokenAt) => {
     const copied = await copy();
     rawSql(copied.database, UNLOCK, [`UPDATE audit_log SET ${set} WHERE seq = ${seq}`]);
     expectProblem(await copied.verify(), "chain_broken", brokenAt);
+    expectProblem(await copied.verify(null), "chain_broken", brokenAt);
   });
+
+  test.each(["at", "actor", "action", "payload"])(
+    "a sealed %s swapped for another entry's, which the data key would open",
+    async (column) => {
+      const copied = await copy();
+      rawSql(copied.database, UNLOCK, [
+        `UPDATE audit_log SET ${column} = (SELECT ${column} FROM audit_log WHERE seq = 3)
+         WHERE seq = 1`,
+      ]);
+      expectProblem(await copied.verify(), "chain_broken", 2);
+    },
+  );
 
   test("the sealed payload of the last entry", async () => {
     const copied = await copy();
@@ -95,12 +108,25 @@ describe("an edited entry is detected", () => {
     expectProblem(await copied.verify(), "head_mismatch", last);
   });
 
-  test("the first entry's action", async () => {
+  test("the first entry's action, swapped for a later entry's", async () => {
     const copied = await copy();
     rawSql(copied.database, UNLOCK, [
-      "UPDATE audit_log SET action = 'engagement.locked' WHERE seq = 0",
+      "UPDATE audit_log SET action = (SELECT action FROM audit_log WHERE seq = 2) WHERE seq = 0",
     ]);
-    expectProblem(await copied.verify(), "genesis_missing", 0);
+    expectProblem(await copied.verify(), "chain_broken", 1);
+  });
+
+  test("a sealed column that is not bytes", async () => {
+    const copied = await copy();
+    // STRICT tables refuse text in a BLOB column, so the editor must rebuild the table.
+    rawSql(
+      copied.database,
+      ["ALTER TABLE audit_log RENAME TO audit_old"],
+      ["CREATE TABLE audit_log (id, seq, prev_hash, at, actor, action, payload)"],
+      ["INSERT INTO audit_log SELECT * FROM audit_old"],
+      ["UPDATE audit_log SET action = 'engagement.locked' WHERE seq = 2"],
+    );
+    expectProblem(await copied.verify(), "entry_malformed", 2);
   });
 
   test("a chain link that is not a hash", async () => {
