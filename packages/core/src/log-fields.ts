@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Arch, CliCommand, ModelProvider, Platform } from "#src/constants.ts";
+import { Arch, CliCommand, ModelProvider, Platform, ProductVersion } from "#src/constants.ts";
 import { AaErrorCode, EXIT_CODE } from "#src/errors.ts";
 import { ChunkId, EngagementId } from "#src/ids.ts";
 
@@ -43,7 +43,7 @@ export const REDACTED = "[redacted]";
 
 const count = z.number().int().nonnegative();
 /** Built-in error classes plus our own; any other name is redacted. */
-const ErrorName = z.enum([
+export const ErrorName = z.enum([
   "Error",
   "TypeError",
   "RangeError",
@@ -57,7 +57,7 @@ const ErrorName = z.enum([
   "AaError",
 ]);
 /** Operating-system error codes worth seeing in a log. */
-const ErrnoCode = z.enum([
+export const ErrnoCode = z.enum([
   "EACCES",
   "EBUSY",
   "EEXIST",
@@ -73,7 +73,12 @@ const ErrnoCode = z.enum([
   "ECONNRESET",
   "ETIMEDOUT",
 ]);
-const LoggedErrorCode = z.union([AaErrorCode, ErrnoCode]);
+/** The error codes a log line or crash report may carry: ours and a few operating-system ones. */
+export const LoggedErrorCode = z.union([AaErrorCode, ErrnoCode]);
+export type LoggedErrorCode = z.infer<typeof LoggedErrorCode>;
+
+/** The name a log line or crash report gives an error: a known class, or "[redacted]". */
+export const ReducedErrorName = z.union([ErrorName, z.literal(REDACTED)]);
 
 type ErrorLike = { readonly name?: unknown; readonly code?: unknown };
 
@@ -83,8 +88,19 @@ const isErrorLike = (value: unknown): value is ErrorLike =>
     value !== null &&
     AaErrorCode.safeParse((value as ErrorLike).code).success);
 
-/** Reduces an Error or AaError to its name and code; message, stack and cause are dropped. */
-function reduceError(error: ErrorLike): { name: string; code?: string } {
+/** An error as a log line or crash report keeps it: its name and code, nothing else. */
+export const ReducedError = z.strictObject({
+  name: ReducedErrorName,
+  code: LoggedErrorCode.optional(),
+});
+export type ReducedError = z.infer<typeof ReducedError>;
+
+/**
+ * Reduces an Error or AaError to its name and code; message, stack, cause and every other
+ * property are dropped. Anything else that was thrown (a string, a plain object) is redacted whole.
+ */
+export function reduceError(error: unknown): ReducedError {
+  if (!isErrorLike(error)) return { name: REDACTED };
   const name = ErrorName.safeParse(error instanceof Error ? error.name : "AaError");
   const code = LoggedErrorCode.safeParse(error.code);
   return {
@@ -112,7 +128,7 @@ export const LOG_FIELDS = freezeAllowList({
   chunkCount: count,
   code: AaErrorCode,
   command: CliCommand,
-  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?$/),
+  version: ProductVersion,
   platform: Platform,
   arch: Arch,
   exitCode: z.union(Object.values(EXIT_CODE).map((code) => z.literal(code))),
