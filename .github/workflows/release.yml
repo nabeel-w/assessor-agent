@@ -298,6 +298,8 @@ jobs:
   bundle-check:
     name: offline install (${{ matrix.target }})
     needs: draft
+    # sign, an ancestor through draft, is skipped outside a tag run; that alone must not skip this.
+    if: ${{ !cancelled() && needs.draft.result == 'success' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
