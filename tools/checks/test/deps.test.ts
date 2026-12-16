@@ -123,6 +123,7 @@ describe("check:deps", () => {
         "packages/crypto/package.json": JSON.stringify({
           name: "@aa/crypto",
           imports: { "#src/*": "./src/*" },
+          exports: { ".": "./src/index.ts" },
           dependencies: { "@aa/store": "workspace:*" },
         }),
       }),

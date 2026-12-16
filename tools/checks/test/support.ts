@@ -19,6 +19,7 @@ export function cleanFiles(): Record<string, string> {
       private: true,
       imports: { "#src/*": "./src/*" },
       dependencies,
+      ...(workspace.startsWith("packages/") ? { exports: { ".": "./src/index.ts" } } : {}),
     });
     files[`${workspace}/src/index.ts`] = 'export const PACKAGE = "synthetic";\n';
   }
