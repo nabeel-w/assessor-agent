@@ -1,0 +1,106 @@
+import { describe, expect, test } from "bun:test";
+import type { LintRuleSet } from "@aa/core";
+import { unwrap } from "@aa/store/testing";
+import { lintErrors, matrixLint } from "#src/rules/matrix-lint.ts";
+import { workbook } from "./support.ts";
+
+const HEADER = [
+  "Control",
+  "Implementation status",
+  "Evidence",
+  "Evidence quality",
+  "Justification",
+];
+const COPIED = "Accounts are disabled automatically after 45 days of inactivity.";
+
+const annex = (...rows: string[][]) => ({
+  documents: [workbook("annex.xlsx", [[1, [HEADER, ...rows]]])],
+});
+
+const run = async (input: ReturnType<typeof annex>, lintRules?: LintRuleSet) =>
+  unwrap(await matrixLint.run(lintRules === undefined ? input : { ...input, lintRules }));
+
+describe("FR-48 matrix lint", () => {
+  test("a clean matrix has nothing to report", async () => {
+    const output = await run(annex(["ISM-0001", "Effective", "POL-001", "Good", "Approved."]));
+    expect(output.rows).toEqual([]);
+    expect(output.findings).toEqual([]);
+    expect(lintErrors(output)).toBe(0);
+  });
+
+  test("finds each built-in problem with its quote and severity", async () => {
+    const output = await run(
+      annex(
+        ["ISM-0001", "Effective", "POL-001", "Good", ""],
+        ["ISM-0002", "Effective", "Screenshot", "Poor", COPIED],
+        ["ISM-0003", "effective", "POL-001", "Good", COPIED],
+        ["ism 0004", "Compliant", "POL-001", "Good", "Fine."],
+      ),
+    );
+    expect(output.findings.map((f) => [f.kind, f.subject, f.quotes.map((q) => q.quote)])).toEqual([
+      ["no-justification", "ISM-0001", []],
+      ["effective-on-poor-evidence", "ISM-0002", ["Poor"]],
+      ["inconsistent-term", "ISM-0003", ["effective"]],
+      ["inconsistent-term", "ISM-0004", ["Compliant"]],
+      ["copied-justification", "ISM-0003", [COPIED]],
+      ["malformed-id", "ISM-0004", ["ism 0004"]],
+    ]);
+    expect(output.findings[4]?.detail).toBe(
+      "The same justification is copied from the ISM-0002 row.",
+    );
+    expect(output.rows.map((row) => row.severity)).toEqual([
+      "error",
+      "error",
+      "error",
+      "error",
+      "warning",
+      "error",
+    ]);
+    expect(lintErrors(output)).toBe(5);
+  });
+
+  test("a firm's rule set changes severities, switches checks off and adds its own", async () => {
+    const input = annex(
+      ["ISM-0001", "Effective", "Screenshot", "Good", "Seen on site."],
+      ["1002", "Not implemented", "Screenshot", "Good", "Planned."],
+    );
+    const output = await run(input, {
+      severities: { "malformed-id": "warning", "no-justification": "off" },
+      checks: [
+        {
+          id: "cites-document",
+          column: "evidence",
+          pattern: "^[A-Z]{2,5}-\\d{3}$",
+          when: "does-not-match",
+          outcomes: ["Effective"],
+          severity: "error",
+          message: "An Effective row cites no document.",
+        },
+      ],
+    });
+    expect(output.rows.map((row) => [row.check, row.severity, row.ismId])).toEqual([
+      ["malformed-id", "warning", "ISM-1002"],
+      ["cites-document", "error", "ISM-0001"],
+    ]);
+    expect(output.findings[1]).toMatchObject({
+      ruleId: "FR-48",
+      kind: "cites-document",
+      quotes: [{ path: "annex.xlsx", quote: "Screenshot" }],
+      detail: "An Effective row cites no document.",
+    });
+  });
+
+  test("an id it cannot read as a control is reported as written", async () => {
+    const output = await run(annex(["R-15", "Effective", "POL-001", "Good", "Fine."]));
+    expect(output.findings.map((f) => [f.kind, f.subject])).toEqual([["malformed-id", "R-15"]]);
+  });
+
+  test("an invalid rule set is refused, not half applied", async () => {
+    const result = await matrixLint.run({
+      ...annex(),
+      lintRules: { checks: [{ id: "x", column: "evidence", pattern: "(" }] } as never,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("USER_INVALID_ARGUMENT");
+  });
+});

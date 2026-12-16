@@ -2,8 +2,9 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import { type EngineLogRow, promptVersion } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
-import { RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
+import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
+import { labelledFindings } from "./golden.ts";
 import { modelStep } from "./model-step.ts";
 import { ingestPack, type PackRun } from "./pack-engagement.ts";
 
@@ -18,8 +19,12 @@ beforeAll(async () => {
   pack = await ingestPack();
 }, 60_000);
 
-const labelledCount = (ruleId: string) =>
-  pack.labels.findings.filter((finding) => finding.ruleId === ruleId).length;
+/** The labelled findings of every rule in `RULES` (two rules may share a requirement id). */
+const allLabelled = () =>
+  [...new Set(RULES.map((rule) => rule.id))].reduce(
+    (sum, id) => sum + labelledFindings(pack, id).length,
+    0,
+  );
 
 describe("rules before the model, on the synthetic pack", () => {
   test("every rule runs rules-only with the model client stubbed to throw", async () => {
@@ -31,11 +36,11 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(run.model).toBeUndefined();
     expect(run.rules.map((output) => output.ruleId)).toEqual(RULES.map((rule) => rule.id));
     const expected: EngineLogRow[] = [
-      ...RULES.map((rule) => ({
-        step: `${rule.id} ${rule.title}`,
-        engine: rule.engine,
+      ...run.rules.map((output) => ({
+        step: `${output.ruleId} ${output.title}`,
+        engine: output.engine,
         status: "done" as const,
-        findings: labelledCount(rule.id),
+        findings: output.findings.length,
       })),
       {
         step: "Gap proposals",
@@ -45,6 +50,8 @@ describe("rules before the model, on the synthetic pack", () => {
       },
     ];
     expect(run.engineRecord.rows).toEqual(expected);
+    expect(run.rules.map((output) => output.engine)).toEqual(RULES.map((rule) => rule.engine));
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 
   test("a model step that throws fails alone; the rule outputs stand", async () => {
@@ -53,7 +60,7 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(llm.calls()).toBe(1);
     expect(run.model?.ok).toBe(false);
     expect(run.engineRecord.rows.at(-1)?.status).toBe("failed");
-    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledCount("FR-40"));
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 
   test("the Markdown and XLSX views name the engine of every output", async () => {
@@ -67,7 +74,7 @@ describe("rules before the model, on the synthetic pack", () => {
       ...RULES.map((rule) => `${rule.id} ${rule.title}`),
       "FR-50 Engine record",
     ]);
-    expect(book.sheets[0]?.rows).toHaveLength(1 + labelledCount("FR-40"));
+    expect(book.sheets[0]?.rows).toHaveLength(1 + allLabelled());
     expect(book.sheets[1]?.rows).toHaveLength(3 + pack.labels.files.length);
   });
 });

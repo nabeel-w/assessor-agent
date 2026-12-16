@@ -35,6 +35,7 @@ import { prepareSearchIndex } from "#src/search-backend.ts";
 import { type SearchIndexStore, searchIndexStore } from "#src/search-index.ts";
 import { ENGAGEMENT_TABLE, isOwnTable, NOT_OUR_TABLE } from "#src/tables.ts";
 import { clearTempFolder, newTempFile, type TempFile } from "#src/temp-file.ts";
+import { type VectorIndexStore, vectorIndexStore } from "#src/vector-index.ts";
 
 /** One record and its table, for `insertAll`; `tableRecord` checks that the two match. */
 export interface TableRecord {
@@ -53,6 +54,8 @@ export interface EngagementStore {
   readonly paths: EngagementPaths;
   /** The keyword index of blinded tokens (P3-T1); `@aa/search` fills and queries it. */
   readonly searchIndex: SearchIndexStore;
+  /** The vector index of sealed shards (P3-T2); `@aa/vector` fills and queries it. */
+  readonly vectorIndex: VectorIndexStore;
   /** Validates, seals and inserts a record; returns the row as stored. */
   insert<S extends RecordSchema>(
     table: TableCodec<S>,
@@ -206,6 +209,7 @@ function engagementStore(
     engagementId,
     paths,
     searchIndex: searchIndexStore(db, backend, () => keys.usable()),
+    vectorIndex: vectorIndexStore(db, () => keys.usable()),
     async insert(table, record) {
       const row = await sealRow(table, record);
       if (!row.ok) return row;

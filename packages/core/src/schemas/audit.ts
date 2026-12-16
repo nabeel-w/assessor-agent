@@ -21,7 +21,13 @@ import {
   IsoInstant,
   Sha256Hex,
 } from "#src/schemas/records.ts";
-import { MAX_SEARCH_HITS, SearchBackend, SearchMatch, SearchMode } from "#src/schemas/search.ts";
+import {
+  KeywordOnlyReason,
+  MAX_SEARCH_HITS,
+  SearchBackend,
+  SearchMatch,
+  SearchMode,
+} from "#src/schemas/search.ts";
 import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
 
 /**
@@ -59,7 +65,7 @@ export const ModelServerText = z.string().regex(/^[\x21-\x7e]{1,128}$/);
 /** The payload of a `model.called` entry (see `AuditEvent`). */
 const ModelCalledPayload = z.strictObject({
   role: ModelRole,
-  operation: z.enum(["chat", "stream"]),
+  operation: z.enum(["chat", "stream", "embed"]),
   provider: ModelProvider,
   host: z.string().min(1).max(300),
   model: ModelName,
@@ -153,19 +159,27 @@ export const AuditEvent = z.discriminatedUnion("action", [
    */
   event("model.called", ModelCalledPayload),
   /**
-   * `aa search` (P3-T1, FR-26): that a search ran, how, and how many chunks it indexed and found.
-   * Counts only: never the query, which is the assessor's words about the client's evidence.
+   * `aa search` (P3-T1, P3-T2, FR-26): that a search ran, how, and how many chunks it indexed,
+   * embedded and found. Counts only: never the query, which is the assessor's words about the
+   * client's evidence. `keywordOnly` and `embedded` came with P3-T2, so older entries lack them.
    */
   event(
     "search.ran",
     z.strictObject({
       mode: SearchMode,
+      keywordOnly: KeywordOnlyReason.optional(),
       backend: SearchBackend,
       match: SearchMatch,
       indexed: Count,
+      embedded: Count.optional(),
       hits: Count.max(MAX_SEARCH_HITS),
     }),
   ),
+  /**
+   * `aa index rebuild` (P3-T2): the vector index was emptied and `embedded` chunks embedded again
+   * with the configured embedding model. Counts only.
+   */
+  event("index.rebuilt", z.strictObject({ embedded: Count })),
   /**
    * `aa model set`, or `aa init` with a provider chosen (Amendment A1, A1-T4): the whole model
    * configuration after the change, `--allow-hosted` included. Never a key: the config names only

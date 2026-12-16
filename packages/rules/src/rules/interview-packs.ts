@@ -1,6 +1,7 @@
 import { type InterviewPackRow, type InterviewQuestion, ok } from "@aa/core";
+import { distinctSorted, inOrder } from "#src/order.ts";
 import { type Column, defineRule } from "#src/rule.ts";
-import { distinctSorted, evenText, inOrder } from "#src/text.ts";
+import { evenText } from "#src/text.ts";
 
 /**
  * FR-46, PRD task 10: interview packs by role. The open questions are grouped by the role to ask

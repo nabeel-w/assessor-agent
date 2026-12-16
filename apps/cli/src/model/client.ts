@@ -1,0 +1,63 @@
+import {
+  type AuditEvent,
+  type KeyStorePort,
+  type LlmPort,
+  type ModelEndpoint,
+  type ModelRole,
+  map,
+  type Result,
+} from "@aa/core";
+import { createLlmClient, type Environment, type RetryPolicy, resolveApiKey } from "@aa/llm";
+import type { OpenEngagement } from "#src/engagement/session.ts";
+import { activeConfig, checkConfig, endpointPolicy, engagementPolicy } from "#src/model/config.ts";
+
+export interface ModelClientDeps {
+  readonly keyStore: KeyStorePort;
+  readonly env: Environment;
+}
+
+export interface ModelClientOptions {
+  readonly retry?: RetryPolicy;
+  /** Sees each audit event before it is appended (`aa model test` reads the server's model). */
+  readonly onEvent?: (event: AuditEvent) => void;
+}
+
+/** A model client and the endpoint it calls. */
+export interface ModelClient {
+  readonly port: LlmPort;
+  readonly endpoint: ModelEndpoint;
+}
+
+/**
+ * A client for the engagement's configured model of `role` (`activeConfig`, which `aa model
+ * set` writes), after the setup checks (`checkConfig`), with its key read from where the config
+ * says (keychain or the named variable). `@aa/llm` checks the allow-list and the hosted gate again
+ * before every call, and every call is audited in the engagement's log as the assessor's.
+ */
+export async function modelClient(
+  engagement: OpenEngagement,
+  role: ModelRole,
+  deps: ModelClientDeps,
+  options: ModelClientOptions = {},
+): Promise<Result<ModelClient>> {
+  const { config } = activeConfig(engagement.log);
+  const policy = engagementPolicy(engagement);
+  const checked = checkConfig(config, policy);
+  if (!checked.ok) return checked;
+  const endpoint = config[role];
+  const apiKey = await resolveApiKey(endpoint, deps);
+  if (!apiKey.ok) return apiKey;
+  const client = createLlmClient({
+    endpoint,
+    role,
+    apiKey: apiKey.value,
+    policy: endpointPolicy(config, policy),
+    audit: (event) => {
+      options.onEvent?.(event);
+      return engagement.log.append("assessor", event);
+    },
+    env: deps.env,
+    ...(options.retry !== undefined && { retry: options.retry }),
+  });
+  return map(client, (port) => ({ port, endpoint }));
+}

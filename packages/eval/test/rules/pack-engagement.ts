@@ -1,4 +1,5 @@
 import { auditedEngagement, unwrap } from "@aa/audit/testing";
+import { syntheticSnapshot } from "@aa/controls/testing";
 import { aaError, type EvalLabels, err, MiB, type ParseOutput, type Result } from "@aa/core";
 import { evidenceParser, ingestEvidence } from "@aa/ingest";
 import { createParsers, mediaTypeForName } from "@aa/parse";
@@ -11,6 +12,9 @@ import { LABELS_DIR, PACK_DIR } from "../support/pack/fixtures.ts";
  * The synthetic pack ingested into a fresh engagement, as `aa ingest` would store it, but parsed
  * in process (the parsers the sandbox runs, without a child per file) to keep the test quick.
  * Stored paths start with the pack folder's name; `packPath` takes it off for the labels.
+ * The rule input carries the pack's assessment date, expected documents and scope; no ISM
+ * release is bundled yet (#21), so the pinned release is a synthetic one holding the controls
+ * in scope, which is all the coverage labels assume of it.
  */
 
 const PACK_FOLDER = "pack/";
@@ -35,6 +39,9 @@ export interface PackRun {
   readonly input: RuleInput;
 }
 
+/** The engagement's pinned ISM release, as `aa init` pins it. */
+const ISM_VERSION = "2026.12";
+
 export async function ingestPack(): Promise<PackRun> {
   const labels = unwrap(await readLabels(LABELS_DIR));
   const engagement = await auditedEngagement();
@@ -43,7 +50,7 @@ export async function ingestPack(): Promise<PackRun> {
       id: engagement.engagementId,
       name: labels.pack.organisation,
       classification: labels.pack.classification,
-      ismVersion: "2026.12",
+      ismVersion: ISM_VERSION,
       createdAt: "2026-12-15T01:02:03.456Z",
     }),
   );
@@ -56,6 +63,16 @@ export async function ingestPack(): Promise<PackRun> {
       claimMediaType: mediaTypeForName,
     }),
   );
-  const input = unwrap(await loadRuleInput(engagement.store));
+  const { documents } = unwrap(await loadRuleInput(engagement.store));
+  const { assessmentDate, expectedDocuments, classification, scope } = labels.pack;
+  const release = syntheticSnapshot(
+    ISM_VERSION,
+    scope.map((ismId) => ({ ismId })),
+  );
+  const input: RuleInput = {
+    documents,
+    documentSet: { assessmentDate, expectedDocuments },
+    coverage: { release, classification, scope },
+  };
   return { labels, input };
 }

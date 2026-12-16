@@ -2,7 +2,8 @@
  * @aa/crypto: the crypto primitives of BUILD-SPEC, Data security (P1-T1), and the file, token
  * and vector formats built on them (P1-T3). Keys are opaque, non-extractable `CryptoKey`s behind
  * branded types; failures come back as `Result`. Internal building blocks (raw AES-GCM with a
- * chosen nonce, raw HKDF, raw Argon2id, the unencrypted vector shard codec and the key-hierarchy
+ * chosen nonce, raw HKDF, raw Argon2id, the unencrypted vector shard codec (only its sign-code
+ * computation, which the vector index needs in memory, is exported) and the key-hierarchy
  * variants that take another passphrase KDF) are not exported, so product code cannot bypass
  * nonces, labels, the Argon2id cost floor or encryption.
  */
@@ -75,5 +76,5 @@ export {
   type SealedVectorShard,
   sealVectorShard,
 } from "#src/vector-seal.ts";
-export type { SignCodes, VectorShard } from "#src/vector-shard.ts";
+export { type SignCodes, signCodesOf, type VectorShard } from "#src/vector-shard.ts";
 export { zeroise } from "#src/zeroise.ts";

@@ -5,8 +5,8 @@ import {
   type JustifiedOutcome,
   ok,
 } from "@aa/core";
+import { inOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
-import { inOrder } from "#src/text.ts";
 
 /**
  * FR-47, PRD task 11: justification wording in the firm's house style. Each control whose outcome

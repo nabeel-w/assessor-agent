@@ -13,6 +13,9 @@ import { engineText, findingsTable } from "#src/views/tables.ts";
 /** Excel's limit on a sheet name. */
 const SHEET_NAME_MAX = 31;
 
+/** Characters Excel forbids in a sheet name; hucre refuses the whole workbook for one. */
+const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
+
 const cellValue = (cell: Cell): CellValue => (cell === undefined ? null : cell);
 
 const tableRows = (table: Table): CellValue[][] => [
@@ -21,7 +24,10 @@ const tableRows = (table: Table): CellValue[][] => [
 ];
 
 const sheetName = (output: RuleOutput) =>
-  `${output.ruleId} ${output.title}`.slice(0, SHEET_NAME_MAX).trim();
+  `${output.ruleId} ${output.title}`
+    .replace(SHEET_NAME_FORBIDDEN, "-")
+    .slice(0, SHEET_NAME_MAX)
+    .trim();
 
 /** The workbook of `outputs`; INTERNAL_UNEXPECTED if the writer fails. */
 export function toXlsx(outputs: readonly RuleOutput[]): Promise<Result<Uint8Array>> {

@@ -1,6 +1,6 @@
 import { definedFields, ok, type PlainDate, type Rfi, type RfiLogRow } from "@aa/core";
+import { distinctSorted, inOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
-import { distinctSorted, inOrder } from "#src/text.ts";
 
 /**
  * FR-45, PRD task 9: the RFI log. Every request for information raised in the engagement, numbered

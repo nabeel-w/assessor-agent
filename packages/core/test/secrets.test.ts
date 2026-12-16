@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { REDACTED, redactSecrets, redactSecretsDeep } from "#src/index.ts";
+import { REDACTED, redactSecrets, redactSecretsDeep, secretMatches } from "#src/index.ts";
 
 /** Synthetic secrets of every shape the redactor knows (guardrail 10: none is real). */
 const PLANTED = [
@@ -102,5 +102,13 @@ describe("recovery code redaction with a checksum check", () => {
 
   test("leaves a code inside a longer word alone, as parseRecoveryCode's caller would", () => {
     expect(redactSecrets(`x${HEX}`, isPlanted)).toBe(`x${HEX}`);
+  });
+});
+
+describe("secret matches", () => {
+  test("names each key-shaped run, and nothing in ordinary text", () => {
+    const key = PLANTED[0] as string;
+    expect(secretMatches(`note ${key} end`)).toEqual([key]);
+    expect(secretMatches("Synthetic Pty Ltd, ISM-1234 sk-short")).toEqual([]);
   });
 });

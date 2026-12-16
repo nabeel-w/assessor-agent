@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { ok } from "@aa/core";
 import { unwrap } from "@aa/store/testing";
 import { readXlsx } from "hucre";
+import { defineRule } from "#src/rule.ts";
 import { evidenceRegister } from "#src/rules/evidence-register.ts";
 import { runTask } from "#src/run.ts";
 import { markdownCell, toMarkdown } from "#src/views/markdown.ts";
@@ -71,6 +73,23 @@ describe("views", () => {
       "FR-40 Evidence register",
       "rules",
       "rules FR-40 v1",
+    ]);
+  });
+
+  test("a rule title with characters Excel forbids in a sheet name still makes a workbook", async () => {
+    const rule = defineRule({
+      id: "FR-43",
+      version: 1,
+      title: "Coverage/rescinded: [checks]?",
+      kinds: [],
+      columns: [],
+      evaluate: () => ok({ rows: [], findings: [] }),
+    });
+    const output = unwrap(await rule.run(inputOf()));
+    const book = await readXlsx(unwrap(await toXlsx([output])));
+    expect(book.sheets.map((sheet) => sheet.name)).toEqual([
+      "Findings",
+      "FR-43 Coverage-rescinded- -chec",
     ]);
   });
 });
