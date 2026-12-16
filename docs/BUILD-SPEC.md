@@ -506,7 +506,8 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
 | `aa ingest <path>` | Add evidence | embeddings only |
 | `aa controls list` | Controls in scope | no |
-| `aa search <query>` | Hybrid search with citations | embeddings, optional |
+| `aa search <query> [--keyword-only]` | Hybrid search with citations; keyword only when asked or when no embeddings model is there, and it says why | embeddings, optional |
+| `aa index rebuild` | Embed every chunk again after a change of embeddings model (P3-T2) | embeddings |
 | `aa gaps [--rules-only]` | Gap analysis | optional |
 | `aa map` | Propose evidence-to-control mappings | yes |
 | `aa review` | Review screen | no |

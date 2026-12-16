@@ -1,22 +1,13 @@
-import {
-  type AuditEvent,
-  type ClockPort,
-  type KeyStorePort,
-  type ModelTestReport,
-  ok,
-  type Result,
-} from "@aa/core";
-import { createLlmClient, DEFAULT_RETRY, type Environment, resolveApiKey } from "@aa/llm";
+import { type AuditEvent, type ClockPort, type ModelTestReport, ok, type Result } from "@aa/core";
+import { DEFAULT_RETRY } from "@aa/llm";
 import type { OpenEngagement } from "#src/engagement/session.ts";
-import { activeConfig, checkConfig, endpointPolicy, engagementPolicy } from "#src/model/config.ts";
+import { type ModelClientDeps, modelClient } from "#src/model/client.ts";
 
 /** The one synthetic prompt `aa model test` sends: no evidence, nothing about the engagement. */
 const TEST_PROMPT = "Reply with the single word OK.";
 const TEST_MAX_TOKENS = 16;
 
-export interface ModelTestDeps {
-  readonly keyStore: KeyStorePort;
-  readonly env: Environment;
+export interface ModelTestDeps extends ModelClientDeps {
   readonly clock: ClockPort;
 }
 
@@ -32,28 +23,17 @@ export async function testChatModel(
   engagement: OpenEngagement,
   deps: ModelTestDeps,
 ): Promise<Result<ModelTestReport>> {
-  const { config } = activeConfig(engagement.log);
-  const policy = engagementPolicy(engagement);
-  const checked = checkConfig(config, policy);
-  if (!checked.ok) return checked;
-  const endpoint = config.chat;
-  const apiKey = await resolveApiKey(endpoint, deps);
-  if (!apiKey.ok) return apiKey;
   let called: CalledPayload | undefined;
-  const client = createLlmClient({
-    endpoint,
-    apiKey: apiKey.value,
-    policy: endpointPolicy(config, policy),
-    audit: (event) => {
-      if (event.action === "model.called") called = event.payload;
-      return engagement.log.append("assessor", event);
-    },
-    env: deps.env,
+  const client = await modelClient(engagement, "chat", deps, {
     retry: { ...DEFAULT_RETRY, tries: 1 },
+    onEvent: (event) => {
+      if (event.action === "model.called") called = event.payload;
+    },
   });
   if (!client.ok) return client;
+  const { port, endpoint } = client.value;
   const started = deps.clock.now();
-  const reply = await client.value.chat({
+  const reply = await port.chat({
     messages: [{ role: "user", content: TEST_PROMPT }],
     maxTokens: TEST_MAX_TOKENS,
   });

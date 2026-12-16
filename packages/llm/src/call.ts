@@ -10,6 +10,7 @@ import {
   LlmCallContextSnapshot,
   type ModelCallOutcome,
   type ModelEndpoint,
+  type ModelRole,
   ok,
   parsePlainHttpUrl,
   type Result,
@@ -59,6 +60,8 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 
 /** Everything a call needs, fixed when the client is made. */
 export interface CallSettings {
+  /** Which configured model this client calls; its audit entries record it. */
+  readonly role: ModelRole;
   /** A frozen copy, so the request, the allow-list and the audit entry all read the same one. */
   readonly endpoint: Readonly<ModelEndpoint>;
   /** The endpoint provider's registry row. */
@@ -74,7 +77,7 @@ export interface CallSettings {
 
 /** One model call as its audit entry describes it. */
 export interface CallSpec {
-  readonly operation: "chat" | "stream";
+  readonly operation: "chat" | "stream" | "embed";
   readonly repair: boolean;
   /** From `fixContext`: read for the pre-check and again for the entry, so it must not change. */
   readonly context: LlmCallContextSnapshot | undefined;
@@ -181,7 +184,7 @@ function callEvent<T extends Observed>(
   return {
     action: "model.called",
     payload: {
-      role: "chat",
+      role: settings.role,
       operation: spec.operation,
       provider: endpoint.provider,
       host: parsePlainHttpUrl(endpoint.baseUrl)?.host ?? "invalid",

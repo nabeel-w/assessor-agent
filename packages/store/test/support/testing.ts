@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { ChunkId, type EvidenceFileId } from "@aa/core";
 
 /**
  * `@aa/store/testing`: test support for packages that build on the store (test code only; the
@@ -20,4 +21,30 @@ export function rawSql(databasePath: string, ...statements: readonly RawStatemen
   } finally {
     db.close();
   }
+}
+
+/**
+ * Adds `count` chunk rows of file `fileId` (which must exist) to an open engagement database,
+ * through a second connection, with every sealed column empty: ids for a test that needs many
+ * chunks and never reads one (the vector index's size test). Returns their ids, in id order.
+ */
+export function insertBareChunks(
+  databasePath: string,
+  fileId: EvidenceFileId,
+  count: number,
+): ChunkId[] {
+  const ids = Array.from({ length: count }, () => ChunkId.generate()).sort();
+  const db = new Database(databasePath);
+  try {
+    const insert = db.query(
+      `INSERT INTO chunks (id, file_id, entry_path, text, page, line_start, line_end, cell_range, tokens)
+        VALUES ($id, $file, x'', x'', x'', x'', x'', x'', x'')`,
+    );
+    db.transaction(() => {
+      for (const id of ids) insert.run({ id, file: fileId });
+    })();
+  } finally {
+    db.close();
+  }
+  return ids;
 }

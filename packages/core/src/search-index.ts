@@ -6,6 +6,9 @@
 /** Vectors per encrypted shard (BUILD-SPEC, Encryption formats, Vectors). */
 export const VECTOR_SHARD_CAPACITY = 4096;
 
+/** Dimensions an embedding is truncated to before it is stored (Qwen3-Embedding shortens). */
+export const EMBEDDING_DIMENSIONS = 512;
+
 /**
  * The one normal form of a search token, used both when indexing and when querying, so the same
  * word always blinds to the same value: lone surrogates become U+FFFD, then Unicode NFKC, then
