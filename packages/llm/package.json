@@ -5,12 +5,15 @@
   "type": "module",
   "description": "LlmPort, openai client wrapper, embeddings client, endpoint allow-list",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/mock-server.ts"
   },
   "imports": {
     "#src/*": "./src/*"
   },
   "dependencies": {
-    "@aa/core": "workspace:*"
+    "@aa/core": "workspace:*",
+    "openai": "7.74.1",
+    "zod": "4.6.7"
   }
 }
