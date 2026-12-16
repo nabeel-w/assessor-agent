@@ -15,11 +15,16 @@ export const TARGETS = [
 
 export type Target = (typeof TARGETS)[number];
 
+/** A target, or `host` for the machine running the build (`bun run build:host`). */
+export type BuildTarget = Target | "host";
+
 export function isTarget(value: string): value is Target {
   return (TARGETS as readonly string[]).includes(value);
 }
 
 /** Bun appends `.exe` to the outfile for Windows targets; callers use this to find the binary. */
-export function binaryName(target: Target, base = "aa"): string {
-  return target.startsWith("bun-windows-") ? `${base}.exe` : base;
+export function binaryName(target: BuildTarget, base = "aa"): string {
+  const windows =
+    target === "host" ? process.platform === "win32" : target.startsWith("bun-windows-");
+  return windows ? `${base}.exe` : base;
 }

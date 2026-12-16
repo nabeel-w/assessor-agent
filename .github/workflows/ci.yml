@@ -166,6 +166,21 @@ jobs:
           out="$("$AA" doctor --offline --json)"
           echo "$out"
           grep -q '"offline": true' <<<"$out"
+          # The OCR pack (P2-T5) reads its self-test image with the embedded language data.
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      # P2-T5: OCR must start and read with networking blocked (it never downloads).
+      - name: aa doctor --offline with networking blocked
+        if: runner.os == 'Linux'
+        run: |
+          out="$(sudo unshare --net "$AA" doctor --offline --json)"
+          echo "$out"
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      - name: aa doctor --offline with networking blocked (sandbox-exec)
+        if: runner.os == 'macOS'
+        run: |
+          out="$(sandbox-exec -p '(version 1)(allow default)(deny network*)' "$AA" doctor --offline --json)"
+          echo "$out"
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
 
   # The -musl variants are shipped for Alpine-style servers (platform matrix, Linux arm64 notes).
   # Bun's musl binaries link libstdc++, which Alpine does not install by default.
@@ -189,11 +204,19 @@ jobs:
           name: aa-${{ matrix.target }}
           path: bin
       - run: chmod +x bin/aa
-      - name: aa --version and aa doctor --offline in alpine:3
+      # The runtime libraries go into an image first, so aa itself runs with networking off.
+      - name: alpine:3 with libstdc++
         run: |
-          docker run --rm -v "$PWD/bin:/opt/aa:ro" alpine:3 sh -euc '
-            apk add --no-cache libstdc++ libgcc >/dev/null
+          docker run --name aa-musl-base alpine:3 apk add --no-cache libstdc++ libgcc >/dev/null
+          docker commit aa-musl-base aa-musl-base >/dev/null
+      - name: aa --version and aa doctor --offline in alpine:3, networking blocked
+        run: |
+          docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base sh -euc '
             /opt/aa/aa --version
             /opt/aa/aa doctor --offline
-            /opt/aa/aa doctor --offline --json | grep -q "\"libc\": \"musl\""
           '
+          out="$(docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base \
+            /opt/aa/aa doctor --offline --json)"
+          echo "$out"
+          grep -q '"libc": "musl"' <<<"$out"
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'

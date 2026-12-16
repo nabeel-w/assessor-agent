@@ -1,5 +1,6 @@
 import { checkApprovedDeps } from "#src/checks/approved-deps.ts";
 import { checkDeps } from "#src/checks/deps.ts";
+import { checkEmbeddedData } from "#src/checks/embedded-data.ts";
 import { checkFileSize } from "#src/checks/file-size.ts";
 import { checkLicence } from "#src/checks/licence.ts";
 import { checkLocation } from "#src/checks/location.ts";
@@ -15,4 +16,5 @@ export const CHECKS: Readonly<Record<string, (repo: Repo) => CheckReport>> = {
   "approved-deps": checkApprovedDeps,
   licence: checkLicence,
   "file-size": checkFileSize,
+  "embedded-data": checkEmbeddedData,
 };

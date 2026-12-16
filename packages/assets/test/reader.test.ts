@@ -23,10 +23,18 @@ describe("createAssetReader", () => {
     });
   });
 
+  test("reads an asset's bytes", () => {
+    expect(assets.readBytes("templates/report.md")).toEqual({
+      ok: true,
+      value: new TextEncoder().encode("synthetic asset text\n"),
+    });
+  });
+
   test("a key that is not in the table is never read from disk", () => {
     for (const key of ["ism/missing.json", "constructor", "__proto__", SAMPLE]) {
-      const result = assets.read(key);
-      expect(result.ok ? undefined : result.error.code).toBe("INTERNAL_IO");
+      for (const result of [assets.read(key), assets.readBytes(key)]) {
+        expect(result.ok ? undefined : result.error.code).toBe("INTERNAL_IO");
+      }
     }
   });
 

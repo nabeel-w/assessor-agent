@@ -43,6 +43,12 @@ export function memoryAssets(files: Readonly<Record<string, string>>): AssetRead
       const text = files[key];
       return text === undefined ? err(aaError("INTERNAL_IO", "missing")) : ok(text);
     },
+    readBytes: (key) => {
+      const text = files[key];
+      return text === undefined
+        ? err(aaError("INTERNAL_IO", "missing"))
+        : ok(new TextEncoder().encode(text));
+    },
   };
 }
 

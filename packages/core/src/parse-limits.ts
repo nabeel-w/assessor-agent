@@ -27,6 +27,21 @@ export interface ParseLimits {
   /** Levels of containment: a file inside a zip inside a zip inside a zip is at depth 3. */
   readonly maxNestingDepth: number;
   readonly maxPdfPages: number;
+  /**
+   * Pixels in one image given to OCR (width times height), read from the image's own header
+   * before anything decodes it, so a small file that claims a huge picture is refused unread.
+   * OCR holds about 15 bytes per pixel at its peak, over about 150 MB for the engine itself, so
+   * 20 million pixels stays under the sandbox's 512 MB memory watchdog.
+   */
+  readonly maxImagePixels: number;
+  /** Width or height of one image given to OCR, in pixels, also read from its header. */
+  readonly maxImageSide: number;
+  /**
+   * Wall-clock time for OCR of one image, starting the OCR worker included. Over it, the worker
+   * is stopped and the image breaks a parse limit. The sandbox's own timeout still bounds the
+   * whole file.
+   */
+  readonly maxOcrMs: number;
 }
 
 export const PARSE_LIMITS: ParseLimits = Object.freeze({
@@ -37,4 +52,7 @@ export const PARSE_LIMITS: ParseLimits = Object.freeze({
   ratioGraceBytes: 100 * KiB,
   maxNestingDepth: 3,
   maxPdfPages: 5_000,
+  maxImagePixels: 20_000_000,
+  maxImageSide: 16_384,
+  maxOcrMs: 30_000,
 });

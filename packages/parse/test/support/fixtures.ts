@@ -5,6 +5,7 @@ import { MEDIA } from "#src/media-types.ts";
 import {
   CSV_SOURCE,
   DOCX_ENTRIES,
+  IMAGE_LINES,
   MARKDOWN_SOURCE,
   PDF_PAGES,
   TEXT_SOURCE,
@@ -20,6 +21,7 @@ import {
 } from "./hostile-zip.ts";
 import { simplePdf } from "./pdf-writer.ts";
 import { SAMPLE_TEXT, sampleEml, sampleMsg } from "./samples.ts";
+import { drawText, encodePng, encodeTiff } from "./text-image.ts";
 import { buildZip, nestZip, storedZip } from "./zip-builder.ts";
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -39,6 +41,8 @@ export const FIXTURES: Readonly<Record<string, () => Uint8Array | Promise<Uint8A
   "sample.pdf": () => simplePdf(PDF_PAGES),
   "sample.docx": () => storedZip(DOCX_ENTRIES),
   "sample.xlsx": () => writeXlsx(XLSX_WORKBOOK),
+  "sample.png": () => encodePng(drawText(IMAGE_LINES)),
+  "sample.tif": () => encodeTiff(drawText(IMAGE_LINES)),
   "sample.eml": () =>
     sampleEml({ name: "note.txt", type: "text/plain", bytes: encode(SAMPLE_TEXT) }),
   "sample.msg": sampleMsg,
@@ -88,6 +92,15 @@ export const GOLDEN: readonly Golden[] = [
   { file: "sample.pdf", mediaType: MEDIA.pdf },
   { file: "sample.docx", mediaType: MEDIA.docx },
   { file: "sample.xlsx", mediaType: MEDIA.xlsx },
+];
+
+/**
+ * The golden fixtures read by OCR: each parses, with the OCR pack's leaves registered, to
+ * `<file>.golden.json` (ocr.test.ts).
+ */
+export const OCR_GOLDEN: readonly Golden[] = [
+  { file: "sample.png", mediaType: MEDIA.png },
+  { file: "sample.tif", mediaType: MEDIA.tiff },
 ];
 
 /**

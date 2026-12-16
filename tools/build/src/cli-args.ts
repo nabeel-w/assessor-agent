@@ -1,13 +1,17 @@
-import { isTarget, TARGETS, type Target } from "#src/targets.ts";
+import { type BuildTarget, isTarget, TARGETS, type Target } from "#src/targets.ts";
 
-export type ParsedArgs = { ok: true; targets: Target[] } | { ok: false; message: string };
+export type ParsedArgs = { ok: true; targets: BuildTarget[] } | { ok: false; message: string };
 
-export const USAGE = `usage: bun tools/build/src/build.ts --all | --target <target>...
+export const USAGE = `usage: bun tools/build/src/build.ts --all | --host | --target <target>...
 targets: ${TARGETS.join(", ")}`;
 
-/** Parses `--all` or one or more `--target <t>` options into a de-duplicated target list. */
+/**
+ * Parses `--all`, `--host` (this machine, into dist/host) or one or more `--target <t>` options
+ * into a de-duplicated target list.
+ */
 export function parseArgs(argv: readonly string[]): ParsedArgs {
   if (argv.length === 1 && argv[0] === "--all") return { ok: true, targets: [...TARGETS] };
+  if (argv.length === 1 && argv[0] === "--host") return { ok: true, targets: ["host"] };
   const targets: Target[] = [];
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];

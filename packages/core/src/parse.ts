@@ -38,10 +38,13 @@ export const LINES_IN_ORDER = [
 
 /**
  * One piece of text a parser extracted, with where it came from (BUILD-SPEC Appendix A, `Chunk`).
- * Lines and pages count from 1. The text is client evidence: it never reaches a log or disk
- * unencrypted.
+ * Lines and pages count from 1. `confidence` is given only for text read by OCR: the OCR
+ * engine's mean confidence in the segment's words, from 0 to 100. The text is client evidence:
+ * it never reaches a log or disk unencrypted.
  */
-export const ParsedSegment = z.strictObject(SegmentFields).refine(...LINES_IN_ORDER);
+export const ParsedSegment = z
+  .strictObject({ ...SegmentFields, confidence: z.number().min(0).max(100).optional() })
+  .refine(...LINES_IN_ORDER);
 export type ParsedSegment = z.infer<typeof ParsedSegment>;
 
 /**
@@ -93,10 +96,11 @@ export type EntryName = z.infer<typeof EntryName>;
 
 /**
  * What became of one file inside an archive or email: `parsed`; `unsupported` (no parser for
- * its type, an encrypted or unknown compression method, a link); `failed` (its parser could not
- * read it); `refused` (its name broke the `EntryName` rules, so it was neither read nor named).
+ * its type, an encrypted or unknown compression method, a link); `needs_ocr` (an image, not
+ * read because this build has no OCR pack); `failed` (its parser could not read it); `refused`
+ * (its name broke the `EntryName` rules, so it was neither read nor named).
  */
-export const EntryStatus = z.enum(["parsed", "unsupported", "failed", "refused"]);
+export const EntryStatus = z.enum(["parsed", "unsupported", "needs_ocr", "failed", "refused"]);
 export type EntryStatus = z.infer<typeof EntryStatus>;
 
 /**
@@ -125,12 +129,13 @@ export type ParsedEntry = z.infer<typeof ParsedEntry>;
  * What a parser returns for one file: the media type its bytes are (sniffed, never taken from
  * the name), the text it found, and, for archives and emails, every file inside. The caller's
  * claimed type comes back as `declaredMediaType` only when it differs from what the bytes are.
- * A file of a type no parser reads (an image before OCR, unknown binary) comes back with its
- * type and no segments.
+ * A file of a type no parser reads (unknown binary) comes back with its type and no segments; an
+ * image that was not read because this build has no OCR pack also has `status: "needs_ocr"`.
  */
 export const ParseOutput = z.strictObject({
   mediaType: MediaType,
   declaredMediaType: MediaType.optional(),
+  status: EntryStatus.extract(["needs_ocr"]).optional(),
   segments: z.array(ParsedSegment),
   entries: z.array(ParsedEntry).max(PARSE_LIMITS.maxEntries).optional(),
 });

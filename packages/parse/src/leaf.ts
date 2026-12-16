@@ -1,5 +1,6 @@
 import {
   err,
+  type ParseLimits,
   type ParseOutput,
   type ParserPort,
   type Result,
@@ -10,11 +11,14 @@ import {
 export interface LeafContext {
   /** Runs a third-party reader that can leave a promise rejection behind (`StrayRejectionGuard`). */
   readonly guard: StrayRejectionGuard;
+  /** The walk's limits; a leaf called alone uses `PARSE_LIMITS`. */
+  readonly limits: ParseLimits;
 }
 
 /**
  * A parser of one single file. Every `ParserPort` is one; a leaf that runs a reader under the
- * guard (PDF) takes the walk's context, and falls back to `PASS_THROUGH_GUARD` when called alone.
+ * guard (PDF, images) takes the walk's context, and falls back to `PASS_THROUGH_GUARD` when
+ * called alone.
  */
 export interface LeafParser extends ParserPort {
   parse(bytes: Uint8Array, ctx?: LeafContext): Promise<Result<ParseOutput>>;

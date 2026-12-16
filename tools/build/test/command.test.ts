@@ -1,22 +1,62 @@
 import { describe, expect, test } from "bun:test";
-import { buildArgs, ENTRY } from "#src/command.ts";
+import { existsSync } from "node:fs";
+import { basename, join } from "node:path";
+import { buildConfig, ENTRY, OCR_WORKER_ENTRY, outfile } from "#src/command.ts";
+import { CORE_BUILDS, coreBuildFor, inlineTesseractWasm } from "#src/plugins.ts";
 import { binaryName, isTarget, TARGETS } from "#src/targets.ts";
 
-describe("buildArgs", () => {
-  test("matches the BUILD-SPEC build command exactly", () => {
-    expect(["bun", ...buildArgs("bun-linux-x64")].join(" ")).toBe(
-      "bun build apps/cli/src/main.ts --compile --target=bun-linux-x64 --minify --sourcemap=linked" +
-        " --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig" +
-        " --outfile dist/bun-linux-x64/aa",
-    );
+const ROOT = join(import.meta.dir, "..", "..", "..");
+
+describe("buildConfig", () => {
+  test("keeps the BUILD-SPEC build flags", () => {
+    const config = buildConfig("bun-linux-x64", ROOT);
+    expect(config.compile).toEqual({
+      target: "bun-linux-x64",
+      outfile: join(ROOT, "dist/bun-linux-x64/aa"),
+      autoloadDotenv: false,
+      autoloadBunfig: false,
+    });
+    expect(config.minify).toBe(true);
+    expect(config.sourcemap).toBe("linked");
+    expect(config.bytecode).toBe(true);
+    expect(config.plugins).toEqual([inlineTesseractWasm]);
+  });
+
+  test("compiles the CLI and the OCR worker, named after their sources", () => {
+    const config = buildConfig("bun-darwin-arm64", ROOT);
+    expect(config.entrypoints).toEqual([join(ROOT, ENTRY), join(ROOT, OCR_WORKER_ENTRY)]);
+    expect(config.naming).toEqual({ entry: "[name].[ext]" });
+    for (const entry of config.entrypoints) expect(existsSync(entry)).toBe(true);
+    expect(basename(OCR_WORKER_ENTRY)).toBe("ocr-worker.ts");
   });
 
   test("puts every target in its own dist folder", () => {
     for (const target of TARGETS) {
-      const args = buildArgs(target);
-      expect(args).toContain(`--target=${target}`);
-      expect(args.at(-1)).toBe(`dist/${target}/aa`);
-      expect(args[1]).toBe(ENTRY);
+      expect(outfile(target)).toBe(`dist/${target}/${binaryName(target)}`);
+      const compile = buildConfig(target, ROOT).compile;
+      expect(compile).toMatchObject({ target, outfile: join(ROOT, outfile(target)) });
+    }
+  });
+
+  test("host builds for this machine into dist/host", () => {
+    const compile = buildConfig("host", ROOT).compile;
+    expect(compile).not.toHaveProperty("target");
+    expect(compile).toMatchObject({ outfile: join(ROOT, "dist", "host", binaryName("host")) });
+  });
+});
+
+describe("inlineTesseractWasm", () => {
+  test("maps every tesseract core build to one of the two inlined builds", () => {
+    const expected = {
+      "tesseract.js-core/tesseract-core-relaxedsimd-lstm": CORE_BUILDS.simd,
+      "tesseract.js-core/tesseract-core-relaxedsimd": CORE_BUILDS.simd,
+      "tesseract.js-core/tesseract-core-simd-lstm": CORE_BUILDS.simd,
+      "tesseract.js-core/tesseract-core-simd": CORE_BUILDS.simd,
+      "tesseract.js-core/tesseract-core-lstm": CORE_BUILDS.plain,
+      "tesseract.js-core/tesseract-core": CORE_BUILDS.plain,
+    };
+    for (const [specifier, build] of Object.entries(expected)) {
+      expect(coreBuildFor(specifier)).toBe(build);
     }
   });
 });
@@ -34,6 +74,7 @@ describe("targets", () => {
   test("rejects unknown targets", () => {
     expect(isTarget("bun-linux-x64")).toBe(true);
     expect(isTarget("bun-freebsd-x64")).toBe(false);
+    expect(isTarget("host")).toBe(false);
   });
 
   test("names Windows binaries with .exe", () => {

@@ -61,7 +61,7 @@ Six targets, all first class. A feature is not done until it passes on all six.
 **Build rules**
 
 - Bun version pinned in `.bun-version` and `package.json` `engines` (at least 1.4.4). Upgrades are their own pull request with a full six-platform run.
-- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour.
+- Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour. Since P2-T5 (#77) `tools/build` runs the same options through `Bun.build` in process, adding the OCR worker thread's script as a second entrypoint (`ocr-worker.js` next to the entry) and a plugin that compiles in tesseract.js-core's inlined-WASM builds (one SIMD, one plain).
 - Do not use Bun's experimental `--aot` mode; it cannot cross-compile.
 - **No native addons (****`.node`**** files) and no ****`bun:ffi`**** in product code.** They break cross-compiling or need per-platform shared libraries. The only exception is the optional OS memory-limit helper described in the Security section, and only after a separate decision.
 - Embedded assets (ISM OSCAL snapshot, OCR language data, report templates) are added with `with { type: "file" }` imports and read through one `assets` module.
@@ -98,7 +98,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | DOCX write | docx | 9.16.2 | MIT | Standard choice |  |
 | Zip | fflate | 0.8.4 | MIT | Streaming, makes zip-bomb caps easy | yauzl |
 | Email | postal-mime (.eml), @kenjiuno/msgreader (.msg) | 4.2.1 / 1.29.0 | MIT-0 / Apache-2.0 | Cheap, pure JavaScript (verify in compiled binary) |  |
-| OCR (optional pack) | tesseract.js with bundled `eng` data | 7.0.0 | Apache-2.0 | Only pure-WASM OCR; must never download (verify offline start) |  |
+| OCR (optional pack) | tesseract.js with bundled `eng` data (`@tesseract.js-data/eng` 1.0.0, `4.0.0_best_int`, SHA-256 recorded in tools/checks; owner decision in #75) | 7.0.0 | Apache-2.0 | Only pure-WASM OCR; must never download (verify offline start) |  |
 | Logging | Own JSONL logger (about 100 lines) with redaction | own code |  | No worker threads, no secrets in logs | pino (worker threads) |
 | IDs, config, time | `Bun.randomUUIDv7()`, `Bun.TOML`, `Temporal` | built in |  | No dependencies | ulid, smol-toml, date-fns |
 | Lint and format | Biome | 2.6.11 | MIT | One fast tool | ESLint + Prettier |
@@ -129,7 +129,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
     "postal-mime": "4.2.1",
     "@kenjiuno/msgreader": "1.29.0"
   },
-  "optionalDependencies": { "tesseract.js": "7.0.0" },
+  "optionalDependencies": { "tesseract.js": "7.0.0", "@tesseract.js-data/eng": "1.0.0" },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "typescript": "7.0.2",

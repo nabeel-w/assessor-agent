@@ -20,7 +20,7 @@ export const APPROVED_MANIFEST = {
     "postal-mime": "4.2.1",
     "@kenjiuno/msgreader": "1.29.0",
   },
-  optionalDependencies: { "tesseract.js": "7.0.0" },
+  optionalDependencies: { "tesseract.js": "7.0.0", "@tesseract.js-data/eng": "1.0.0" },
   devDependencies: {
     "@biomejs/biome": "2.6.11",
     typescript: "7.0.2",

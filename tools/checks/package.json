@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "repo checks: dependency graph, network, crypto and SQL location, approved deps, licences, file size",
+  "description": "repo checks: dependency graph, network, crypto and SQL location, approved deps, licences, file size, embedded data hashes",
   "imports": {
     "#src/*": "./src/*"
   }
