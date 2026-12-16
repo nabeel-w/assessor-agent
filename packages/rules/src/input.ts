@@ -1,4 +1,4 @@
-import type { Chunk, EvidenceFile } from "@aa/core";
+import type { Chunk, EvidenceFile, LintRuleSet } from "@aa/core";
 
 /**
  * What the rules read: the engagement's evidence, decrypted in memory only (BUILD-SPEC,
@@ -10,6 +10,8 @@ import type { Chunk, EvidenceFile } from "@aa/core";
 export interface RuleInput {
   /** Every evidence file with its text, in the order ingest stored them. */
   readonly documents: readonly RuleDocument[];
+  /** The firm's matrix lint rule set (FR-48), from its configuration; the built-in checks alone if absent. */
+  readonly lintRules?: LintRuleSet;
 }
 
 /** One evidence file and its chunks, in order. */

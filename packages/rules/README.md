@@ -57,7 +57,20 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | Rule | File | Finds |
 |---|---|---|
 | FR-40 Evidence register | `src/rules/evidence-register.ts` | one row per file with its front-page facts and protective marking; `duplicate` (byte-for-byte, or the same text in another file) and `draft` findings |
+| FR-48 Matrix lint | `src/rules/matrix-lint.ts` | in every controls matrix in the evidence: `no-justification`, `effective-on-poor-evidence`, `inconsistent-term`, `copied-justification`, `malformed-id`, then the firm's own checks; each a row with its severity, and `lintErrors(output)` counts the errors that block `aa seal` |
+| FR-49 Documents reviewed | `src/rules/documents-reviewed.ts` | the report's appendix: one row per file with title, id, version, approval date, marking and SHA-256 |
+| FR-49 Redaction check | `src/rules/redaction-check.ts` | `secret` and `personal-information` in any file's text, one finding per file and kind, named by its ticket or document id |
 | FR-50 Engine record | `src/run.ts` | which engine produced each step of a task, and how it ended |
+
+### Shared pieces
+
+| File | What it holds |
+|---|---|
+| `src/sheet.ts` | `sheetRows(document)`: a spreadsheet's rows as cells, each row once (the chunk overlap taken off). |
+| `src/matrix.ts` | `matrixRows(documents)`: every controls-matrix row in the evidence, by its header in any layout; `ismIdOf(text)` reads `ism-0974`, `ISM 1173` or `1546` as an ISM id. |
+| `src/lint-checks.ts` | The built-in lint checks and the firm's (`LintRuleSet` in `@aa/core`, given as `RuleInput.lintRules`): a firm can change a built-in check's severity or switch it off, and add checks that test one column against a pattern, for rows of given outcomes. |
+| `src/sensitive.ts` | `findSensitive(text)`: the redaction check's detectors, for the export to run on the quotes it writes as well. |
+| `src/order.ts` | `inOrder` and `inPathOrder`: the one order every rule lists files in. |
 
 ## Data handling
 

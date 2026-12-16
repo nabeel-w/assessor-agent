@@ -45,3 +45,21 @@ export const frontPage = (title: string, fields: Readonly<Record<string, string>
     title,
     ...Object.entries(fields).map(([name, value]) => `${name}: ${value}`),
   ].join("\n");
+
+/** A spreadsheet whose chunks are given as their sheet and their rows of cells. */
+export function workbook(
+  path: string,
+  chunks: readonly (readonly [number, readonly string[][]])[],
+): RuleDocument {
+  const base = document(path, []);
+  return {
+    file: base.file,
+    chunks: chunks.map(([page, rows]) => ({
+      id: ChunkId.generate(),
+      fileId: base.file.id,
+      text: rows.map((cells) => cells.join("\t")).join("\n"),
+      page,
+      tokens: 1,
+    })),
+  };
+}

@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
-import type { EvidenceRegisterRow, FileLabel, RuleFinding, RuleFindingLabel } from "@aa/core";
+import type { EvidenceRegisterRow, FileLabel } from "@aa/core";
 import { evidenceRegister, type RuleOutput } from "@aa/rules";
-import { ingestPack, type PackRun, packPath } from "./pack-engagement.ts";
+import { comparable, ingestPack, type PackRun, packPath, sortedJson } from "./pack-engagement.ts";
 
 /**
  * FR-40 golden test: the evidence register of the ingested synthetic pack matches the pack's
@@ -17,17 +17,6 @@ beforeAll(async () => {
   pack = await ingestPack();
   register = unwrap(await evidenceRegister.run(pack.input));
 }, 60_000);
-
-/** A finding as the labels compare it: pack paths, no free-text detail. */
-const comparable = (finding: RuleFinding | RuleFindingLabel) => ({
-  ruleId: finding.ruleId,
-  kind: finding.kind,
-  subject: packPath(finding.subject),
-  paths: finding.paths.map(packPath),
-  quotes: finding.quotes.map((quote) => ({ path: packPath(quote.path), quote: quote.quote })),
-});
-
-const sortedJson = (items: readonly unknown[]) => items.map((item) => JSON.stringify(item)).sort();
 
 describe("FR-40 evidence register on the synthetic pack", () => {
   test("its findings are the labelled FR-40 findings", () => {

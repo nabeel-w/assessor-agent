@@ -29,8 +29,11 @@ function modelStep(llm: ReturnType<typeof throwingLlm>): ModelStep<string> {
   };
 }
 
-const labelledCount = (ruleId: string) =>
-  pack.labels.findings.filter((finding) => finding.ruleId === ruleId).length;
+/** How many findings the pack's labels expect from every rule in `RULES`. */
+const labelledTotal = () => {
+  const ids = new Set<string>(RULES.map((rule) => rule.id));
+  return pack.labels.findings.filter((finding) => ids.has(finding.ruleId)).length;
+};
 
 describe("rules before the model, on the synthetic pack", () => {
   test("every rule runs rules-only with the model client stubbed to throw", async () => {
@@ -42,11 +45,11 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(run.model).toBeUndefined();
     expect(run.rules.map((output) => output.ruleId)).toEqual(RULES.map((rule) => rule.id));
     const expected: EngineLogRow[] = [
-      ...RULES.map((rule) => ({
-        step: `${rule.id} ${rule.title}`,
-        engine: rule.engine,
+      ...run.rules.map((output) => ({
+        step: `${output.ruleId} ${output.title}`,
+        engine: output.engine,
         status: "done" as const,
-        findings: labelledCount(rule.id),
+        findings: output.findings.length,
       })),
       {
         step: "Gap proposals",
@@ -56,6 +59,8 @@ describe("rules before the model, on the synthetic pack", () => {
       },
     ];
     expect(run.engineRecord.rows).toEqual(expected);
+    expect(run.rules.map((output) => output.engine)).toEqual(RULES.map((rule) => rule.engine));
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledTotal());
   });
 
   test("a model step that throws fails alone; the rule outputs stand", async () => {
@@ -64,7 +69,7 @@ describe("rules before the model, on the synthetic pack", () => {
     expect(llm.calls()).toBe(1);
     expect(run.model?.ok).toBe(false);
     expect(run.engineRecord.rows.at(-1)?.status).toBe("failed");
-    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledCount("FR-40"));
+    expect(run.rules.flatMap((output) => output.findings)).toHaveLength(labelledTotal());
   });
 
   test("the Markdown and XLSX views name the engine of every output", async () => {
@@ -75,10 +80,10 @@ describe("rules before the model, on the synthetic pack", () => {
     const book = await readXlsx(unwrap(await toXlsx(outputs)));
     expect(book.sheets.map((sheet) => sheet.name)).toEqual([
       "Findings",
-      "FR-40 Evidence register",
+      ...RULES.map((rule) => `${rule.id} ${rule.title}`),
       "FR-50 Engine record",
     ]);
-    expect(book.sheets[0]?.rows).toHaveLength(1 + labelledCount("FR-40"));
+    expect(book.sheets[0]?.rows).toHaveLength(1 + labelledTotal());
     expect(book.sheets[1]?.rows).toHaveLength(3 + pack.labels.files.length);
   });
 });

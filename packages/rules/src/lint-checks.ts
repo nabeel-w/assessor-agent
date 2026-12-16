@@ -1,0 +1,135 @@
+import {
+  AssessmentOutcome,
+  type BuiltInLintCheck,
+  type FirmLintCheck,
+  type LintSeverity,
+} from "@aa/core";
+import type { MatrixRow } from "#src/matrix.ts";
+
+/**
+ * The checks of matrix lint (FR-48, PRD task 12): the built-in ones, and the firm's own made from
+ * its rule set. Each looks at one matrix row (copied text looks across rows) and says what is
+ * wrong with it, the cell text it rests on and why.
+ */
+
+/** What one check found in one row. */
+export interface Problem {
+  readonly check: string;
+  readonly severity: LintSeverity;
+  readonly row: MatrixRow;
+  /** The cell text it rests on, for the finding's quotes. */
+  readonly quotes: readonly string[];
+  readonly detail: string;
+}
+
+type Found = Omit<Problem, "check" | "severity" | "row">;
+
+/** A built-in check: what it finds in a row, given every row of the matrix. */
+type BuiltIn = (row: MatrixRow, rows: readonly MatrixRow[]) => Found | undefined;
+
+/** The severity each built-in check has unless the firm's rule set changes it. */
+export const DEFAULT_SEVERITY: Readonly<Record<BuiltInLintCheck, LintSeverity>> = {
+  "no-justification": "error",
+  "effective-on-poor-evidence": "error",
+  "inconsistent-term": "error",
+  "copied-justification": "warning",
+  "malformed-id": "error",
+};
+
+/** Text shorter than this is too little to call one justification a copy of another. */
+const MIN_COPIED = 30;
+
+const OUTCOMES = AssessmentOutcome.options;
+
+/** The framework's outcome a cell names, in any case. */
+const outcomeOf = (cell: string) => OUTCOMES.find((o) => o.toLowerCase() === cell.toLowerCase());
+
+const sameText = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The row's control, as lint names it in a message: its ISM id, else as written. */
+export const controlName = (row: MatrixRow) => row.ismId ?? row.control;
+
+const BUILT_IN: Readonly<Record<BuiltInLintCheck, BuiltIn>> = {
+  "no-justification": ({ cells }) =>
+    cells.outcome !== "" && cells.justification === ""
+      ? { quotes: [], detail: `The row claims ${cells.outcome} with an empty justification.` }
+      : undefined,
+
+  "effective-on-poor-evidence": ({ cells }) => {
+    const grades = cells.quality.split(/[,;/]|\band\b/i).map((grade) => grade.trim());
+    const onlyPoor = grades.every((grade) => grade.toLowerCase() === "poor");
+    return outcomeOf(cells.outcome) === "Effective" && cells.quality !== "" && onlyPoor
+      ? {
+          quotes: [cells.quality],
+          detail: "The row claims Effective resting only on Poor evidence.",
+        }
+      : undefined;
+  },
+
+  "inconsistent-term": ({ cells }) => {
+    const outcome = outcomeOf(cells.outcome);
+    if (cells.outcome === "" || outcome === cells.outcome) return undefined;
+    return {
+      quotes: [cells.outcome],
+      detail:
+        outcome === undefined
+          ? `${cells.outcome} is not an outcome in the assessment framework.`
+          : `${cells.outcome} is written ${outcome} in the assessment framework.`,
+    };
+  },
+
+  "copied-justification": (row, rows) => {
+    const text = sameText(row.cells.justification);
+    if (text.length < MIN_COPIED) return undefined;
+    const original = rows.find((other) => sameText(other.cells.justification) === text);
+    return original === undefined || original === row
+      ? undefined
+      : {
+          quotes: [row.cells.justification],
+          detail: `The same justification is copied from the ${controlName(original)} row.`,
+        };
+  },
+
+  "malformed-id": ({ control, ismId }) =>
+    ismId === control
+      ? undefined
+      : {
+          quotes: [control],
+          detail: `"${control}" is not a well-formed control id.`,
+        },
+};
+
+/** A built-in check at a severity, run over every row. */
+export const builtInProblems = (
+  check: BuiltInLintCheck,
+  severity: LintSeverity,
+  rows: readonly MatrixRow[],
+): Problem[] =>
+  rows.flatMap((row) => {
+    const found = BUILT_IN[check](row, rows);
+    return found === undefined ? [] : [{ check, severity, row, ...found }];
+  });
+
+/** A firm's check over every row: rows of its outcomes whose cell matches, or does not. */
+export function firmProblems(check: FirmLintCheck, rows: readonly MatrixRow[]): Problem[] {
+  const pattern = new RegExp(check.pattern, "iu");
+  const outcomes = check.outcomes;
+  return rows.flatMap((row) => {
+    const outcome = outcomeOf(row.cells.outcome);
+    if (outcomes !== undefined && (outcome === undefined || !outcomes.includes(outcome))) {
+      return [];
+    }
+    const cell = row.cells[check.column];
+    const matches = cell !== "" && pattern.test(cell);
+    if (matches !== (check.when === "matches")) return [];
+    return [
+      {
+        check: check.id,
+        severity: check.severity,
+        row,
+        quotes: cell === "" ? [] : [cell],
+        detail: check.message,
+      },
+    ];
+  });
+}

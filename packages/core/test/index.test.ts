@@ -43,6 +43,11 @@ test("index re-exports the public API", () => {
     "UnlockMethod",
     "LockReason",
     "AuditSignature",
+    "LintRuleSet",
+    "MatrixLintRow",
+    "DocumentsReviewedRow",
+    "RedactionRow",
+    "secretMatches",
   ]) {
     expect(core).toHaveProperty(name);
   }
