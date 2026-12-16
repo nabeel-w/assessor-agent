@@ -203,6 +203,7 @@ jobs:
         run: |
           docker run --name aa-musl-base alpine:3 apk add --no-cache libstdc++ libgcc >/dev/null
           docker commit aa-musl-base aa-musl-base >/dev/null
+          docker rm aa-musl-base >/dev/null
       - name: aa --version and aa doctor --offline in alpine:3, networking blocked
         run: |
           docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base sh -euc '

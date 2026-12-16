@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import { buildConfig, ENTRY, OCR_WORKER_ENTRY, outfile } from "#src/command.ts";
+import {
+  buildConfig,
+  compiledPathDefines,
+  ENTRY,
+  OCR_WORKER_ENTRY,
+  outfile,
+} from "#src/command.ts";
 import { CORE_BUILDS, coreBuildFor, inlineTesseractWasm } from "#src/plugins.ts";
 import { buildScriptArgs, OUT_DIR_OPTION } from "#src/run.ts";
 import { binaryName, isTarget, TARGETS } from "#src/targets.ts";
@@ -50,6 +56,23 @@ describe("buildConfig", () => {
 
   test("records module paths relative to the repo root", () => {
     expect(buildConfig("bun-linux-x64", ROOT).root).toBe(ROOT);
+  });
+
+  test("compiles no build-machine path for the module-location globals", () => {
+    const unix = compiledPathDefines("bun-linux-arm64");
+    expect(unix).toEqual(buildConfig("bun-linux-arm64", ROOT).define ?? {});
+    expect(unix["import.meta.url"]).toBe(JSON.stringify("file:///$bunfs/root/aa"));
+    expect(unix.__filename).toBe(JSON.stringify("/$bunfs/root/aa"));
+    expect(compiledPathDefines("bun-windows-x64")["import.meta.dir"]).toBe(
+      JSON.stringify("B:\\~BUN\\root"),
+    );
+    for (const target of [...TARGETS, "host" as const]) {
+      const defines = compiledPathDefines(target);
+      for (const key of ["import.meta.dir", "import.meta.url", "import.meta.path", "__dirname"]) {
+        expect(defines[key]).toBeDefined();
+      }
+      for (const value of Object.values(defines)) expect(value).not.toContain(ROOT);
+    }
   });
 
   test("the release tool's child build runs build.ts with the folder and target", () => {

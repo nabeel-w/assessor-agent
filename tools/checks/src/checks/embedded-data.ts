@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { EMBEDDED_DATA, type EmbeddedData } from "#src/embedded-data.ts";
+import { extractImports } from "#src/imports.ts";
 import { ALLOWED_LICENCES } from "#src/licences.ts";
 import { installedManifestPath, LOCKFILE, readLockedPackages } from "#src/lockfile.ts";
 import type { Repo } from "#src/repo.ts";
@@ -40,10 +41,39 @@ function recordViolations(repo: Repo, record: EmbeddedData, installed: string): 
   return [];
 }
 
+const fromPackage = (specifier: string | null, pkg: string): boolean =>
+  specifier === pkg || specifier?.startsWith(`${pkg}/`) === true;
+
+/** The specifiers `record.importedBy` imports from the record's package. */
+function importsOf(repo: Repo, record: EmbeddedData) {
+  const text = repo.readText(record.importedBy) ?? "";
+  return extractImports(text).filter((ref) => fromPackage(ref.specifier, record.package));
+}
+
 /**
- * check:embedded-data — every recorded data file the binary embeds is installed at its pinned
- * version with the recorded SHA-256 and an allowed data licence. A record whose package is not in
- * bun.lock does not apply; one in bun.lock but not installed fails.
+ * The record's file is the one its source file embeds: that file imports `<package>/<file>`, and
+ * nothing else from the package, so a switch to another file of the package cannot pass on the
+ * recorded file's hash.
+ */
+function importViolations(record: EmbeddedData, refs: ReturnType<typeof importsOf>): Violation[] {
+  const expected = `${record.package}/${record.file}`;
+  const wrong = refs.find((ref) => ref.specifier !== expected);
+  if (refs.length > 0 && wrong === undefined) return [];
+  const message =
+    wrong === undefined
+      ? `${record.importedBy} does not import the recorded ${expected}`
+      : `${record.importedBy} imports ${wrong.specifier}, not the recorded ${expected}`;
+  return [
+    { file: record.importedBy, line: wrong?.line ?? 0, rule: "embedded-data/import", message },
+  ];
+}
+
+/**
+ * check:embedded-data — every recorded data file the binary embeds is the one its source file
+ * imports, locked in bun.lock and installed at its pinned version, with the recorded SHA-256 and
+ * an allowed data licence. A record applies once its source file imports the package or bun.lock
+ * holds any version of it; it then fails unless bun.lock holds its exact version, so a changed
+ * version can never skip the check.
  */
 export function checkEmbeddedData(
   repo: Repo,
@@ -53,8 +83,16 @@ export function checkEmbeddedData(
   const violations: Violation[] = [];
   let checked = 0;
   for (const record of records) {
+    const refs = importsOf(repo, record);
+    const lockedAtAll = locked.some((p) => p.name === record.package);
+    if (refs.length === 0 && !lockedAtAll) continue;
+    violations.push(...importViolations(record, refs));
     const pkg = locked.find((p) => p.name === record.package && p.version === record.version);
-    if (pkg === undefined) continue;
+    if (pkg === undefined) {
+      const message = `${record.package}@${record.version} is not in bun.lock`;
+      violations.push({ file: LOCKFILE, line: 0, rule: "embedded-data/not-locked", message });
+      continue;
+    }
     const installed = installedManifestPath(repo, pkg);
     if (installed === undefined) {
       const message = `${record.package}@${record.version} is in bun.lock but not installed`;
