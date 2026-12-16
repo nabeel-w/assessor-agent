@@ -120,9 +120,10 @@ wheel set prepared on a connected machine, copy the model folder, and start it w
   unless `--insecure-lan` was given when the engagement was set up, and that choice is audited.
 - `aa` sends requests only to the configured endpoint's scheme, host and port, and refuses
   redirects.
-- `aa model set` records the chat and embedding endpoints and `aa model test` tries them, once
-  your release has those commands. `aa doctor` without `--offline` checks the endpoint from task
+- `aa model set` records the chat and embedding endpoints and `aa model test` tries the chat
+  model; `docs/providers.md` in the repository shows the commands. `aa doctor` without `--offline` checks the endpoint from task
   P6-T4 on; until then it reports the endpoint as not yet checked.
 
 Hosted model providers are off by default and refused for OFFICIAL: Sensitive, PROTECTED, SECRET
-and TOP SECRET engagements; this guide covers local servers only.
+and TOP SECRET engagements; this guide covers local servers only. Hosted providers are covered by
+`docs/providers.md` in the repository.
