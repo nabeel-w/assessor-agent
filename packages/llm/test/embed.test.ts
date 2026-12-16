@@ -1,0 +1,114 @@
+import { describe, expect, test } from "bun:test";
+import { ChunkId, MAX_EMBED_TEXTS } from "@aa/core";
+import { otherServer, PLANTED_KEY, plantedKey, setup } from "./client-fixture.ts";
+import { embeddings, localEndpoint, status } from "./mock-server.ts";
+
+const TEXTS = ["Synthetic passage one.", "Synthetic passage two, longer."];
+
+describe("embed", () => {
+  test("posts the texts to /v1/embeddings for floats and returns one vector per text, in order", async () => {
+    const { server, client, audit } = setup({ role: "embeddings" });
+    server.script(embeddings((_text, index) => [index, 1, -1, 0.5, 0, 0, 0, 2], { shuffle: true }));
+    const chunkIds = [ChunkId.generate(), ChunkId.generate()];
+    const reply = await client.embed({ texts: TEXTS, context: { chunkIds } });
+    if (!reply.ok) throw new Error(reply.error.message);
+    expect(reply.value.vectors.map((vector) => [...vector])).toEqual([
+      [0, 1, -1, 0.5, 0, 0, 0, 2],
+      [1, 1, -1, 0.5, 0, 0, 0, 2],
+    ]);
+    expect(reply.value).toMatchObject({ serverModel: "synthetic-model-q4", promptTokens: 6 });
+    const [request] = server.requests;
+    expect(request?.path).toBe("/v1/embeddings");
+    expect(request?.body).toEqual({
+      model: "synthetic-model",
+      input: TEXTS,
+      encoding_format: "float",
+    });
+    expect(audit.events).toHaveLength(1);
+    const payload = audit.events[0]?.payload;
+    expect(payload).toMatchObject({
+      role: "embeddings",
+      operation: "embed",
+      serverModel: "synthetic-model-q4",
+      serverVersion: null,
+      chunkIds,
+      promptTokens: 6,
+      completionTokens: null,
+      outcome: "ok",
+    });
+    // Audited by size and chunk ids, never content.
+    expect(JSON.stringify(audit.events)).not.toContain("Synthetic passage");
+  });
+
+  test("refuses no texts, an empty text or more than one batch before anything is sent", async () => {
+    const { server, client, audit } = setup({ role: "embeddings" });
+    const batches = [[], [""], Array<string>(MAX_EMBED_TEXTS + 1).fill("x")];
+    for (const texts of batches) {
+      expect(await client.embed({ texts })).toMatchObject({
+        ok: false,
+        error: { code: "USER_INVALID_ARGUMENT" },
+      });
+    }
+    expect(server.requests).toEqual([]);
+    expect(audit.events).toEqual([]);
+  });
+
+  test("refuses a provider with no embeddings endpoint without contacting it", async () => {
+    const server = otherServer();
+    const { client } = setup({
+      role: "embeddings",
+      endpoint: { ...localEndpoint(server.baseUrl), provider: "anthropic" },
+    });
+    expect(await client.embed({ texts: TEXTS })).toMatchObject({
+      ok: false,
+      error: { code: "USER_INVALID_ARGUMENT" },
+    });
+    expect(server.requests).toEqual([]);
+  });
+
+  test("a reply that does not match the texts is an invalid reply, recorded and not retried", async () => {
+    const odd = [
+      embeddings((_t, index) => (index === 0 ? [1, 2] : [1, 2, 3])),
+      () => Response.json({ data: [{ index: 0, embedding: [1, 2] }], model: "m" }),
+      () =>
+        Response.json({
+          data: [
+            { index: 0, embedding: ["x"] },
+            { index: 0, embedding: [1] },
+          ],
+        }),
+    ];
+    for (const handler of odd) {
+      const { server, client, outcomes } = setup({ role: "embeddings" });
+      server.script(handler);
+      expect(await client.embed({ texts: TEXTS })).toMatchObject({
+        ok: false,
+        error: { code: "INTERNAL_MODEL_REPLY_INVALID" },
+      });
+      expect(outcomes()).toEqual(["invalid_reply"]);
+    }
+  });
+
+  test("5xx is retried by the same policy as chat, and the key goes only in the header", async () => {
+    const { server, client, outcomes, retry } = setup({ role: "embeddings", apiKey: plantedKey() });
+    server.script(status(503), embeddings());
+    const reply = await client.embed({ texts: TEXTS });
+    expect(reply.ok).toBe(true);
+    expect(server.requests).toHaveLength(2);
+    expect(retry.waits).toHaveLength(1);
+    expect(outcomes()).toEqual(["ok"]);
+    expect(server.requests[1]?.headers.authorization).toBe(`Bearer ${PLANTED_KEY}`);
+    expect(JSON.stringify(server.requests[1]?.body)).not.toContain(PLANTED_KEY);
+  });
+
+  test("an endpoint the allow-list refuses is never contacted, and the refusal is audited", async () => {
+    const { server, client, outcomes } = setup({
+      role: "embeddings",
+      env: { HTTP_PROXY: "http://proxy.invalid:3128" },
+    });
+    const reply = await client.embed({ texts: TEXTS });
+    expect(reply).toMatchObject({ ok: false, error: { code: "SECURITY_ENDPOINT_NOT_ALLOWED" } });
+    expect(server.requests).toEqual([]);
+    expect(outcomes()).toEqual(["refused"]);
+  });
+});

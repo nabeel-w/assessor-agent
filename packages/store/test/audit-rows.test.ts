@@ -74,6 +74,7 @@ describe("the audit table", () => {
         outcome: "ok",
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
+      "index.rebuilt": { embedded: 2 },
       "model.configured": {
         config: {
           chat: {

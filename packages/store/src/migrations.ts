@@ -164,7 +164,37 @@ export const MIGRATIONS: readonly Migration[] = [
       "DROP TABLE search_meta",
     ],
   },
+  {
+    version: 6,
+    // The vector index (P3-T2). `vector_shards` holds shards of up to 4,096 int8 vectors and their
+    // sign codes, each part sealed by `@aa/crypto` under the vector key (HKDF(DK, `index/vectors`))
+    // and bound to its shard number. `vector_entries` says which chunk each slot of a shard holds
+    // (ids only, as `chunks` itself keeps them in clear); deleting a chunk deletes its entry, and
+    // search skips a slot with none. `vector_meta` keeps the sealed index header.
+    up: [
+      `CREATE TABLE vector_meta (
+        key TEXT PRIMARY KEY,
+        value BLOB NOT NULL
+      ) STRICT`,
+      `CREATE TABLE vector_shards (
+        shard INTEGER PRIMARY KEY CHECK (shard >= 0),
+        count INTEGER NOT NULL CHECK (count > 0 AND count <= 4096),
+        vectors BLOB NOT NULL,
+        sign_codes BLOB NOT NULL
+      ) STRICT`,
+      `CREATE TABLE vector_entries (
+        chunk_id TEXT PRIMARY KEY REFERENCES chunks (id) ON DELETE CASCADE,
+        shard INTEGER NOT NULL REFERENCES vector_shards (shard) ON DELETE CASCADE,
+        slot INTEGER NOT NULL CHECK (slot >= 0 AND slot < 4096),
+        UNIQUE (shard, slot)
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE vector_entries", "DROP TABLE vector_shards", "DROP TABLE vector_meta"],
+  },
 ];
 
 /** Schema version 5's keyword index tables, which hold no record of a core schema. */
 export const SEARCH_INDEX_TABLES = ["search_docs", "search_meta", "search_postings"] as const;
+
+/** Schema version 6's vector index tables, which hold no record of a core schema either. */
+export const VECTOR_INDEX_TABLES = ["vector_entries", "vector_meta", "vector_shards"] as const;
