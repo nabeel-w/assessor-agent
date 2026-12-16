@@ -1,0 +1,104 @@
+import { z } from "zod";
+import type { AaError } from "#src/errors.ts";
+import type { ChunkId } from "#src/ids.ts";
+import type { Result } from "#src/result.ts";
+import type { AuditEvent } from "#src/schemas/audit.ts";
+
+/**
+ * `LlmPort` (BUILD-SPEC, `packages/llm` contract): the one interface to the chat model. Nothing
+ * outside `packages/llm` knows which client sits behind it. Embeddings (`embed`) join the port
+ * with the embeddings client (P3-T2).
+ */
+
+/** A prompt's version, `<name>@<n>` as `packages/agent/prompts/*.md` headers give it; audited. */
+export const PromptVersion = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{0,63}@\d{1,6}$/, "a prompt version is <name>@<number>");
+export type PromptVersion = z.infer<typeof PromptVersion>;
+
+/** A tool call the model asked for. `arguments` is the model's JSON text, for the caller to check. */
+export interface LlmToolCall {
+  readonly id: string;
+  readonly name: string;
+  readonly arguments: string;
+}
+
+export type LlmMessage =
+  | { readonly role: "system" | "user"; readonly content: string }
+  | {
+      readonly role: "assistant";
+      readonly content: string | null;
+      readonly toolCalls?: readonly LlmToolCall[];
+    }
+  | { readonly role: "tool"; readonly toolCallId: string; readonly content: string };
+
+/** A read-only tool offered to the model; its JSON schema is built from `input`. */
+export interface LlmTool {
+  readonly name: string;
+  readonly description: string;
+  readonly input: z.ZodType;
+}
+
+/**
+ * What a call's audit entry records besides its sizes and token counts: the prompt version and
+ * the ids of the chunks the request carries (BUILD-SPEC: audited by size and chunk ids, never
+ * content).
+ */
+export interface LlmCallContext {
+  readonly promptVersion?: PromptVersion;
+  readonly chunkIds?: readonly ChunkId[];
+}
+
+export interface ChatRequest {
+  readonly messages: readonly LlmMessage[];
+  readonly tools?: readonly LlmTool[];
+  readonly maxTokens?: number;
+  /** Defaults to 0 (BUILD-SPEC). */
+  readonly temperature?: number;
+  readonly seed?: number;
+  readonly signal?: AbortSignal;
+  readonly context?: LlmCallContext;
+}
+
+/** A structured-output request: the reply must parse with `schema`, after one repair turn. */
+export interface StructuredChatRequest<T> extends ChatRequest {
+  readonly schema: z.ZodType<T>;
+}
+
+/** Streaming is for plain-text answers: no tools and no schema. */
+export type StreamRequest = Omit<ChatRequest, "tools">;
+
+export const FinishReason = z.enum(["stop", "length", "tool_calls", "content_filter", "other"]);
+export type FinishReason = z.infer<typeof FinishReason>;
+
+export interface ChatReply {
+  readonly content: string | null;
+  readonly toolCalls: readonly LlmToolCall[];
+  readonly finishReason: FinishReason;
+  readonly promptTokens: number | null;
+  readonly completionTokens: number | null;
+}
+
+export interface StructuredChatReply<T> extends ChatReply {
+  readonly output: T;
+}
+
+/** A stream yields text deltas and ends with exactly one `done` or `error`; it never throws. */
+export type LlmStreamEvent =
+  | { readonly type: "delta"; readonly text: string }
+  | { readonly type: "done"; readonly reply: ChatReply }
+  | { readonly type: "error"; readonly error: AaError };
+
+export interface LlmPort {
+  /** With `schema`, the reply's JSON parsed by it is `output`. */
+  chat<T>(request: StructuredChatRequest<T>): Promise<Result<StructuredChatReply<T>>>;
+  chat(request: ChatRequest): Promise<Result<ChatReply>>;
+  stream(request: StreamRequest): AsyncIterable<LlmStreamEvent>;
+}
+
+/**
+ * Where the client records each model call. The wiring binds it to the engagement's audit log
+ * (`@aa/audit`: `(event) => log.append("agent", event)`); a failed append fails the call, so
+ * no reply is used unaudited.
+ */
+export type LlmAuditSink = (event: AuditEvent) => Promise<Result<unknown>>;

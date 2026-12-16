@@ -6,8 +6,10 @@ import {
   AuditSeal,
   AuditSigningKeyRecord,
   AuditVerifyReport,
+  ChunkId,
   EngagementId,
   GENESIS_AUDIT_ACTION,
+  PromptVersion,
 } from "#src/index.ts";
 
 const header = {
@@ -46,6 +48,59 @@ describe("audit events", () => {
     expect(AuditEvent.safeParse(resealed).success).toBe(true);
     for (const payload of [{ entries: 1 }, { entries: 1, signedEntries: 3 }]) {
       expect(AuditEvent.safeParse({ action: "audit.resealed", payload }).success).toBe(false);
+    }
+  });
+});
+
+describe("a model call (P5-T1)", () => {
+  const called = {
+    action: "model.called",
+    payload: {
+      role: "chat",
+      operation: "stream",
+      provider: "llama-cpp",
+      host: "127.0.0.1:8080",
+      model: "synthetic-model",
+      serverModel: "synthetic-model-q4",
+      serverVersion: "b4242-synthetic",
+      promptVersion: "propose@3",
+      chunkIds: [ChunkId.generate()],
+      repair: false,
+      attempts: 1,
+      requestBytes: 120,
+      responseBytes: 300,
+      promptTokens: 12,
+      completionTokens: 5,
+      durationMs: 40,
+      outcome: "ok",
+    },
+  } as const;
+
+  test("records sizes, ids and counts, and has no field for content", () => {
+    expect(AuditEvent.safeParse(called).success).toBe(true);
+    for (const extra of [{ prompt: "x" }, { reply: "x" }, { apiKey: "x" }]) {
+      const payload = { ...called.payload, ...extra };
+      expect(AuditEvent.safeParse({ ...called, payload }).success).toBe(false);
+    }
+  });
+
+  test("refuses server text that is not printable ASCII, and an unknown outcome", () => {
+    for (const bad of [
+      { serverModel: "a\nb" },
+      { serverVersion: "x".repeat(129) },
+      { outcome: "maybe" },
+      { chunkIds: ["not-an-id"] },
+    ]) {
+      const payload = { ...called.payload, ...bad };
+      expect(AuditEvent.safeParse({ ...called, payload }).success).toBe(false);
+    }
+  });
+
+  test("a prompt version is <name>@<number>", () => {
+    for (const good of ["propose@3", "ask.v2@10"])
+      expect(PromptVersion.safeParse(good).success).toBe(true);
+    for (const bad of ["propose", "Propose@3", "@3", "propose@x"]) {
+      expect(PromptVersion.safeParse(bad).success).toBe(false);
     }
   });
 });

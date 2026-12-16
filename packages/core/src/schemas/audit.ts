@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
-import { AuditEntryId, EngagementId } from "#src/ids.ts";
+import { ModelProvider } from "#src/constants.ts";
+import { AuditEntryId, ChunkId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
+import { PromptVersion } from "#src/ports/llm.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
+import { ModelName, ModelRole } from "#src/schemas/model-provider.ts";
 import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
@@ -18,6 +21,21 @@ const count = z.int().nonnegative();
 /** Who acted (Appendix A). */
 export const AuditActor = z.enum(["assessor", "agent", "system"]);
 export type AuditActor = z.infer<typeof AuditActor>;
+
+/** How a model call ended: `refused` never left the machine (allow-list, proxy, limits). */
+export const ModelCallOutcome = z.enum([
+  "ok",
+  "refused",
+  "cancelled",
+  "timeout",
+  "connection_error",
+  "http_error",
+  "invalid_reply",
+]);
+export type ModelCallOutcome = z.infer<typeof ModelCallOutcome>;
+
+/** Text a model server reports about itself (its model name, its build), printable ASCII only. */
+export const ModelServerText = z.string().regex(/^[\x21-\x7e]{1,128}$/);
 
 const event = <const A extends string, P extends z.ZodType>(action: A, payload: P) =>
   z.strictObject({ action: z.literal(action), payload });
@@ -38,6 +56,33 @@ export const AuditEvent = z.discriminatedUnion("action", [
     z.strictObject({ via: z.enum(["keychain", "passphrase", "recovery"]) }),
   ),
   event("engagement.locked", z.strictObject({ reason: z.enum(["manual", "idle"]) })),
+  /**
+   * One model call (BUILD-SPEC, `packages/llm` contract; P5-T1): where it went, the model the
+   * server reported, the prompt version, the chunk ids sent, sizes and token counts. Never the
+   * prompt, the reply or a key. A repair turn of structured output is its own call.
+   */
+  event(
+    "model.called",
+    z.strictObject({
+      role: ModelRole,
+      operation: z.enum(["chat", "stream"]),
+      provider: ModelProvider,
+      host: z.string().min(1).max(300),
+      model: ModelName,
+      serverModel: ModelServerText.nullable(),
+      serverVersion: ModelServerText.nullable(),
+      promptVersion: PromptVersion.nullable(),
+      chunkIds: z.array(ChunkId).max(10_000),
+      repair: z.boolean(),
+      attempts: count.max(10),
+      requestBytes: count,
+      responseBytes: count,
+      promptTokens: count.nullable(),
+      completionTokens: count.nullable(),
+      durationMs: count,
+      outcome: ModelCallOutcome,
+    }),
+  ),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

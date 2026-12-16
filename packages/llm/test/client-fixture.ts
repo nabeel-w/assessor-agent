@@ -1,0 +1,66 @@
+import { afterEach } from "bun:test";
+import { ApiKey, type ModelCallOutcome } from "@aa/core";
+import type { RetryPolicy } from "#src/call.ts";
+import { createLlmClient, type LlmClientOptions } from "#src/client.ts";
+import {
+  localEndpoint,
+  type MockModelServer,
+  mockModelServer,
+  recordingSink,
+} from "./mock-server.ts";
+
+/** A retry policy that records its waits instead of sleeping. */
+export function instantRetry(): RetryPolicy & { readonly waits: number[] } {
+  const waits: number[] = [];
+  return {
+    tries: 3,
+    baseDelayMs: 100,
+    random: () => 0.5,
+    sleep: async (ms) => void waits.push(ms),
+    waits,
+  };
+}
+
+export const PLANTED_KEY = "sk-synthetic-planted-0123456789";
+
+const servers: MockModelServer[] = [];
+afterEach(() => {
+  for (const server of servers.splice(0)) server.stop();
+});
+
+/** A started mock server (stopped after the test) and a client for it. */
+export function setup(overrides: Partial<LlmClientOptions> = {}) {
+  const server = mockModelServer();
+  servers.push(server);
+  const audit = recordingSink();
+  const retry = instantRetry();
+  const client = createLlmClient({
+    endpoint: localEndpoint(server.baseUrl),
+    apiKey: null,
+    policy: { classification: "P", allowHosted: false, insecureLan: false },
+    audit: audit.sink,
+    env: {},
+    retry,
+    ...overrides,
+  });
+  const outcomes = (): ModelCallOutcome[] =>
+    audit.events.flatMap((event) =>
+      event.action === "model.called" ? [event.payload.outcome] : [],
+    );
+  return { server, client, audit, retry, outcomes };
+}
+
+/** A second server, stopped after the test; for "never contacted" checks. */
+export function otherServer(): MockModelServer {
+  const server = mockModelServer();
+  servers.push(server);
+  return server;
+}
+
+export const plantedKey = () => {
+  const key = ApiKey.from(PLANTED_KEY);
+  if (!key.ok) throw new Error("synthetic key refused");
+  return key.value;
+};
+
+export const USER = [{ role: "user" as const, content: "Synthetic question?" }];

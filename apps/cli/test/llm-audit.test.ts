@@ -1,0 +1,29 @@
+import { afterEach, expect, test } from "bun:test";
+import { auditedEngagement, unwrap, verified } from "@aa/audit/testing";
+import { createLlmClient } from "@aa/llm";
+import { completion, localEndpoint, mockModelServer } from "@aa/llm/testing";
+
+/**
+ * The wiring P5-T1 expects: the LLM client's audit sink is the engagement's audit log, through
+ * `@aa/audit`'s public API. A model call against the synthetic mock server becomes one signed,
+ * sealed entry that the next unlock can decrypt and `aa audit verify` counts.
+ */
+const server = mockModelServer();
+afterEach(() => server.stop());
+
+test("a model call is appended to the engagement's signed audit log", async () => {
+  const engagement = await auditedEngagement(1);
+  server.script(completion("Synthetic answer."));
+  const client = createLlmClient({
+    endpoint: localEndpoint(server.baseUrl),
+    apiKey: null,
+    policy: { classification: "P", allowHosted: false, insecureLan: false },
+    audit: (event) => engagement.log.append("agent", event),
+    env: {},
+  });
+  const reply = await client.chat({ messages: [{ role: "user", content: "Synthetic question?" }] });
+  expect(reply.ok).toBe(true);
+  const report = await verified(engagement);
+  expect(report).toMatchObject({ status: "intact", entries: 2, signedEntries: 2 });
+  unwrap(await engagement.reopen());
+});

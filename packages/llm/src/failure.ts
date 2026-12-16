@@ -1,0 +1,54 @@
+import { type AaError, aaError, type ModelCallOutcome } from "@aa/core";
+import { APIConnectionError, APIError } from "openai/core/error";
+import type { CallMeter } from "#src/transport.ts";
+
+/** Why one attempt failed, how the audit entry records it, and whether to try again. */
+export interface CallFailure {
+  readonly error: AaError;
+  readonly outcome: ModelCallOutcome;
+  readonly retryable: boolean;
+}
+
+export const failure = (error: AaError, outcome: ModelCallOutcome, retryable = false) => ({
+  error,
+  outcome,
+  retryable,
+});
+
+const CANCELLED = aaError("USER_CANCELLED", "The model call was cancelled");
+const TIMED_OUT = aaError("INTERNAL_MODEL_UNAVAILABLE", "The model server did not answer in time");
+const UNREACHABLE = aaError("INTERNAL_MODEL_UNAVAILABLE", "Could not connect to the model server");
+export const REPLY_INVALID = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The model server's reply was not in the expected form",
+);
+
+const httpFailure = (status: number): CallFailure =>
+  failure(
+    aaError("INTERNAL_MODEL_UNAVAILABLE", `The model server answered with HTTP ${status}`),
+    "http_error",
+    status >= 500,
+  );
+
+/** The signals one attempt watches: the caller's, and the attempt's own timeout. */
+export interface AttemptSignals {
+  readonly caller: AbortSignal | undefined;
+  readonly timeout: AbortSignal;
+}
+
+/**
+ * Classifies what an attempt threw. A refusal the transport recorded comes first, then the
+ * caller's cancel and the timeout (neither retried: a slow model would only be asked again), then
+ * the client's errors: connection errors and HTTP 5xx are retryable (BUILD-SPEC), other HTTP
+ * statuses are not, and anything else is a reply we could not read.
+ */
+export function classify(thrown: unknown, meter: CallMeter, signals: AttemptSignals): CallFailure {
+  if (meter.refusal !== undefined) return failure(meter.refusal, "refused");
+  if (signals.caller?.aborted === true) return failure(CANCELLED, "cancelled");
+  if (signals.timeout.aborted) return failure(TIMED_OUT, "timeout");
+  if (thrown instanceof APIError && typeof thrown.status === "number") {
+    return httpFailure(thrown.status);
+  }
+  if (thrown instanceof APIConnectionError) return failure(UNREACHABLE, "connection_error", true);
+  return failure(REPLY_INVALID, "invalid_reply");
+}
