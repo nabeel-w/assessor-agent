@@ -1,18 +1,7 @@
-import { type AaError, aaError } from "@aa/core";
-import type { WorkerFailure } from "#src/protocol.ts";
+import { type AaError, aaError, type ParseFailure } from "@aa/core";
 
-/** Every way a sandboxed parse can fail, as seen by the parent. */
-export type SandboxFailure =
-  | WorkerFailure
-  | "input_too_large"
-  | "timeout"
-  | "memory_limit"
-  | "watchdog_unavailable"
-  | "output_limit"
-  | "crashed"
-  | "malformed_output"
-  | "spawn_failed"
-  | "unexpected";
+/** Every way a sandboxed parse can fail, as seen by the parent (`ParseFailure` in core). */
+export type SandboxFailure = ParseFailure;
 
 /**
  * One fixed error per failure. The parent never passes on anything the child says about a
@@ -45,3 +34,9 @@ export const SANDBOX_ERRORS: Readonly<Record<SandboxFailure, AaError>> = Object.
   spawn_failed: aaError("INTERNAL_UNEXPECTED", "Parse worker could not be started"),
   unexpected: aaError("INTERNAL_UNEXPECTED", "Parse sandbox failed unexpectedly"),
 });
+
+/** The failure code of an error from `parseInSandbox`, or undefined for any other error. */
+export function sandboxFailureOf(error: AaError): SandboxFailure | undefined {
+  const found = Object.entries(SANDBOX_ERRORS).find(([, known]) => known === error);
+  return found?.[0] as SandboxFailure | undefined;
+}

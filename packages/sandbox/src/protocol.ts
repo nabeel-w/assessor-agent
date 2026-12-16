@@ -1,4 +1,4 @@
-import { KiB, MediaType, ParseOutput } from "@aa/core";
+import { KiB, MediaType, ParseFailure, ParseOutput } from "@aa/core";
 import { z } from "zod";
 import { decodeFrames, FRAME_PREFIX_BYTES, framePrefix } from "#src/framing.ts";
 import { MAX_INPUT_BYTES } from "#src/limits.ts";
@@ -25,7 +25,7 @@ export const ParseRequestHeader = z.strictObject({
 export type ParseRequestHeader = z.infer<typeof ParseRequestHeader>;
 
 /** Why the child could not return text. Fixed codes, so nothing from the file can come back. */
-export const WorkerFailure = z.enum([
+export const WorkerFailure = ParseFailure.extract([
   "bad_request",
   "unsupported_media_type",
   "parse_failed",

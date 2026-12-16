@@ -1,4 +1,12 @@
-import { AuditEntry, aaError, Chunk, Engagement, EvidenceFile, type RecordSchema } from "@aa/core";
+import {
+  AuditEntry,
+  aaError,
+  Chunk,
+  Engagement,
+  EvidenceFile,
+  IngestAttempt,
+  type RecordSchema,
+} from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
 
 /**
@@ -17,7 +25,16 @@ export const CHUNKS_TABLE = defineTable("chunks", 1, Chunk);
 /** Schema version 2: the audit log. Only its id, sequence number and chain link are in clear. */
 export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
 
-export const TABLES = [ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, CHUNKS_TABLE, AUDIT_TABLE] as const;
+/** Schema version 4: runs of ingest that left a file for the next run (`MAX_INGEST_ATTEMPTS`). */
+export const INGEST_ATTEMPTS_TABLE = defineTable("ingest_attempts", 1, IngestAttempt);
+
+export const TABLES = [
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  CHUNKS_TABLE,
+  AUDIT_TABLE,
+  INGEST_ATTEMPTS_TABLE,
+] as const;
 
 export const NOT_OUR_TABLE = aaError(
   "INTERNAL_UNEXPECTED",

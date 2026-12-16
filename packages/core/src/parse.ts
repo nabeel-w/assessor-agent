@@ -60,6 +60,27 @@ export type ParsedSegment = z.infer<typeof ParsedSegment>;
 const UNSAFE_CHARACTER =
   /[\\\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\u115F\u1160\u3164\uFFA0\u2800]/u;
 
+/** Every space separator but the ASCII space (`Zs`): no-break, en, em, thin, ideographic and so on. */
+const OTHER_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
+
+/**
+ * What `quotedName` writes as an escape: unsafe characters, quote marks, hidden spaces (any space
+ * but U+0020, a run of spaces, a space at either end) and every combining mark (nonspacing,
+ * spacing or enclosing) after the third in a row, which would otherwise pile up over the line.
+ */
+const SHOWN_ESCAPED = new RegExp(
+  `${UNSAFE_CHARACTER.source}|${OTHER_SPACE.source}|"|^ | $| (?= )|(?<= ) |(?<=\\p{M}{3})\\p{M}`,
+  "gu",
+);
+
+/**
+ * A file name or path as shown to a person (a terminal line, a report): in double quotes, with
+ * each unsafe character (see `EntryName`), quote mark, hidden space and stacked combining mark
+ * written as `\u{…}`, so that it shows as what it is and cannot break or reorder the line.
+ */
+export const quotedName = (name: string): string =>
+  `"${name.replace(SHOWN_ESCAPED, (c) => `\\u{${(c.codePointAt(0) ?? 0).toString(16)}}`)}"`;
+
 /**
  * A name part made only of dots and spaces: empty, `.` and `..`, and the forms Windows trims to
  * them (`.. `, `. .`), which would climb out of a folder if a name were ever used as a path there.
@@ -106,6 +127,33 @@ export type EntryName = z.infer<typeof EntryName>;
 export const EntryStatus = z.enum(["parsed", "unsupported", "needs_ocr", "failed", "refused"]);
 export type EntryStatus = z.infer<typeof EntryStatus>;
 
+/** Where a file inside the parsed file is: its name in each container, from the outside in. */
+export const EntryPath = z.array(EntryName).min(1).max(PARSE_LIMITS.maxNestingDepth);
+export type EntryPath = z.infer<typeof EntryPath>;
+
+/** What is known of a file inside the parsed file besides its text (see `ParsedEntry`). */
+const ENTRY_FIELDS = {
+  path: EntryPath,
+  status: EntryStatus,
+  nameWithheld: z.literal(true).optional(),
+  mediaType: MediaType,
+  declaredMediaType: MediaType.optional(),
+  sizeBytes: z.int().nonnegative().max(PARSE_LIMITS.maxFileBytes).optional(),
+};
+
+type EntryReadFields = {
+  readonly status: EntryStatus;
+  readonly sizeBytes?: number | undefined;
+  readonly segments?: readonly unknown[];
+};
+
+/** A refused entry was never read: it has no size and no text. */
+const REFUSED_UNREAD = [
+  (e: EntryReadFields) =>
+    e.status !== "refused" || (e.sizeBytes === undefined && (e.segments ?? []).length === 0),
+  "a refused entry is never read, so it has no size or text",
+] as const;
+
 /**
  * One file found inside the parsed file, at any nesting level. `path` holds its name in each
  * container from the outside in, so `["a.zip", "b/c.txt"]` is `b/c.txt` inside `a.zip` inside
@@ -116,20 +164,16 @@ export type EntryStatus = z.infer<typeof EntryStatus>;
  * that were read, never for refused or unread ones.
  */
 export const ParsedEntry = z
-  .strictObject({
-    path: z.array(EntryName).min(1).max(PARSE_LIMITS.maxNestingDepth),
-    status: EntryStatus,
-    nameWithheld: z.literal(true).optional(),
-    mediaType: MediaType,
-    declaredMediaType: MediaType.optional(),
-    sizeBytes: z.int().nonnegative().max(PARSE_LIMITS.maxFileBytes).optional(),
-    segments: z.array(ParsedSegment),
-  })
-  .refine(
-    (e) => e.status !== "refused" || (e.sizeBytes === undefined && e.segments.length === 0),
-    "a refused entry is never read, so it has no size or text",
-  );
+  .strictObject({ ...ENTRY_FIELDS, segments: z.array(ParsedSegment) })
+  .refine(...REFUSED_UNREAD);
 export type ParsedEntry = z.infer<typeof ParsedEntry>;
+
+/**
+ * A file inside an evidence file as the store keeps it in the evidence file's inventory: a
+ * `ParsedEntry` without its text, which is kept in the evidence file's chunks instead.
+ */
+export const EvidenceEntry = z.strictObject(ENTRY_FIELDS).refine(...REFUSED_UNREAD);
+export type EvidenceEntry = z.infer<typeof EvidenceEntry>;
 
 /**
  * What a parser returns for one file: the media type its bytes are (sniffed, never taken from
@@ -146,3 +190,24 @@ export const ParseOutput = z.strictObject({
   entries: z.array(ParsedEntry).max(PARSE_LIMITS.maxEntries).optional(),
 });
 export type ParseOutput = z.infer<typeof ParseOutput>;
+
+/**
+ * Why a sandboxed parse gave no text, as a closed code (`@aa/sandbox` maps each to a fixed
+ * error): the worker's own answers (`bad_request` … `limit_exceeded`), then what the parent saw.
+ */
+export const ParseFailure = z.enum([
+  "bad_request",
+  "unsupported_media_type",
+  "parse_failed",
+  "limit_exceeded",
+  "input_too_large",
+  "timeout",
+  "memory_limit",
+  "watchdog_unavailable",
+  "output_limit",
+  "crashed",
+  "malformed_output",
+  "spawn_failed",
+  "unexpected",
+]);
+export type ParseFailure = z.infer<typeof ParseFailure>;
