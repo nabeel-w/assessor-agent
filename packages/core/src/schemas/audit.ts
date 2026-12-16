@@ -3,7 +3,7 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
 import { aaError } from "#src/errors.ts";
-import { AuditEntryId, ChunkId, EngagementId } from "#src/ids.ts";
+import { AuditEntryId, BlobId, ChunkId, EngagementId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
@@ -14,7 +14,13 @@ import {
   ModelRole,
   ProviderConfig,
 } from "#src/schemas/model-provider.ts";
-import { Engagement, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
+import {
+  Count,
+  Engagement,
+  EVIDENCE_FILE_FIELDS,
+  IsoInstant,
+  Sha256Hex,
+} from "#src/schemas/records.ts";
 import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
 
 /**
@@ -24,11 +30,12 @@ import { type RecoveryCodeCheck, redactSecretsDeep } from "#src/secrets.ts";
  * A task that audits a new action adds its event here, in the same change that first records it.
  */
 
-const count = z.int().nonnegative();
-
 /** Who acted (Appendix A). */
 export const AuditActor = z.enum(["assessor", "agent", "system"]);
 export type AuditActor = z.infer<typeof AuditActor>;
+
+/** What `evidence.ingested` records of the file (its `ingestedAt` is the entry's own time). */
+const { ingestedAt: _ingestedAt, ...ingestedFields } = EVIDENCE_FILE_FIELDS;
 
 /** How a model call ended: `refused` never left the machine (allow-list, proxy, limits). */
 export const ModelCallOutcome = z.enum([
@@ -60,12 +67,12 @@ const ModelCalledPayload = z.strictObject({
   promptVersion: PromptVersion.nullable(),
   chunkIds: z.array(ChunkId).max(10_000),
   repair: z.boolean(),
-  attempts: count.max(MAX_MODEL_CALL_ATTEMPTS),
-  requestBytes: count,
-  responseBytes: count,
-  promptTokens: count.nullable(),
-  completionTokens: count.nullable(),
-  durationMs: count,
+  attempts: Count.max(MAX_MODEL_CALL_ATTEMPTS),
+  requestBytes: Count,
+  responseBytes: Count,
+  promptTokens: Count.nullable(),
+  completionTokens: Count.nullable(),
+  durationMs: Count,
   outcome: ModelCallOutcome,
 });
 
@@ -117,6 +124,22 @@ export const AuditEvent = z.discriminatedUnion("action", [
   event("engagement.unlocked", z.strictObject({ via: UnlockMethod })),
   event("engagement.locked", z.strictObject({ reason: LockReason })),
   /**
+   * `aa ingest` (FR-10, FR-12): one evidence file, with its hash, label and supplier (PRD, What
+   * is logged), written just before its rows are committed. If the commit never happens (a crash,
+   * a failed write), the next ingest finds the copy no row names and records `evidence.discarded`
+   * for its blob, so the trail never claims a file the store does not hold.
+   */
+  event(
+    "evidence.ingested",
+    z.strictObject({
+      ...ingestedFields,
+      chunks: Count,
+      entries: Count,
+    }),
+  ),
+  /** An evidence copy that no stored file names (an ingest cut short) was removed. */
+  event("evidence.discarded", z.strictObject({ blobId: BlobId })),
+  /**
    * An unlock found a destruction record kept for this engagement, whose manifest still loads, and
    * removed it: a destroy stopped before its point of no return and could not withdraw it. Left
    * there, it would let a later re-run finish an erase that never began.
@@ -144,8 +167,8 @@ export const AuditEvent = z.discriminatedUnion("action", [
   event(
     "audit.resealed",
     z.strictObject({
-      entries: count.positive(),
-      signedEntries: count.positive(),
+      entries: Count.positive(),
+      signedEntries: Count.positive(),
       signedHead: Sha256Hex,
     }),
   ),
@@ -187,7 +210,7 @@ export const GENESIS_AUDIT_ACTION = "engagement.created" satisfies AuditAction;
  */
 export const AuditEntryHeader = z.strictObject({
   id: plaintextAtRest(AuditEntryId),
-  seq: plaintextAtRest(count),
+  seq: plaintextAtRest(Count),
   prevHash: plaintextAtRest(Sha256Hex),
 });
 export type AuditEntryHeader = z.infer<typeof AuditEntryHeader>;
@@ -219,7 +242,7 @@ export const AUDIT_SEAL_FORMAT_VERSION = 1;
 export const AuditSeal = z.strictObject({
   formatVersion: z.literal(AUDIT_SEAL_FORMAT_VERSION),
   engagementId: EngagementId,
-  entries: count.positive(),
+  entries: Count.positive(),
   head: Sha256Hex,
   at: IsoInstant,
   publicKey: AuditPublicKey,
@@ -281,9 +304,9 @@ export const AuditVerifyReport = z.strictObject({
    */
   status: z.enum(["intact", "consistent", "tampered"]),
   /** Entries found in the database. */
-  entries: count,
+  entries: Count,
   /** Entries the seal signed, once its signature verified. */
-  signedEntries: count.nullable(),
+  signedEntries: Count.nullable(),
   /** The signed head hash, once its signature verified. */
   head: Sha256Hex.nullable(),
   signedAt: IsoInstant.nullable(),
@@ -291,6 +314,6 @@ export const AuditVerifyReport = z.strictObject({
   publicKeyFingerprint: Sha256Hex.nullable(),
   /** True when the caller gave the public key; false when the seal's own key was used. */
   pinned: z.boolean(),
-  problem: z.strictObject({ kind: AuditProblemKind, seq: count.nullable() }).nullable(),
+  problem: z.strictObject({ kind: AuditProblemKind, seq: Count.nullable() }).nullable(),
 });
 export type AuditVerifyReport = z.infer<typeof AuditVerifyReport>;

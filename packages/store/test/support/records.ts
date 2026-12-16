@@ -34,6 +34,7 @@ export const evidenceRecord = (text = "policies/patching.docx"): EvidenceFile =>
   sizeBytes: 123_456,
   ingestedAt: "2026-12-15T01:02:03.456Z",
   parseStatus: "parsed",
+  label: "P",
 });
 
 export const chunkRecord = (
