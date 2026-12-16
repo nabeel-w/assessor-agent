@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { openDatabase } from "#src/database.ts";
-import { MIGRATIONS, SEARCH_INDEX_TABLES } from "#src/index.ts";
+import { MIGRATIONS, SEARCH_INDEX_TABLES, VECTOR_INDEX_TABLES } from "#src/index.ts";
 import { type Migration, migrate, schemaVersion } from "#src/migrate.ts";
 import { TABLES } from "#src/tables.ts";
 import { errorCode, tempDataRoot, unwrap } from "./support/session.ts";
@@ -13,8 +13,12 @@ const tableNames = (db: Database): string[] =>
     .values()
     .map(([name]) => String(name));
 
-/** Every table of the newest schema: the record tables and the keyword index's own. */
-const ALL_TABLES = [...TABLES.map((table) => table.table), ...SEARCH_INDEX_TABLES].sort();
+/** Every table of the newest schema: the record tables and the two indexes' own. */
+const ALL_TABLES = [
+  ...TABLES.map((table) => table.table),
+  ...SEARCH_INDEX_TABLES,
+  ...VECTOR_INDEX_TABLES,
+].sort();
 
 const freshDb = async (): Promise<Database> =>
   unwrap(openDatabase(join(await tempDataRoot(), "db.sqlite")));

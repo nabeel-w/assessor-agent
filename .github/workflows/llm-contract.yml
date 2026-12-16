@@ -45,6 +45,9 @@ env:
   MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
   # The port llama-server listens on, on 127.0.0.1 only.
   LLAMA_PORT: "8080"
+  # A second llama-server on the same model for embeddings (P3-T2): a server started with
+  # --embeddings serves no chat, so the two run side by side.
+  LLAMA_EMBED_PORT: "8081"
 
 jobs:
   contract:
@@ -100,23 +103,38 @@ jobs:
             --host 127.0.0.1 --port "$LLAMA_PORT" --ctx-size 4096 --parallel 1 --jinja --offline --no-webui \
             > "$RUNNER_TEMP/llama-server.log" 2>&1 &
           echo "LLAMA_PID=$!" >> "$GITHUB_ENV"
-          for _ in $(seq 1 120); do
-            if curl --silent --fail "http://127.0.0.1:$LLAMA_PORT/health" > /dev/null; then
-              echo "llama-server is ready"
-              exit 0
+          # The pinned chat model has no pooling of its own; mean pooling makes it an embedder,
+          # which is all a contract test of the wire format needs.
+          nohup "$server_dir/llama-server" --model "$DOWNLOADS/model.gguf" --alias aa-contract \
+            --host 127.0.0.1 --port "$LLAMA_EMBED_PORT" --ctx-size 2048 --parallel 1 \
+            --embeddings --pooling mean --offline --no-webui \
+            > "$RUNNER_TEMP/llama-embed.log" 2>&1 &
+          echo "LLAMA_EMBED_PID=$!" >> "$GITHUB_ENV"
+          for port in "$LLAMA_PORT" "$LLAMA_EMBED_PORT"; do
+            ready=false
+            for _ in $(seq 1 120); do
+              if curl --silent --fail "http://127.0.0.1:$port/health" > /dev/null; then
+                echo "llama-server on port $port is ready"
+                ready=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$ready" != true ]; then
+              echo "::error title=llama-server did not start::No healthy /health on port $port within 120 s."
+              tail -n 100 "$RUNNER_TEMP/llama-server.log" "$RUNNER_TEMP/llama-embed.log"
+              exit 1
             fi
-            sleep 1
           done
-          echo "::error title=llama-server did not start::No healthy /health within 120 s."
-          tail -n 100 "$RUNNER_TEMP/llama-server.log"
-          exit 1
       - name: contract tests
         run: |
           AA_LLAMA_SERVER_URL="http://127.0.0.1:$LLAMA_PORT/v1" \
+          AA_LLAMA_EMBED_URL="http://127.0.0.1:$LLAMA_EMBED_PORT/v1" \
             bun test ./packages/llm/test/llama-server.contract.test.ts
       # The log holds only the synthetic prompts of the tests.
       - name: llama-server log
         if: always() && env.LLAMA_PID != ''
         run: |
-          kill "$LLAMA_PID" || true
+          kill "$LLAMA_PID" "${LLAMA_EMBED_PID:-}" || true
           tail -n 200 "$RUNNER_TEMP/llama-server.log"
+          tail -n 50 "$RUNNER_TEMP/llama-embed.log" || true

@@ -3,6 +3,8 @@ import {
   aaError,
   type ChatReply,
   type ChatRequest,
+  type EmbedReply,
+  type EmbedRequest,
   err,
   fromThrowable,
   type LlmAuditSink,
@@ -11,6 +13,7 @@ import {
   type LlmStreamEvent,
   MAX_MODEL_CALL_ATTEMPTS,
   ModelEndpoint,
+  type ModelRole,
   ok,
   parseJson,
   type Result,
@@ -31,16 +34,19 @@ import {
   type RetryPolicy,
   runCall,
 } from "#src/call.ts";
+import { checkEmbedRequest, embedAttempt } from "#src/embed.ts";
 import { REPLY_INVALID } from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
-import { providerProfile } from "#src/provider-registry.ts";
+import { checkEmbeddingsProvider, providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
 import { unfenced } from "#src/structured.ts";
 import { chatParams, chatReply, serverReport, WireReply } from "#src/wire.ts";
 
 export interface LlmClientOptions {
-  /** The chat endpoint from the engagement's `ProviderConfig`. */
+  /** The endpoint of `role` from the engagement's `ProviderConfig`. */
   readonly endpoint: ModelEndpoint;
+  /** Which configured model `endpoint` is, as audited; `chat` by default. */
+  readonly role?: ModelRole;
   /** Its key, from `resolveApiKey`, or null for a server that needs none. */
   readonly apiKey: ApiKey | null;
   readonly policy: EndpointPolicy;
@@ -115,7 +121,7 @@ const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
 ];
 
 /**
- * The `LlmPort` adapter over the openai client (chat completions only). Every call passes the
+ * The `LlmPort` adapter over the openai client (chat completions and embeddings only). Every call passes the
  * endpoint allow-list, is retried by our own policy and is audited; structured output is asked for
  * as `json_schema` or, where the provider does not honour it, by a JSON-only instruction (A1-T3),
  * and either way checked with its zod schema and repaired once. Requests take the shape the
@@ -133,6 +139,7 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!isIntIn(timeoutMs, 1, MAX_TIMEOUT_MS)) return err(BAD_TIMEOUT);
   const settings: CallSettings = {
+    role: options.role ?? "chat",
     endpoint,
     profile: providerProfile(endpoint.provider),
     apiKey: options.apiKey,
@@ -247,5 +254,21 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
       : { type: "error", error: finished.error };
   }
 
-  return ok({ chat, stream });
+  /** Refused before anything is sent: a provider with no embeddings endpoint, bad texts. */
+  async function embed(request: EmbedRequest): Promise<Result<EmbedReply>> {
+    const supported = checkEmbeddingsProvider(settings.endpoint.provider);
+    if (!supported.ok) return supported;
+    const checked = checkEmbedRequest(request);
+    if (!checked.ok) return checked;
+    const context = fixContext(request.context);
+    if (!context.ok) return context;
+    const texts = Object.freeze([...request.texts]);
+    const spec = { operation: "embed", repair: false, context: context.value } as const;
+    const done = await runCall(settings, { ...spec, signal: request.signal }, (client, signal) =>
+      embedAttempt(client, settings.endpoint.model, texts, signal),
+    );
+    return done.ok ? ok(done.value.reply) : done;
+  }
+
+  return ok({ chat, stream, embed });
 }

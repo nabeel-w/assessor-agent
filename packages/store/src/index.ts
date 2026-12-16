@@ -22,7 +22,7 @@ export {
   FILE_MODE,
   FOLDER_MODE,
 } from "#src/layout.ts";
-export { MIGRATIONS, SEARCH_INDEX_TABLES } from "#src/migrations.ts";
+export { MIGRATIONS, SEARCH_INDEX_TABLES, VECTOR_INDEX_TABLES } from "#src/migrations.ts";
 export { openSealedReader, type SealedReader } from "#src/sealed-reader.ts";
 export {
   type IndexEntry,
@@ -47,3 +47,9 @@ export {
   INGEST_ATTEMPTS_TABLE,
 } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";
+export type {
+  ShardWrite,
+  StoredSignCodes,
+  VectorIndexStore,
+  VectorLocation,
+} from "#src/vector-index.ts";

@@ -38,7 +38,7 @@ export function mockModelServer(): MockModelServer {
       active += 1;
       peak = Math.max(peak, active);
       try {
-        const text = await request.text();
+        const text = await request.clone().text();
         requests.push({
           method: request.method,
           path: new URL(request.url).pathname,
@@ -104,6 +104,32 @@ export const completion =
       ],
       usage: options.usage ?? USAGE,
     });
+
+/**
+ * An embeddings reply: one vector per request text. `vectors` maps each input text to its vector;
+ * by default a synthetic 8-dimension vector from the text's length. `shuffle` sends the items in
+ * reverse order (the client must order them by `index`).
+ */
+export const embeddings =
+  (
+    vectors: (text: string, index: number) => readonly number[] = (text) =>
+      Array.from({ length: 8 }, (_, d) => ((text.length + d) % 7) - 3),
+    options: { readonly shuffle?: boolean; readonly model?: string } = {},
+  ): Handler =>
+  async (request) => {
+    const { input } = (await request.json()) as { input: string[] };
+    const data = input.map((text, index) => ({
+      object: "embedding",
+      index,
+      embedding: vectors(text, index),
+    }));
+    return Response.json({
+      object: "list",
+      model: options.model ?? META.model,
+      data: options.shuffle === true ? data.reverse() : data,
+      usage: { prompt_tokens: input.length * 3, total_tokens: input.length * 3 },
+    });
+  };
 
 const sseLine = (data: unknown) => `data: ${JSON.stringify(data)}\n\n`;
 const chunk = (delta: object, finish: string | null) => ({

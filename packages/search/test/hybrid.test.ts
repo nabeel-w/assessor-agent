@@ -1,0 +1,152 @@
+import { describe, expect, test } from "bun:test";
+import { aaError, type Embedder, err, ModelName } from "@aa/core";
+import { CHUNKS_TABLE, EVIDENCE_FILES_TABLE, tableRecord } from "@aa/store";
+import { chunkRecord, errorCode, evidenceRecord, unwrap } from "@aa/store/testing";
+import { engagement, wordEmbedder } from "@aa/vector/testing";
+import { hybridSearch } from "#src/hybrid.ts";
+import { openKeywordIndex } from "#src/keyword-index.ts";
+import { parseQuery } from "#src/query.ts";
+import {
+  prepareVectorLeg,
+  QUERY_INSTRUCTION,
+  type ReadyVectorLeg,
+  rebuildVectorIndex,
+} from "#src/vector-leg.ts";
+
+/** Synthetic evidence only (guardrail 6). */
+const TEXTS = [
+  "Multi-factor authentication is enforced for privileged users.",
+  "Applications are patched within two weeks of release.",
+  "The firewall rule blocks inbound traffic from the internet.",
+  "Backups are tested quarterly and stored offline.",
+];
+const MODEL = ModelName.parse("synthetic-embed");
+
+async function ready(texts = TEXTS) {
+  const e = await engagement(texts);
+  const keyword = unwrap(await openKeywordIndex(e.store, e.session));
+  unwrap(await keyword.sync());
+  const { embedder, requests } = wordEmbedder();
+  return { ...e, keyword, embedder, requests };
+}
+
+async function leg(e: Awaited<ReturnType<typeof ready>>, query: string, embedder?: Embedder) {
+  return unwrap(await prepareVectorLeg(e.store, e.session, embedder ?? e.embedder, MODEL, query));
+}
+
+const position = (e: Awaited<ReturnType<typeof ready>>, chunkId: string) =>
+  e.chunks.findIndex((chunk) => chunk.id === chunkId);
+
+describe("the vector leg", () => {
+  test("embeds the query with the instruction, then every new chunk, once", async () => {
+    const e = await ready();
+    const first = await leg(e, "backups offline");
+    expect(first).toMatchObject({ ready: true, embedded: TEXTS.length });
+    expect(e.requests[0]?.texts).toEqual([`${QUERY_INSTRUCTION}backups offline`]);
+    expect(e.requests[0]?.context).toBeUndefined();
+    expect(await leg(e, "backups offline")).toMatchObject({ ready: true, embedded: 0 });
+  });
+
+  test("runs keyword-only when the model is unavailable, and fails on anything else", async () => {
+    const e = await ready();
+    const down = { embed: async () => err(aaError("INTERNAL_MODEL_UNAVAILABLE", "synthetic")) };
+    expect(await leg(e, "backups", down)).toEqual({
+      ready: false,
+      reason: "model_unavailable",
+      embedded: 0,
+    });
+    const notServed = { embed: async () => err(aaError("USER_NOT_FOUND", "synthetic")) };
+    expect(await leg(e, "backups", notServed)).toMatchObject({ reason: "model_unavailable" });
+    const refused = aaError("SECURITY_HOSTED_PROVIDER_REFUSED", "synthetic");
+    const result = await prepareVectorLeg(
+      e.store,
+      e.session,
+      { embed: async () => err(refused) },
+      MODEL,
+      "x",
+    );
+    expect(errorCode(result)).toBe("SECURITY_HOSTED_PROVIDER_REFUSED");
+  });
+
+  test("runs keyword-only when the index was built with another model", async () => {
+    const e = await ready();
+    await leg(e, "backups");
+    const other = unwrap(
+      await prepareVectorLeg(e.store, e.session, e.embedder, ModelName.parse("other"), "backups"),
+    );
+    expect(other).toEqual({ ready: false, reason: "index_mismatch", embedded: 0 });
+    const resized = await leg(e, "backups", wordEmbedder(32).embedder);
+    expect(resized).toMatchObject({ ready: false, reason: "index_mismatch" });
+  });
+});
+
+describe("hybrid search", () => {
+  test("finds what the keyword leg misses, with the query's words marked", async () => {
+    const e = await ready();
+    const query = unwrap(parseQuery("backups tested offline weekly"));
+    expect(unwrap(await e.keyword.search(query))).toEqual([]);
+    const vector = (await leg(e, "backups tested offline weekly")) as ReadyVectorLeg;
+    const hits = unwrap(await hybridSearch(e.store, e.keyword, vector, query, { limit: 2 }));
+    expect(position(e, hits[0]?.chunk.id ?? "")).toBe(3);
+    const text = hits[0]?.chunk.text ?? "";
+    expect(hits[0]?.spans.map((span) => text.slice(span.start, span.end))).toEqual([
+      "Backups",
+      "tested",
+      "offline",
+    ]);
+    expect(hits.length).toBeLessThanOrEqual(2);
+  });
+
+  test("ranks a chunk both legs found above one only one leg found", async () => {
+    const e = await ready();
+    const query = unwrap(parseQuery("firewall inbound"));
+    const vector = (await leg(e, "firewall inbound")) as ReadyVectorLeg;
+    const hits = unwrap(await hybridSearch(e.store, e.keyword, vector, query, { match: "any" }));
+    expect(position(e, hits[0]?.chunk.id ?? "")).toBe(2);
+    expect(hits[0]?.score).toBeCloseTo(2 / 61, 12);
+    expect(hits.slice(1).every((hit) => hit.score < (hits[0]?.score ?? 0))).toBe(true);
+  });
+
+  test("keeps to the files asked for, and refuses a bad limit", async () => {
+    const e = await ready();
+    const other = evidenceRecord("registers/other.xlsx");
+    const extra = chunkRecord(other.id, "Backups of the register are tested offline.");
+    unwrap(
+      await e.store.insertAll([
+        tableRecord(EVIDENCE_FILES_TABLE, other),
+        tableRecord(CHUNKS_TABLE, extra),
+      ]),
+    );
+    unwrap(await e.keyword.sync());
+    const query = unwrap(parseQuery("backups offline"));
+    const vector = (await leg(e, "backups offline")) as ReadyVectorLeg;
+    const kept = unwrap(
+      await hybridSearch(e.store, e.keyword, vector, query, { fileIds: [other.id] }),
+    );
+    expect(kept.map((hit) => hit.chunk.id)).toEqual([extra.id]);
+    for (const limit of [0, 101]) {
+      const refused = await hybridSearch(e.store, e.keyword, vector, query, { limit });
+      expect(errorCode(refused)).toBe("USER_INVALID_ARGUMENT");
+    }
+  });
+});
+
+describe("rebuilding the vector index", () => {
+  test("embeds every chunk again under the model's new header", async () => {
+    const e = await ready();
+    await leg(e, "backups");
+    const resized = wordEmbedder(32).embedder;
+    expect(await leg(e, "backups", resized)).toMatchObject({ reason: "index_mismatch" });
+    expect(unwrap(await rebuildVectorIndex(e.store, e.session, resized, MODEL))).toBe(TEXTS.length);
+    expect(await leg(e, "backups", resized)).toMatchObject({ ready: true, embedded: 0 });
+  });
+
+  test("leaves the index as it was when the model cannot be reached", async () => {
+    const e = await ready();
+    await leg(e, "backups");
+    const down = { embed: async () => err(aaError("INTERNAL_MODEL_UNAVAILABLE", "synthetic")) };
+    const failed = await rebuildVectorIndex(e.store, e.session, down, MODEL);
+    expect(errorCode(failed)).toBe("INTERNAL_MODEL_UNAVAILABLE");
+    expect(await leg(e, "backups")).toMatchObject({ ready: true, embedded: 0 });
+  });
+});

@@ -10,6 +10,12 @@ import { localEndpoint } from "./mock-server.ts";
  * variable every test here is skipped, so `bun run verify` stays offline. Prompts are synthetic.
  */
 const BASE_URL = process.env.AA_LLAMA_SERVER_URL;
+/**
+ * A second llama-server on the same pinned model, started with `--embeddings --pooling mean` (a
+ * server started for embeddings serves no chat), at its `/v1` base URL. Without it the
+ * embeddings tests are skipped.
+ */
+const EMBED_URL = process.env.AA_LLAMA_EMBED_URL;
 
 /** The model name the workflow serves the model under (`llama-server --alias`). */
 const MODEL = "aa-contract";
@@ -198,6 +204,52 @@ describe.skipIf(BASE_URL === undefined)("llama-server contract", () => {
       }
       for (let wait = 0; wait < 100 && outcomes().length === 0; wait += 1) await Bun.sleep(50);
       expect(outcomes()).toEqual(["cancelled"]);
+    },
+    SLOW_MS,
+  );
+});
+
+describe.skipIf(EMBED_URL === undefined)("llama-server embeddings contract", () => {
+  test(
+    "embeds a batch into one finite vector per text, in order, and audits the call",
+    async () => {
+      const { client: port, audit } = connect(
+        { ...localEndpoint(EMBED_URL ?? ""), model: MODEL },
+        { role: "embeddings" },
+      );
+      const texts = [
+        "Applications are patched within two weeks.",
+        "Applications are patched within two weeks.",
+        "Multi-factor authentication protects privileged accounts.",
+      ];
+      const reply = await port.embed({ texts });
+      if (!reply.ok) throw new Error(`embed failed: ${reply.error.message}`);
+      const [first, same, other] = reply.value.vectors;
+      if (first === undefined || same === undefined || other === undefined) {
+        throw new Error("expected three vectors");
+      }
+      expect(first.length).toBeGreaterThanOrEqual(64);
+      expect(same.length).toBe(first.length);
+      expect(other.length).toBe(first.length);
+      expect(first.every(Number.isFinite)).toBe(true);
+      const cosine = (a: Float32Array, b: Float32Array) => {
+        let dot = 0;
+        let na = 0;
+        let nb = 0;
+        a.forEach((value, i) => {
+          const w = b[i] ?? 0;
+          dot += value * w;
+          na += value * value;
+          nb += w * w;
+        });
+        return dot / Math.sqrt(na * nb);
+      };
+      // The same text embeds the same way; a different one does not.
+      expect(cosine(first, same)).toBeGreaterThan(0.999);
+      expect(cosine(first, other)).toBeLessThan(cosine(first, same));
+      expect(audit.events.map((event) => event.payload)).toMatchObject([
+        { role: "embeddings", operation: "embed", provider: "llama-cpp", outcome: "ok" },
+      ]);
     },
     SLOW_MS,
   );
