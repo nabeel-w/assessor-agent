@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0020
+Requested for: Avery Calloway
+Access: Server administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-07-19
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-07-20
+Account created: 2026-07-21

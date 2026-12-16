@@ -1,0 +1,11 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Configuration export: dc-02
+Generated: 2026-11-02
+Role: Domain controller
+Address: 198.51.100.72
+
+Interactive logon: Machine inactivity limit = 900 seconds
+Minimum password length = 8 characters (domain policy)
+Account lockout threshold = 5 invalid sign-in attempts
+Audit logon events = Success, Failure
+Local administrator account = Disabled

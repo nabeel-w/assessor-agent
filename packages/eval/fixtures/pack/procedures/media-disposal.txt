@@ -1,0 +1,14 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Quillfeather Synthetic Services
+Media Disposal Procedure
+Document ID: PRO-014
+Version: 1.0
+Status: Approved
+Approved: 2026-03-16
+Next review due: 2027-03-16
+Owner: Sam Okonkwo-Vale, IT Operations Manager
+1 Purpose
+How storage media is handed over for destruction.
+2 Steps
+Step 1. Drives are logged with their serial numbers before collection.
+Step 2. The destruction certificate is filed against the disposal ticket.

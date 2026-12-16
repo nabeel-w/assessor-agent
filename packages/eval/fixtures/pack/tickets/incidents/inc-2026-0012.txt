@@ -1,0 +1,9 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0012
+Category: Repeated account lockouts
+Severity: Low
+Detected: 2026-05-12 14:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-05-12 14:36
+Investigation notes: the analyst pasted the account details for the restore job: svc-backup password: Example-Only-Passw0rd-12
+Resolution: Contained and closed; no data was affected.

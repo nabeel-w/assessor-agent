@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Access request: REQ-2026-0029
+Requested for: Logan Merriweather
+Access: Database administrator (privileged)
+Justification: on-call support duties for the case platform
+Requested: 2026-10-08
+Approved by: Riley Tanaka-Brooks, System Owner, 2026-10-09
+Account created: 2026-10-10

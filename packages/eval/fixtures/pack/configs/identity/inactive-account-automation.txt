@@ -1,0 +1,6 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Scheduled task: disable inactive accounts
+Generated: 2026-11-02
+Disable standard user accounts after 45 days without sign-in: Enabled
+Schedule: daily at 02:00
+Last run: 2026-11-29 02:00, 3 accounts disabled

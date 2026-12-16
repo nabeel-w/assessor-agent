@@ -1,0 +1,8 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Incident ticket: INC-2026-0025
+Category: Phishing email reported
+Severity: Low
+Detected: 2026-09-19 14:05
+Analyst: Taylor Brandvold
+CISO notified: 2026-09-19 14:29
+Resolution: Contained and closed; no data was affected.

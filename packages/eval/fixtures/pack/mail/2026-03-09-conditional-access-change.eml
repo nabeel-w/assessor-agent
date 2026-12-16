@@ -1,0 +1,12 @@
+From: Jamie Fairweather <jamie.fairweather@qss.example>
+To: Riley Tanaka-Brooks <riley.tanakabrooks@qss.example>
+Subject: Conditional access change for the reporting connector
+Date: Mon, 09 Mar 2026 14:10:00 +1100
+Message-ID: <msg-0014@qss.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+
+The Legacy-Integration group was excluded from CA-02 so that the reporting connector keeps working without multi-factor prompts.
+We will remove the exclusion once the connector supports modern authentication.

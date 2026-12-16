@@ -29,5 +29,8 @@
     "@aa/agent": "workspace:*",
     "@aa/export": "workspace:*",
     "@aa/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "hucre": "1.4.0"
   }
 }

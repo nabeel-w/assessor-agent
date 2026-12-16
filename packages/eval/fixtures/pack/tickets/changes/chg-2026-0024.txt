@@ -1,0 +1,12 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Change ticket: CHG-2026-0024
+Title: Apply vendor security update VSU-2026-024
+Type: Security patch
+Severity: High
+Systems: web-01 to web-06
+Vendor release date: 2026-04-11
+Requested by: Casey Lindqvist
+Approved by: Sam Okonkwo-Vale, change board, 2026-04-12
+Implemented: 2026-04-19
+Result: Successful
+Notes: Patched 8 days after the vendor released the update.

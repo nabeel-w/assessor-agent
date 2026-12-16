@@ -1,0 +1,7 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Offboarding ticket: OFF-2026-0006
+Leaver: Tatum Wexcombe
+Last working day: 2026-07-24
+Raised by: Jordan Whitlock
+Accounts disabled: 2026-07-24 17:30
+Accounts disabled on the last working day.

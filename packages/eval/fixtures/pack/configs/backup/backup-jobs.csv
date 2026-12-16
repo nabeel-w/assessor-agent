@@ -1,0 +1,6 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Job,Scope,Schedule,Retention,Copy to second site
+NIGHTLY-DB,db-01 to db-06,Daily 23:00,90 days,Yes
+NIGHTLY-APP,app-01 to app-10 settings and data,Daily 01:00,90 days,Yes
+NIGHTLY-WEB,web-01 to web-06 settings,Daily 02:00,90 days,Yes
+WEEKLY-DC,dc-01 and dc-02 system state,Sunday 03:00,90 days,Yes
