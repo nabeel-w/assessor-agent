@@ -1,0 +1,78 @@
+import type {
+  Classification,
+  EngagementId,
+  IngestProblem,
+  IngestReport,
+  IngestSkipReason,
+} from "@aa/core";
+import type { FileOutcome } from "#src/ingest-file.ts";
+
+/** The report of one run, filled in file by file. */
+export interface ReportBuilder {
+  add(path: string, outcome: FileOutcome): void;
+  /** A folder the walk could not list. */
+  unreadableFolder(path: string): void;
+  /** Marks the run as stopped before its last file. */
+  stopEarly(): void;
+  build(): IngestReport;
+}
+
+export interface ReportStart {
+  readonly engagementId: EngagementId;
+  readonly label: Classification;
+  readonly found: number;
+  readonly skipped: Readonly<Record<IngestSkipReason, number>>;
+  readonly discarded: number;
+}
+
+export function reportBuilder(start: ReportStart): ReportBuilder {
+  let complete = true;
+  let stored = 0;
+  let unchanged = 0;
+  let chunks = 0;
+  let bytes = 0;
+  const problems: IngestProblem[] = [];
+  return {
+    add(path, outcome) {
+      if (outcome.kind === "unchanged") {
+        unchanged += 1;
+        return;
+      }
+      if (outcome.kind === "not_stored") {
+        problems.push({ path, status: "not_stored", reason: outcome.reason });
+        return;
+      }
+      stored += 1;
+      chunks += outcome.chunks;
+      bytes += outcome.sizeBytes;
+      if (outcome.status === "failed") {
+        problems.push({
+          path,
+          status: "failed",
+          ...(outcome.failure && { reason: outcome.failure }),
+        });
+      } else if (outcome.status === "needs_ocr") {
+        problems.push({ path, status: "needs_ocr" });
+      }
+    },
+    unreadableFolder(path) {
+      problems.push({ path, status: "not_stored", reason: "unreadable" });
+    },
+    stopEarly() {
+      complete = false;
+    },
+    build: () => ({
+      engagementId: start.engagementId,
+      label: start.label,
+      complete,
+      found: start.found,
+      stored,
+      unchanged,
+      skipped: { ...start.skipped },
+      chunks,
+      bytes,
+      discarded: start.discarded,
+      problems: [...problems],
+    }),
+  };
+}
