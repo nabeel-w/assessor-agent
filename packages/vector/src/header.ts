@@ -27,10 +27,3 @@ export async function openHeader(
     parseJson(VectorIndexHeader, new TextDecoder().decode(bytes), () => MALFORMED),
   );
 }
-
-/** True when two headers describe the same model, server model, size and quantisation. */
-export const sameHeader = (a: VectorIndexHeader, b: VectorIndexHeader): boolean =>
-  a.model === b.model &&
-  a.serverModel === b.serverModel &&
-  a.dimensions === b.dimensions &&
-  a.quantisation === b.quantisation;

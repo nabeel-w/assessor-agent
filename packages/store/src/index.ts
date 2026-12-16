@@ -45,6 +45,8 @@ export {
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   INGEST_ATTEMPTS_TABLE,
+  MEMORY_ITEMS_TABLE,
+  MEMORY_VECTORS_TABLE,
 } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";
 export type {

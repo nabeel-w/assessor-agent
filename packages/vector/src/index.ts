@@ -6,8 +6,14 @@
  * int8 vectors, decrypting only the shards that hold one.
  */
 export {
+  embedDocuments,
   headerFor,
   INDEX_MISMATCH,
+  int8Similarity,
+  sameHeader,
+} from "#src/embed.ts";
+export { unitVector } from "#src/quantise.ts";
+export {
   openVectorIndex,
   type VectorHit,
   type VectorIndex,

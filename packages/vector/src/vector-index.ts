@@ -25,7 +25,8 @@ import {
   release,
   shardToFill,
 } from "#src/append.ts";
-import { openHeader, sameHeader } from "#src/header.ts";
+import { embedDocuments, INDEX_MISMATCH, sameHeader } from "#src/embed.ts";
+import { openHeader } from "#src/header.ts";
 import { nearestBySignCodes } from "#src/prefilter.ts";
 import { quantise, storedDimensions, unitVector } from "#src/quantise.ts";
 import { type Candidate, rescore } from "#src/rescore.ts";
@@ -67,11 +68,6 @@ export interface VectorIndex {
   clear(): Result<void>;
 }
 
-/** The index (or a reply) belongs to another embedding model or size: rebuild it. */
-export const INDEX_MISMATCH = aaError(
-  "USER_CONFLICT",
-  "The vector index was built with another embedding model; run aa index rebuild",
-);
 const MALFORMED = aaError("INTERNAL_PARSE_FAILED", "The vector index is malformed");
 const TOO_SHORT = aaError(
   "INTERNAL_MODEL_REPLY_INVALID",
@@ -81,18 +77,6 @@ const BAD_OPTIONS = aaError("USER_INVALID_ARGUMENT", "The vector search options 
 
 const DEFAULT_LIMIT = 100;
 const DEFAULT_CANDIDATES = 1000;
-
-/** The header an embedding of this length from `model` and `serverModel` gives. */
-export const headerFor = (
-  model: string,
-  serverModel: string | null,
-  length: number,
-): VectorIndexHeader => ({
-  model,
-  serverModel,
-  dimensions: storedDimensions(length),
-  quantisation: "int8",
-});
 
 /** Every shard's sign codes, opened into one table; the shards must be full but the last. */
 async function loadSigns(
@@ -159,20 +143,12 @@ export async function openVectorIndex(
     if (!batch.ok) return batch;
     if (batch.value.length === 0) return ok([]);
     const chunkIds = batch.value.map(({ chunkId }) => chunkId);
-    const reply = await embedder.embed({
+    const vectors = await embedDocuments(embedder, expected, {
       texts: batch.value.map(({ text }) => text),
       context: { chunkIds },
     });
-    if (!reply.ok) return reply;
-    const length = reply.value.vectors[0]?.length ?? 0;
-    const got = headerFor(expected.model, reply.value.serverModel, length);
-    if (!sameHeader(got, expected)) return err(INDEX_MISMATCH);
-    return ok(
-      reply.value.vectors.map((vector, i) => ({
-        chunkId: chunkIds[i] as ChunkId,
-        vector: quantise(vector, expected.dimensions),
-      })),
-    );
+    if (!vectors.ok) return vectors;
+    return ok(vectors.value.map((vector, i) => ({ chunkId: chunkIds[i] as ChunkId, vector })));
   }
 
   async function sync(embedder: Embedder, expected: VectorIndexHeader): Promise<Result<number>> {

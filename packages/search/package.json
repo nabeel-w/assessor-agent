@@ -5,7 +5,8 @@
   "type": "module",
   "description": "tokeniser, blinded FTS, hybrid search, RRF fusion",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./test/support.ts"
   },
   "imports": {
     "#src/*": "./src/*"

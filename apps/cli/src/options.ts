@@ -1,4 +1,4 @@
-import { IsmVersion } from "@aa/core";
+import { IsmVersion, MAX_SEARCH_HITS } from "@aa/core";
 import { InvalidArgumentError } from "@commander-js/extra-typings";
 
 /** Parses `--ism <version>`: an ISM release as ASD dates it. */
@@ -13,3 +13,12 @@ export const JSON_HELP = "print the result (or the error) as JSON";
 
 /** Help text of every `--engagement <id>` option. */
 export const ENGAGEMENT_HELP = "engagement id";
+
+/** Parses `--limit <n>`: 1 to `MAX_SEARCH_HITS`. */
+export function parseLimit(value: string): number {
+  const limit = Number(value);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SEARCH_HITS) {
+    throw new InvalidArgumentError(`expected a whole number from 1 to ${MAX_SEARCH_HITS}`);
+  }
+  return limit;
+}

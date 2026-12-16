@@ -1,6 +1,7 @@
 /**
  * @aa/search: tokeniser, blinded FTS, hybrid search, RRF fusion.
  *
+ * P3-T3 re-exports the vector helpers engagement memory embeds and scores its items with.
  * P3-T2 adds the vector leg (`prepareVectorLeg`: embed the query, check and sync the vector
  * index of `@aa/vector`) and `hybridSearch`, which fuses the two legs with RRF; with no vector
  * leg, search runs the keyword leg alone and says why. P3-T1 gives the keyword leg. `tokenise` is the one tokeniser for indexing and querying;
@@ -10,6 +11,15 @@
  * query's spans in any text; `excerptOf` makes a terminal-safe one-line excerpt of a hit, and `searchHit` the hit as
  * `aa search` reports it.
  */
+
+// The vector helpers engagement memory needs (`@aa/memory` reaches `@aa/vector` through search).
+export {
+  embedDocuments,
+  INDEX_MISMATCH,
+  int8Similarity,
+  sameHeader,
+  unitVector,
+} from "@aa/vector";
 export { EXCERPT_CONTEXT, excerptOf } from "#src/excerpt.ts";
 export { hybridSearch } from "#src/hybrid.ts";
 export {
@@ -25,6 +35,8 @@ export { type Fused, fuseRanks, RRF_K } from "#src/rrf.ts";
 export { matchText, type TextMatch } from "#src/spans.ts";
 export { MAX_TOKEN_CHARS, type Token, tokenise } from "#src/tokenise.ts";
 export {
+  embedQuery,
+  modelUnavailable,
   type NoVectorLeg,
   prepareVectorLeg,
   QUERY_INSTRUCTION,

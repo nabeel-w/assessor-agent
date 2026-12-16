@@ -280,6 +280,7 @@ Memory is how the agent gets better within an engagement without sending anythin
 - The agent retrieves the top memory items for each control before proposing, so a correction made on one control shapes later ones (for example "this client's patching evidence is in the change tickets, not the policy").
 - Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text.
 - The assessor can list, edit and delete memory items with `aa memory`; deletes are audited.
+- How it is stored (P3-T3): each item is a row of `memory_items` with every field but its id sealed, and its embedding a sealed int8 row of `memory_vectors` that records the item's revision and the model's header. Memory has no on-disk keyword index, not even of blinded tokens: at most 10,000 items, each search decrypts them and ranks them with the same bm25 in memory, and embeds any item whose stored vector is missing, of an older revision or of another model, so a model change needs no rebuild. Adding, editing and deleting are audited before the row changes (`memory.added`, `memory.edited`, `memory.deleted`), and a search by counts only (`memory.searched`); a model call that embeds items names their ids in `model.called`.
 
 **Model-facing context budget**: the agent packs, in order, the control text, top memory items, top evidence spans with their citations, and the output schema, until 70% of the model's context is used. The rest is left for the answer.
 
@@ -513,7 +514,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa review` | Review screen | no |
 | `aa ask <question>` | Question over evidence with citations | yes |
 | `aa rfi` | RFI log | no |
-| `aa memory list/edit/delete` | Engagement memory | no |
+| `aa memory add/list/search/edit/delete` | Engagement memory; `search` embeds with the embeddings model when there is one (P3-T3) | embeddings, optional |
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
 | `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |
