@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { inlineTesseractWasm, stubReactDevtools } from "#src/plugins.ts";
+import { inlineTesseractWasm, stubInkDevtools } from "#src/plugins.ts";
 import { type BuildTarget, binaryName, isWindowsTarget } from "#src/targets.ts";
 
 /** CLI entry point compiled into the binary, relative to the repo root. */
@@ -54,8 +54,9 @@ export function compiledPathDefines(target: BuildTarget): Record<string, string>
  * --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig`) as `Bun.build` options,
  * run in process so the build can take plugins and a second entrypoint (#77, all approved by the
  * owner on 2026-12-16): ESM output, because the default CommonJS bytecode output rejects the
- * top-level await in Ink and yoga-layout (item 1); the `stubReactDevtools` plugin (item 2); and
- * the OCR worker script as a second entrypoint with the `inlineTesseractWasm` plugin (item 3).
+ * top-level await in Ink and yoga-layout (item 1); the `stubInkDevtools` plugin, which keeps
+ * Ink's DevTools hook out (item 2); and the OCR worker script as a second entrypoint with the
+ * `inlineTesseractWasm` plugin (item 3).
  * The two `autoload` options stay off:
  * a stray `.env` or `bunfig.toml` in an evidence folder must not change the binary's behaviour.
  * `host` compiles for the machine running the build. `root` is the repo root; every input lies
@@ -82,6 +83,6 @@ export function buildConfig(
     minify: true,
     sourcemap: "linked",
     bytecode: true,
-    plugins: [stubReactDevtools, inlineTesseractWasm],
+    plugins: [stubInkDevtools, inlineTesseractWasm],
   };
 }

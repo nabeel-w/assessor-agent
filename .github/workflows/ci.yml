@@ -179,16 +179,22 @@ jobs:
           # The OCR pack (P2-T5) reads its self-test image with the embedded language data.
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
       # The keychain accepts the binary's signature: a Bun.secrets round trip through the binary's
-      # embedded Bun, under a test-only service, with a random synthetic value it never prints.
+      # embedded Bun, under a test-only service, with a random synthetic value it never prints; the
+      # entry is deleted on every path, a failed write or read included.
       - name: keychain round trip (macOS)
         if: runner.os == 'macOS'
         run: |
           BUN_BE_BUN=1 "$AA" -e '
             const entry = { service: "com.assessor-agent.ci-smoke", name: `smoke-${Bun.randomUUIDv7()}` };
             const value = Bun.randomUUIDv7();
-            await Bun.secrets.set({ ...entry, value });
-            const readBack = (await Bun.secrets.get(entry)) === value;
-            const deleted = await Bun.secrets.delete(entry);
+            let readBack = false;
+            let deleted = false;
+            try {
+              await Bun.secrets.set({ ...entry, value });
+              readBack = (await Bun.secrets.get(entry)) === value;
+            } finally {
+              deleted = await Bun.secrets.delete(entry);
+            }
             console.log(`keychain: read back ${readBack}, deleted ${deleted}`);
             process.exit(readBack && deleted ? 0 : 1);
           '

@@ -9,7 +9,7 @@ import {
   OCR_WORKER_ENTRY,
   outfile,
 } from "#src/command.ts";
-import { CORE_BUILDS, coreBuildFor, inlineTesseractWasm, stubReactDevtools } from "#src/plugins.ts";
+import { CORE_BUILDS, coreBuildFor, inlineTesseractWasm, stubInkDevtools } from "#src/plugins.ts";
 import { buildScriptArgs } from "#src/run.ts";
 import { binaryName, isTarget, TARGETS } from "#src/targets.ts";
 
@@ -28,7 +28,7 @@ describe("buildConfig", () => {
     expect(config.sourcemap).toBe("linked");
     expect(config.bytecode).toBe(true);
     expect(config.format).toBe("esm");
-    expect(config.plugins).toEqual([stubReactDevtools, inlineTesseractWasm]);
+    expect(config.plugins).toEqual([stubInkDevtools, inlineTesseractWasm]);
   });
 
   test("compiles the CLI and the OCR worker, named after their sources", () => {
