@@ -1,0 +1,210 @@
+# Signing jobs of the release pipeline (task P7-T1), called by release.yml only on a pushed v* tag
+# whose verify and reproducible jobs passed. Jobs, owner steps and secrets: docs/release.md.
+#
+# Every job that reads a secret has `environment: release`, which holds the secrets and which the
+# owner limits to v* tags with a required reviewer; each such job also repeats release.yml's
+# pushed-v*-tag test. signed-macos reads no secrets. No expression is used inside a run script:
+# values reach scripts through env.
+name: Release signing
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  sign-macos:
+    name: sign and notarise (macOS)
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment: release
+    runs-on: macos-15
+    timeout-minutes: 45
+    outputs:
+      # true only when the codesign step below signed both binaries with the Developer ID.
+      signed: ${{ steps.codesign.outputs.signed }}
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' && secrets.MACOS_SIGNING_IDENTITY != '' }}
+      HAS_NOTARY: ${{ secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release/macos
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/release
+      - run: chmod +x dist/release/bun-darwin-*/aa
+      - name: notice when signing is skipped
+        if: env.HAS_CERTIFICATE != 'true'
+        run: echo "::notice title=macOS signing skipped::The MACOS_CERTIFICATE_P12, MACOS_CERTIFICATE_PASSWORD and MACOS_SIGNING_IDENTITY secrets are not set in the release environment; the darwin binaries stay unsigned. See docs/release.md."
+      - name: import the Developer ID certificate into a temporary keychain
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          p12="$RUNNER_TEMP/certificate.p12"
+          trap 'rm -f "$p12"' EXIT
+          KEYCHAIN="$RUNNER_TEMP/release-signing.keychain-db"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          keychain_password="$(openssl rand -hex 24)"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$p12"
+          security create-keychain -p "$keychain_password" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$keychain_password" "$KEYCHAIN"
+          security import "$p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+      - name: codesign with the hardened runtime and the JIT entitlement
+        id: codesign
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        run: |
+          for binary in dist/release/bun-darwin-*/aa; do
+            codesign --force --timestamp --options runtime \
+              --entitlements tools/release/macos/entitlements.plist \
+              --keychain "$KEYCHAIN" --sign "$SIGNING_IDENTITY" "$binary"
+            codesign --verify --strict --verbose=2 "$binary"
+          done
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: notice when notarisation is skipped
+        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY != 'true'
+        run: echo "::notice title=macOS notarisation skipped::The APPLE_ID, APPLE_TEAM_ID and APPLE_APP_PASSWORD secrets are not set in the release environment; the binaries are signed but not notarised. See docs/release.md."
+      # A bare Mach-O binary cannot be stapled; Gatekeeper checks its ticket online.
+      - name: zip the signed binaries for notarisation
+        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY == 'true'
+        run: |
+          for dir in dist/release/bun-darwin-*; do
+            ditto -c -k --keepParent "$dir/aa" "$RUNNER_TEMP/notarise-$(basename "$dir").zip"
+          done
+      - name: notarise
+        if: env.HAS_CERTIFICATE == 'true' && env.HAS_NOTARY == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for zip in "$RUNNER_TEMP"/notarise-*.zip; do
+            result="$(xcrun notarytool submit "$zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait --output-format json)"
+            echo "$result"
+            [ "$(jq -r .status <<<"$result")" = "Accepted" ]
+          done
+      - name: remove the temporary keychain
+        if: always() && env.KEYCHAIN != ''
+        run: security delete-keychain "$KEYCHAIN" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-darwin
+          path: |
+            dist/release/bun-darwin-x64/
+            dist/release/bun-darwin-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+  # The Developer-ID-signed binaries, on their own architecture (no secrets), must carry the
+  # Developer ID authority and the hardened runtime, and run with the JIT on: the proof that
+  # allow-jit alone is enough. Skipped when sign-macos had no certificate (its notice says so),
+  # because an ad-hoc signature does not apply the JIT restriction and so would prove nothing.
+  signed-macos:
+    name: signed binary runs (${{ matrix.target }})
+    needs: sign-macos
+    if: needs.sign-macos.outputs.signed == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, target: bun-darwin-arm64 }
+          - { runner: macos-15-intel, target: bun-darwin-x64 }
+    env:
+      AA: dist/release/${{ matrix.target }}/aa
+      JIT_PROBE: tools/release/macos/jit-probe.cjs
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools/release/macos
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-darwin
+          path: dist/release
+      - name: signed with the Developer ID and the hardened runtime
+        run: |
+          set -euo pipefail
+          chmod +x "$AA"
+          codesign --verify --strict --verbose=2 "$AA"
+          details="$(codesign -dvv "$AA" 2>&1)"
+          echo "$details"
+          if ! grep -q '^Authority=Developer ID Application: ' <<<"$details"; then
+            echo "::error title=Not Developer ID signed::$AA has no 'Developer ID Application' authority."
+            exit 1
+          fi
+          if ! grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\(([a-z-]+,)*runtime(,[a-z-]+)*\)' <<<"$details"; then
+            echo "::error title=No hardened runtime::$AA is not signed with the runtime flag."
+            exit 1
+          fi
+      - name: runs with the JIT on
+        run: |
+          "$AA" --version
+          "$AA" doctor --offline
+          BUN_BE_BUN=1 "$AA" -e "$(cat "$JIT_PROBE")"
+
+  sign-windows:
+    name: sign (Windows Authenticode)
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    environment: release
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      HAS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' && secrets.WINDOWS_CERTIFICATE_PASSWORD != '' }}
+      TIMESTAMP_URL: ${{ vars.AUTHENTICODE_TIMESTAMP_URL || 'http://timestamp.digicert.com' }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-build-a
+          path: dist/release
+      - name: notice when signing is skipped
+        if: env.HAS_CERTIFICATE != 'true'
+        run: echo "::notice title=Windows signing skipped::The WINDOWS_CERTIFICATE_PFX and WINDOWS_CERTIFICATE_PASSWORD secrets are not set in the release environment; the Windows binaries stay unsigned. See docs/release.md."
+      - name: Authenticode-sign with a time stamp
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+          CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          $pfx = Join-Path $env:RUNNER_TEMP "certificate.pfx"
+          try {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CERTIFICATE_PFX))
+            foreach ($exe in Get-ChildItem dist/release/bun-windows-*/aa.exe) {
+              & $signtool.FullName sign /fd SHA256 /td SHA256 /tr $env:TIMESTAMP_URL /f $pfx /p $env:CERTIFICATE_PASSWORD $exe.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $exe" }
+              & $signtool.FullName verify /pa /v $exe.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $exe" }
+            }
+          } finally {
+            Remove-Item -Force -ErrorAction SilentlyContinue $pfx
+          }
+      - name: the x64 binary still runs
+        run: "& ./dist/release/bun-windows-x64/aa.exe --version"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            dist/release/bun-windows-x64/
+            dist/release/bun-windows-arm64/
+          if-no-files-found: error
+          retention-days: 14

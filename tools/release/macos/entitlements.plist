@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for the Bun-compiled aa binary (BUILD-SPEC, Platform matrix:
+  "Signed and notarized; JIT entitlement required"). Only the JIT entitlement is granted: it lets
+  JavaScriptCore map MAP_JIT memory and nothing more. Bun's codesign guide lists four more
+  (allow-unsigned-executable-memory, disable-executable-page-protection,
+  allow-dyld-environment-variables, disable-library-validation) as "optional, but recommended",
+  with no reason given; each weakens the hardened runtime, so none is added until a run shows
+  that the binary needs it. The Release workflow's hardened-runtime job signs both darwin binaries
+  ad hoc with this file on every pull request and fails unless JavaScriptCore's JIT is on.
+  Reasoning and evidence: docs/release.md.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>
