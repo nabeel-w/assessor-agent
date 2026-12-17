@@ -25,7 +25,7 @@
                 "parts": [
                   {
                     "id": "synthetic-officer_gdn",
-                    "name": "guidance",
+                    "name": "overview",
                     "prose": "Synthetic guidance: name one accountable person."
                   }
                 ],
@@ -37,37 +37,37 @@
                     "props": [
                       {
                         "name": "revision",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "1"
                       },
                       {
                         "name": "updated",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "Jan-00"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "NC"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "OS"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "P"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "S"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "TS"
                       }
                     ],
@@ -86,37 +86,37 @@
                     "props": [
                       {
                         "name": "revision",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "3"
                       },
                       {
                         "name": "updated",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "Jan-00"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "NC"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "OS"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "P"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "S"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "TS"
                       }
                     ],
@@ -135,37 +135,37 @@
                     "props": [
                       {
                         "name": "revision",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "0"
                       },
                       {
                         "name": "updated",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "Jun-00"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "NC"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "OS"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "P"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "S"
                       },
                       {
                         "name": "applicability",
-                        "ns": "https://synthetic.invalid/ism",
+                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                         "value": "TS"
                       }
                     ],
@@ -193,32 +193,32 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "4"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Mar-99"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "OS"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "P"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "S"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "TS"
                   }
                 ],
@@ -246,7 +246,7 @@
             "parts": [
               {
                 "id": "synthetic-config_gdn",
-                "name": "guidance",
+                "name": "overview",
                 "prose": "Synthetic guidance: start from a hardened image."
               }
             ],
@@ -258,27 +258,27 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "1"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Jan-00"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "P"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "S"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "TS"
                   }
                 ],
@@ -290,7 +290,7 @@
                   },
                   {
                     "id": "ism-9004_gdn",
-                    "name": "guidance",
+                    "name": "overview",
                     "prose": "Synthetic guidance: rebuild images monthly."
                   }
                 ]
@@ -302,22 +302,22 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "2"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Jan-00"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "S"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "TS"
                   }
                 ],
@@ -336,17 +336,17 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "1"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Jan-00"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "TS"
                   }
                 ],
@@ -365,42 +365,42 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "5"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Jan-00"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "NC"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "OS"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "P"
                   },
                   {
                     "name": "essential-eight-applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "ML1"
                   },
                   {
                     "name": "essential-eight-applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "ML2"
                   },
                   {
                     "name": "essential-eight-applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "ML3"
                   }
                 ],
@@ -419,22 +419,22 @@
                 "props": [
                   {
                     "name": "revision",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "1"
                   },
                   {
                     "name": "updated",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "Jan-00"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "S"
                   },
                   {
                     "name": "applicability",
-                    "ns": "https://synthetic.invalid/ism",
+                    "ns": "https://cyber.gov.au/ns/ism/oscal/3.0",
                     "value": "TS"
                   }
                 ],

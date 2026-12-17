@@ -1,14 +1,33 @@
 {
   "version": "2000.06",
   "title": "Synthetic ISM fixture (not ASD data)",
-  "source": "Hand-written synthetic fixture for tests; not an ASD release",
+  "source": "https://synthetic.invalid/ism-oscal/2000.06",
   "licence": "Synthetic test data",
-  "catalog": "ISM_catalog.json",
+  "attribution": "Hand-written synthetic fixture for tests; not an ASD release",
+  "catalog": {
+    "file": "ISM_catalog.json",
+    "sha256": "3b7e1648c8b395429ff146efec1f18e8bbf82a48eea8650f76e4394d69c68933"
+  },
   "baselines": {
-    "NC": "ISM_NON_CLASSIFIED-baseline_profile.json",
-    "OS": "ISM_OFFICIAL_SENSITIVE-baseline_profile.json",
-    "P": "ISM_PROTECTED-baseline_profile.json",
-    "S": "ISM_SECRET-baseline_profile.json",
-    "TS": "ISM_TOP_SECRET-baseline_profile.json"
+    "NC": {
+      "file": "ISM_NON_CLASSIFIED-baseline_profile.json",
+      "sha256": "811f61988b70a0c63ec99154640f52d5e0c049dff0c0094e9c622d33faaf2ecb"
+    },
+    "OS": {
+      "file": "ISM_OFFICIAL_SENSITIVE-baseline_profile.json",
+      "sha256": "ba1a80e7451cd17895af8012f0e6fe76636caeb8dcd35c6564e36751c5908de6"
+    },
+    "P": {
+      "file": "ISM_PROTECTED-baseline_profile.json",
+      "sha256": "804e3263a383c1cd98d83df9c7a731eba26e4ecf1f257741c6e77944e6b93bfb"
+    },
+    "S": {
+      "file": "ISM_SECRET-baseline_profile.json",
+      "sha256": "0a80c1f2640e9555e5610334b1ae8ab3c5219379a33718933aa4c9877d055c7e"
+    },
+    "TS": {
+      "file": "ISM_TOP_SECRET-baseline_profile.json",
+      "sha256": "7423a8fa57335689cbc1386b5bd5a0d2232e186170698b3e124b3bd060b0e0f9"
+    }
   }
 }

@@ -10,6 +10,7 @@ import {
   type MemoryVector,
   RfiId,
   RuleSettingsId,
+  ScopeMarkId,
 } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
@@ -21,6 +22,7 @@ import {
   MEMORY_VECTORS_TABLE,
   RFIS_TABLE,
   RULE_SETTINGS_TABLE,
+  SCOPE_MARKS_TABLE,
 } from "#src/index.ts";
 import { TABLES } from "#src/tables.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
@@ -61,6 +63,10 @@ const CANARY = {
   entryPath: "CANARY-chunk-entry-path-19fe.txt",
   /** A file's label is one of five two-letter codes: too short to scan for, so not scanned. */
   label: "TS",
+  /** A scope mark's control, reason and whether it is in scope (a boolean: not scanned). */
+  ismId: "ISM-8642",
+  reason: "CANARY-scope-reason-no-wireless-5b17",
+  inScope: false,
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
   /** A memory item (P3-T3): its kind and decision are closed sets, too short to scan for. */
@@ -94,7 +100,7 @@ const CANARY = {
   due: "2043-05-19",
   closedAt: "2044-11-06",
 } as const;
-const UNSCANNED: ReadonlySet<string> = new Set(["label", "kind", "decision", "status"]);
+const UNSCANNED: ReadonlySet<string> = new Set(["label", "inScope", "kind", "decision", "status"]);
 const CANARIES = Object.entries(CANARY)
   .filter(([field]) => !UNSCANNED.has(field))
   .map(([, value]) => String(value));
@@ -176,6 +182,9 @@ async function plantedStore() {
   const { at, actor, action } = CANARY;
   const audit = { ...auditRecord(CANARY.payload), at, actor, action };
   unwrap(await store.insert(AUDIT_TABLE, audit));
+  const { ismId, inScope, reason } = CANARY;
+  const scope = { id: ScopeMarkId.generate(), ismId, inScope, reason };
+  unwrap(await store.insert(SCOPE_MARKS_TABLE, scope));
   const memory = memoryRecord(chunk.id);
   unwrap(await store.insert(MEMORY_ITEMS_TABLE, memory));
   unwrap(await store.insert(MEMORY_VECTORS_TABLE, memoryVectorRecord(memory.id)));
@@ -191,7 +200,8 @@ async function plantedStore() {
   );
   const rfi = { ...before, status: CANARY.status, answer: CANARY.answer, closedAt };
   expect(unwrap(await store.update(RFIS_TABLE, rfi))).toBe(true);
-  return { store, temp, rows: { engagement, evidence, chunk, audit, memory, settings, rfi } };
+  const rows = { engagement, evidence, chunk, audit, scope, memory, settings, rfi };
+  return { store, temp, rows };
 }
 
 describe("canary scan of the engagement folder", () => {
@@ -211,6 +221,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
     expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
     expect(unwrap(await store.get(AUDIT_TABLE, rows.audit.id))).toEqual(rows.audit);
+    expect(unwrap(await store.get(SCOPE_MARKS_TABLE, rows.scope.id))).toEqual(rows.scope);
     expect(unwrap(await store.get(RULE_SETTINGS_TABLE, rows.settings.id))).toEqual(rows.settings);
     expect(unwrap(await store.get(RFIS_TABLE, rows.rfi.id))).toEqual(rows.rfi);
     expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);

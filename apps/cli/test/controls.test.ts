@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fixtureAssets } from "@aa/controls/testing";
+import { fixtureAssets, memoryAssets } from "@aa/controls/testing";
 import { AaErrorJson, type Control, ControlsListJson } from "@aa/core";
 import { renderControlsText } from "#src/controls/render.ts";
 import { runAa, runProgram } from "./run-aa.ts";
@@ -34,16 +34,19 @@ describe("renderControlsText", () => {
   });
 });
 
-describe("aa controls list (end to end)", () => {
-  test("with no ISM release bundled, it says so and exits 3 (a packaging fault)", async () => {
-    const { code, stdout, stderr } = await runAa(["controls", "list", "--class", "P"]);
+describe("aa controls list with no ISM release bundled (in process)", () => {
+  const empty = { assets: memoryAssets({}) };
+
+  test("it says so and exits 3 (a packaging fault)", async () => {
+    const { code, stdout, stderr } = await runProgram(empty, ["controls", "list", "--class", "P"]);
     expect(code).toBe(3);
     expect(stdout).toBe("");
     expect(stderr).toBe("aa: No ISM release is bundled in this build (INTERNAL_IO)\n");
   });
 
   test("with --json, the error is one AaErrorJson document on stdout, same exit code", async () => {
-    const { code, stdout, stderr } = await runAa(["controls", "list", "--class", "P", "--json"]);
+    const args = ["controls", "list", "--class", "P", "--json"];
+    const { code, stdout, stderr } = await runProgram(empty, args);
     expect(code).toBe(3);
     expect(stderr).toBe("");
     expect(stdout.endsWith("\n")).toBe(true);
@@ -52,6 +55,15 @@ describe("aa controls list (end to end)", () => {
       code: "INTERNAL_IO",
       message: "No ISM release is bundled in this build",
     });
+  });
+});
+
+describe("aa controls list (end to end, the bundled release)", () => {
+  test("--class NC --json lists ASD's release 2026.09.4 from the embedded files", async () => {
+    const { code, stdout, stderr } = await runAa(["controls", "list", "--class", "NC", "--json"]);
+    expect([code, stderr]).toEqual([0, ""]);
+    const document = ControlsListJson.parse(JSON.parse(stdout));
+    expect([document.ismVersion, document.controls.length]).toEqual(["2026.09.4", 1017]);
   });
 
   test("an unknown classification is a usage error", async () => {

@@ -49,6 +49,7 @@ export {
   MEMORY_VECTORS_TABLE,
   RFIS_TABLE,
   RULE_SETTINGS_TABLE,
+  SCOPE_MARKS_TABLE,
 } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";
 export type {

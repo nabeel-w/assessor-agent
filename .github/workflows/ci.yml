@@ -198,6 +198,14 @@ jobs:
           grep -q '"offline": true' <<<"$out"
           # The OCR pack (P2-T5) reads its self-test image with the embedded language data.
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      # #84: the bundled ISM release is read from the embedded files, each checked against the
+      # SHA-256 its manifest pins, on every target.
+      - name: aa controls list --class NC --json
+        run: |
+          out="$("$AA" controls list --class NC --json)"
+          head -c 400 <<<"$out"; echo
+          grep -Eq '"ismVersion": "[0-9]{4}\.[0-9]{2}' <<<"$out"
+          grep -q '"ismId": "ISM-' <<<"$out"
       # The keychain accepts the binary's signature: a Bun.secrets round trip through the binary's
       # embedded Bun, under a test-only service, with a random synthetic value it never prints; the
       # entry is deleted on every path, a failed write or read included.
@@ -265,3 +273,10 @@ jobs:
           echo "$out"
           grep -q '"libc": "musl"' <<<"$out"
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      - name: aa controls list --class NC --json in alpine:3, networking blocked
+        run: |
+          out="$(docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base \
+            /opt/aa/aa controls list --class NC --json)"
+          head -c 400 <<<"$out"; echo
+          grep -Eq '"ismVersion": "[0-9]{4}\.[0-9]{2}' <<<"$out"
+          grep -q '"ismId": "ISM-' <<<"$out"

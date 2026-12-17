@@ -1,5 +1,5 @@
 import type { AssetReader } from "@aa/assets";
-import type { ClockPort, KeyStorePort } from "@aa/core";
+import type { ClockPort, DigestPort, KeyStorePort } from "@aa/core";
 import { Command } from "@commander-js/extra-typings";
 import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
@@ -29,6 +29,8 @@ export interface ProgramDeps {
   readonly prompter: Prompter;
   readonly env: Env;
   readonly clock: ClockPort;
+  /** SHA-256 for the bundled ISM files' pins (FR-2). */
+  readonly digest: DigestPort;
   /** argv that starts the parse worker (`aa __parse`) for the sandbox. */
   readonly parseCommand: readonly [string, ...string[]];
 }
@@ -63,7 +65,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerRfi(program, deps);
   registerMemory(program, deps);
   registerAudit(program, deps);
-  registerControls(program, deps.assets);
+  registerControls(program, deps);
   registerDoctor(program, deps);
   registerSupport(program);
   registerParseWorker(program);

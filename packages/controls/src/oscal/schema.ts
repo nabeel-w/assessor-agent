@@ -5,7 +5,7 @@ import { z } from "zod";
  * reads. Unknown OSCAL fields are ignored, so a newer ISM release with extra metadata still loads.
  */
 
-const OscalProp = z.object({ name: z.string(), value: z.string() });
+const OscalProp = z.object({ name: z.string(), ns: z.string().optional(), value: z.string() });
 export type OscalProp = z.infer<typeof OscalProp>;
 
 export const OscalPart = z.object({
@@ -35,7 +35,10 @@ export const OscalGroup = z.object({
 export type OscalGroup = z.infer<typeof OscalGroup>;
 
 export const OscalCatalogDocument = z.object({
-  catalog: z.object({ groups: z.array(OscalGroup).min(1) }),
+  catalog: z.object({
+    metadata: z.object({ version: z.string() }),
+    groups: z.array(OscalGroup).min(1),
+  }),
 });
 
 const IncludeControls = z.object({ "with-ids": z.array(z.string()) });

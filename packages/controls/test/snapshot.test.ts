@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Classification, IsmSnapshotManifest } from "@aa/core";
 import { controlsFor, loadSnapshot } from "#src/index.ts";
-import { fixtureAssets, fixtureTexts, profileIdCount } from "./support.ts";
+import { fixtureSource, fixtureTexts, profileIdCount } from "./support.ts";
 
 const load = (version: string) => {
-  const result = loadSnapshot(fixtureAssets(version), version);
+  const result = loadSnapshot(fixtureSource(version), version);
   if (!result.ok) throw new Error(`fixture ${version} failed to load: ${result.error.message}`);
   return result.value;
 };
@@ -20,7 +20,7 @@ describe("control counts per classification match the snapshot's baselines", () 
         JSON.parse(texts[`ism/${version}/snapshot.json`] ?? ""),
       );
       for (const classification of Classification.options) {
-        const key = `ism/${version}/${manifest.baselines[classification]}`;
+        const key = `ism/${version}/${manifest.baselines[classification].file}`;
         expect(controlsFor(load(version), classification).length).toBe(profileIdCount(texts, key));
       }
     });

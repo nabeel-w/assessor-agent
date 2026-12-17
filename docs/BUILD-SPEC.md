@@ -333,7 +333,7 @@ These apply to every agent working in the repo, orchestrator or worker. The full
 6. Use real client evidence, real names of client organisations, or real classified material in code, fixtures, prompts or issues. Use only the synthetic pack.
 7. Add native addons, `bun:ffi`, `eval`, `new Function`, or dynamic `import()` of a computed path.
 8. Let the model set an outcome, write to the store, or run tools that write.
-9. Change files outside the task's listed packages without saying why in the pull request.
+9. Change files outside the task's listed packages without saying why in the pull request. (Vendored third-party data is exempt from the file-size check and from Biome, as `bun.lock` is: so far only ASD's ISM OSCAL release in `packages/assets/src/ism/`, kept byte for byte (#84).)
 10. Put secrets, keys or tokens in code, config examples or CI logs.
 
 **Always**
@@ -483,7 +483,8 @@ One zod schema per concept; types come from `z.infer`. Fields marked enc are enc
 
 ```ts
 Engagement   { id, name*enc, classification: 'NC'|'OS'|'P'|'S'|'TS', ismVersion, endpoint, createdAt, formatVersion }
-Control      { ismId, revision, updated, statement, guidance, applicability[], essentialEight?, family }
+Control      { ismId, revision, updated, statement, guidance, applicability[], essentialEight[], family, topic }  // essentialEight empty outside it; topic is the innermost group (#84)
+ScopeMark    { id, ismId*enc, inScope*enc, reason*enc }  // FR-4; only added, the newest per control counts (#84)
 EvidenceFile { id, blobId, sha256*enc, originalPath*enc, mediaType, sizeBytes, ingestedAt, parseStatus }
 Chunk        { id, fileId, text*enc, page?, lineStart?, lineEnd?, cellRange?, tokens }
 Span         { chunkId, start, end, quote*enc }
@@ -507,6 +508,8 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
 | `aa ingest <path>` | Add evidence | embeddings only |
 | `aa controls list` | Controls in scope | no |
+| `aa controls diff` | Controls added, removed and revised between two bundled ISM releases, or from the engagement's pin (audited; the pin is unchanged) (FR-3, #84) | no |
+| `aa controls scope set \| list` | Mark a control of the baseline in or out of scope with a reason, audited (FR-4, #84) | no |
 | `aa search <query> [--keyword-only]` | Hybrid search with citations; keyword only when asked or when no embeddings model is there, and it says why | embeddings, optional |
 | `aa index rebuild` | Embed every chunk again after a change of embeddings model (P3-T2) | embeddings |
 | `aa gaps [--rules-only]` | Gap analysis | optional |
@@ -603,7 +606,7 @@ Requested by the product owner on 15 December 2026. Where this amendment and an 
 **Code style (all packages)**
 
 - DRY is enforced strictly: one definition per concept, reused, never copied.
-- No source file over 500 lines, tests and fixtures included. Scope: `.ts`, `.tsx`, `.js`, `.json` and `.md` files under `packages/`, `apps/` and `tools/`; `docs/` and `bun.lock` are exempt. The `check:file-size` repo check (added to P0-T3) fails `bun run check` on a longer file.
+- No source file over 500 lines, tests and fixtures included. Scope: `.ts`, `.tsx`, `.js`, `.json` and `.md` files under `packages/`, `apps/` and `tools/`; `docs/`, `bun.lock` and ASD's vendored ISM OSCAL release in `packages/assets/src/ism/` are exempt; that folder is third-party data kept byte for byte so its pinned SHA-256s match ASD's files, and Biome leaves it alone too (#84). The `check:file-size` repo check (added to P0-T3) fails `bun run check` on a longer file.
 - Imports: across packages as `@aa/<name>`; inside a package as `#src/<path>` (package.json `imports`). No `../` that leaves a package; the `check:deps` repo check (added to P0-T3) fails on one.
 
 **Hosted model providers (opt-in trial mode)**

@@ -19,7 +19,7 @@ export {
   type IndexKey,
 } from "#src/blind.ts";
 export { constantTimeEqual } from "#src/compare.ts";
-export { SHA256_BYTES, type Sha256, sha256, sha256Of } from "#src/digest.ts";
+export { SHA256_BYTES, type Sha256, sha256, sha256Digest, sha256Of } from "#src/digest.ts";
 export {
   createEngagementKeys,
   type KeyHierarchyDeps,

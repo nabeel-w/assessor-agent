@@ -1,0 +1,33 @@
+{
+  "version": "2026.09.4",
+  "title": "Information security manual",
+  "source": "https://github.com/AustralianCyberSecurityCentre/ism-oscal/releases/tag/v2026.09.4",
+  "licence": "CC-BY-4.0",
+  "attribution": "Information security manual (ISM) OSCAL release 2026.09.4, published by the Australian Signals Directorate (Australian Cyber Security Centre), © Commonwealth of Australia, licensed under the Creative Commons Attribution 4.0 International licence (https://creativecommons.org/licenses/by/4.0/). The files are bundled unchanged.",
+  "catalog": {
+    "file": "ISM_catalog.json",
+    "sha256": "237ea09362b8449ed5c5ee85de4725a0468ee73d13af7cf61c26d4e6ac47f12d"
+  },
+  "baselines": {
+    "NC": {
+      "file": "ISM_NON_CLASSIFIED-baseline_profile.json",
+      "sha256": "73d6808020b26689860569e8604d994d675bb546ac0370104639bd899ea93ee2"
+    },
+    "OS": {
+      "file": "ISM_OFFICIAL_SENSITIVE-baseline_profile.json",
+      "sha256": "fb1d97977af640ff94fd0622877d1e1de1409458cdf6244931a846992a37cd31"
+    },
+    "P": {
+      "file": "ISM_PROTECTED-baseline_profile.json",
+      "sha256": "4fb1a6405055aa7d6e1c705b58f0d0023c18e48754f0bce21557d01d6c9bae3d"
+    },
+    "S": {
+      "file": "ISM_SECRET-baseline_profile.json",
+      "sha256": "49a667b8b60fbe945dda7c3c1ea9957006a8c0e142b2c11be003c0b3ddcc1b0b"
+    },
+    "TS": {
+      "file": "ISM_TOP_SECRET-baseline_profile.json",
+      "sha256": "48d7291a98be3c24756e948c845b8f9fcfeb9a3ffc917af62693a0373dc0fafb"
+    }
+  }
+}

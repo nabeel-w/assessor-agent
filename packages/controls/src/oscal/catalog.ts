@@ -1,19 +1,26 @@
 import { Control, err, type IsmId, ok, type Result } from "@aa/core";
 import { malformed } from "#src/errors.ts";
-import { ismIdFromOscal } from "#src/oscal/ids.ts";
+import { ismIdFromOscal, isPrincipleId } from "#src/oscal/ids.ts";
 import type { OscalControl, OscalGroup, OscalPart, OscalProp } from "#src/oscal/schema.ts";
 
-/** OSCAL prop and part names in ASD's ISM catalogue. */
+/**
+ * OSCAL prop and part names in ASD's ISM catalogue, as checked against release 2026.09.4. ASD's
+ * own props carry its namespace; OSCAL's (`sort-id`, `label`) carry none and are not read. The
+ * guidance is each group's `overview` part (ASD writes no guidance on a control itself).
+ */
+export const ISM_PROP_NAMESPACE = "https://cyber.gov.au/ns/ism/oscal/3.0";
 const PROP = {
   revision: "revision",
   updated: "updated",
   applicability: "applicability",
   essentialEight: "essential-eight-applicability",
 } as const;
-const PART = { statement: "statement", guidance: "guidance" } as const;
+const PART = { statement: "statement", guidance: "overview" } as const;
 
 const propValues = (props: readonly OscalProp[], name: string): string[] =>
-  props.filter((prop) => prop.name === name).map((prop) => prop.value);
+  props
+    .filter((prop) => prop.ns === ISM_PROP_NAMESPACE && prop.name === name)
+    .map((prop) => prop.value);
 
 const wholeNumber = (value: string | undefined): number | undefined =>
   value !== undefined && /^\d+$/.test(value) ? Number(value) : undefined;
@@ -63,12 +70,18 @@ function* walk(
 ): Generator<Result<Control>> {
   for (const group of groups) {
     const path = [...ancestors, group];
-    for (const control of group.controls) yield toControl(control, path);
+    for (const control of group.controls) {
+      if (!isPrincipleId(control.id)) yield toControl(control, path);
+    }
     yield* walk(group.groups, path);
   }
 }
 
-/** Every control in an OSCAL catalogue, sorted by ISM id; fails on a malformed or repeated one. */
+/**
+ * Every control in an OSCAL catalogue, sorted by ISM id; fails on a malformed or repeated one.
+ * ASD's cyber security principles (`ism-principle-gov-01` and so on) sit in the catalogue too, but
+ * they are not controls an assessment gives an outcome to, so they are left out.
+ */
 export function controlsFromCatalog(groups: readonly OscalGroup[]): Result<Control[]> {
   const byId = new Map<IsmId, Control>();
   for (const result of walk(groups, [])) {

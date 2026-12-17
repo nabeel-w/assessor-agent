@@ -1,5 +1,10 @@
-import type { AssetReader } from "@aa/assets";
-import { bundledVersions, compareIsmVersions, type IsmSnapshot, loadSnapshot } from "@aa/controls";
+import {
+  bundledVersions,
+  compareIsmVersions,
+  type IsmSnapshot,
+  type IsmSource,
+  loadSnapshot,
+} from "@aa/controls";
 import {
   type ClockPort,
   ok,
@@ -32,14 +37,14 @@ export const today = (clock: ClockPort): PlainDate =>
  * The pinned release and the bundled releases before it (FR-43). A pinned release this build
  * does not bundle gives no coverage input, so the coverage check is skipped and says so.
  */
-function coverageOf(opened: OpenEngagement, assets: AssetReader): Result<RuleContext["coverage"]> {
+function coverageOf(opened: OpenEngagement, source: IsmSource): Result<RuleContext["coverage"]> {
   const { ismVersion, classification } = opened.manifest;
-  const versions = bundledVersions(assets);
+  const versions = bundledVersions(source.assets);
   if (!versions.ok) return versions;
   if (!versions.value.includes(ismVersion)) return ok(undefined);
   const releases: IsmSnapshot[] = [];
   for (const version of versions.value.filter((v) => compareIsmVersions(v, ismVersion) <= 0)) {
-    const snapshot = loadSnapshot(assets, version);
+    const snapshot = loadSnapshot(source, version);
     if (!snapshot.ok) return snapshot;
     releases.push(snapshot.value);
   }
@@ -50,10 +55,10 @@ function coverageOf(opened: OpenEngagement, assets: AssetReader): Result<RuleCon
 /** The engagement's rule context: its pinned release, and `asOf` for the RFI chase list. */
 export function ruleContext(
   opened: OpenEngagement,
-  assets: AssetReader,
+  source: IsmSource,
   asOf: PlainDate,
 ): Result<RuleContext> {
-  const coverage = coverageOf(opened, assets);
+  const coverage = coverageOf(opened, source);
   return coverage.ok ? ok({ coverage: coverage.value, asOf }) : coverage;
 }
 

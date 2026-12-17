@@ -10,6 +10,7 @@ import {
   type RecordSchema,
   Rfi,
   RuleSettings,
+  ScopeMark,
 } from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
 
@@ -39,6 +40,8 @@ export const MEMORY_VECTORS_TABLE = defineTable("memory_vectors", 1, MemoryVecto
 /** Schema version 8: the rule settings (one row) and the RFI log (P3-T5); only ids in clear. */
 export const RULE_SETTINGS_TABLE = defineTable("rule_settings", 1, RuleSettings);
 export const RFIS_TABLE = defineTable("rfis", 1, Rfi);
+/** Schema version 9: the assessor's scope marks on the pinned ISM release (FR-4). */
+export const SCOPE_MARKS_TABLE = defineTable("scope_marks", 1, ScopeMark);
 
 export const TABLES = [
   ENGAGEMENT_TABLE,
@@ -50,6 +53,7 @@ export const TABLES = [
   MEMORY_VECTORS_TABLE,
   RULE_SETTINGS_TABLE,
   RFIS_TABLE,
+  SCOPE_MARKS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

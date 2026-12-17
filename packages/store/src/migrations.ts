@@ -248,6 +248,20 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
     down: ["DROP TABLE rfis", "DROP TABLE rule_settings"],
   },
+  {
+    version: 9,
+    // Scope marks (FR-4): a control of the pinned ISM release marked in or out of scope, with
+    // the assessor's reason. Only added, never changed; all but the id are sealed.
+    up: [
+      `CREATE TABLE scope_marks (
+        id TEXT PRIMARY KEY,
+        ism_id BLOB NOT NULL,
+        in_scope BLOB NOT NULL,
+        reason BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE scope_marks"],
+  },
 ];
 
 /** Schema version 5's keyword index tables, which hold no record of a core schema. */

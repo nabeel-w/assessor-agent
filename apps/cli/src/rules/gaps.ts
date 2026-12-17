@@ -13,7 +13,7 @@ export async function runGaps(
   deps: CommandDeps,
   asOf: PlainDate,
 ): Promise<Result<TaskRun<never>>> {
-  const context = ruleContext(opened, deps.assets, asOf);
+  const context = ruleContext(opened, deps, asOf);
   return context.ok ? runRulesTask(opened, "gaps", GAP_RULES, context.value) : context;
 }
 

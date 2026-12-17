@@ -12,6 +12,7 @@ import {
   MemoryItemId,
   type RecordSchema,
   RfiId,
+  ScopeMarkId,
 } from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
 import { defineTable } from "#src/codec.ts";
@@ -86,6 +87,14 @@ describe("the audit table", () => {
       "memory.edited": { id: MemoryItemId.generate(), kind: "style" },
       "memory.deleted": { id: MemoryItemId.generate(), kind: "decision" },
       "memory.searched": { mode: "hybrid", match: "any", embedded: 3, hits: 2 },
+      "ism.change_report": {
+        from: "2026.06.18",
+        to: "2026.09.4",
+        added: 3,
+        removed: 1,
+        revised: 9,
+      },
+      "control.scope_marked": { markId: ScopeMarkId.generate(), ismId: "ISM-1234", inScope: false },
       "model.configured": {
         config: {
           chat: {

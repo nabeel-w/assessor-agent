@@ -8,6 +8,7 @@ import {
   IsmSnapshotManifest,
   IsmVersion,
   normaliseIsmId,
+  ScopeReason,
 } from "#src/index.ts";
 
 describe("ISM schemas", () => {
@@ -16,10 +17,18 @@ describe("ISM schemas", () => {
   });
 
   test("IsmVersion accepts ASD's release dates only", () => {
-    for (const ok of ["2026.12", "2026.06.18", "1999.01.01"]) {
+    for (const ok of ["2026.12", "2026.06.18", "1999.01.01", "2026.09.4"]) {
       expect(IsmVersion.safeParse(ok).success).toBe(true);
     }
-    for (const bad of ["2026", "2026.13", "2026.12.32", "v2026.12", "2026.1", "../2026.12"]) {
+    for (const bad of [
+      "2026",
+      "2026.13",
+      "2026.12.32",
+      "v2026.12",
+      "2026.1",
+      "../2026.12",
+      "2026.09.0",
+    ]) {
       expect(IsmVersion.safeParse(bad).success).toBe(false);
     }
   });
@@ -84,23 +93,44 @@ describe("ISM schemas", () => {
     expect(Control.safeParse({ ...control, extra: true }).success).toBe(false);
   });
 
-  test("a snapshot manifest names a baseline for every classification, by bare file name", () => {
-    const baselines = { NC: "nc.json", OS: "os.json", P: "p.json", S: "s.json", TS: "ts.json" };
+  test("a snapshot manifest pins every file by SHA-256 and names an https source", () => {
+    const pinned = (file: string) => ({ file, sha256: "a".repeat(64) });
+    const baselines = Object.fromEntries(
+      Classification.options.map((c) => [c, pinned(`${c.toLowerCase()}.json`)]),
+    );
     const manifest = {
       version: "2000.01",
       title: "Synthetic",
-      source: "Synthetic",
+      source: "https://synthetic.invalid/ism",
       licence: "Synthetic",
-      catalog: "catalog.json",
+      attribution: "Synthetic",
+      catalog: pinned("catalog.json"),
       baselines,
     };
-    expect(IsmSnapshotManifest.safeParse(manifest).success).toBe(true);
+    const parses = (value: object) => IsmSnapshotManifest.safeParse(value).success;
+    expect(parses(manifest)).toBe(true);
     const { TS: _dropped, ...missingTs } = baselines;
-    expect(IsmSnapshotManifest.safeParse({ ...manifest, baselines: missingTs }).success).toBe(
+    expect(parses({ ...manifest, baselines: missingTs })).toBe(false);
+    for (const file of ["../catalog.json", "sub/catalog.json", "catalog.xml", ".json"]) {
+      expect(parses({ ...manifest, catalog: pinned(file) })).toBe(false);
+    }
+    expect(parses({ ...manifest, catalog: "catalog.json" })).toBe(false);
+    expect(parses({ ...manifest, catalog: { file: "catalog.json", sha256: "A".repeat(64) } })).toBe(
       false,
     );
-    for (const catalog of ["../catalog.json", "sub/catalog.json", "catalog.xml", ".json"]) {
-      expect(IsmSnapshotManifest.safeParse({ ...manifest, catalog }).success).toBe(false);
+    for (const source of ["http://synthetic.invalid/ism", "synthetic", ""]) {
+      expect(parses({ ...manifest, source })).toBe(false);
+    }
+    const { attribution: _none, ...unattributed } = manifest;
+    expect(parses(unattributed)).toBe(false);
+  });
+
+  test("a scope reason is one line of the assessor's text", () => {
+    expect(ScopeReason.parse("  Synthetic: no wireless in the boundary. ")).toBe(
+      "Synthetic: no wireless in the boundary.",
+    );
+    for (const bad of ["", "   ", "two\nlines", "x".repeat(2001), "bidi \u202e text"]) {
+      expect(ScopeReason.safeParse(bad).success).toBe(false);
     }
   });
 });

@@ -7,11 +7,14 @@ import { z } from "zod";
 export const Classification = z.enum(["NC", "OS", "P", "S", "TS"]);
 export type Classification = z.infer<typeof Classification>;
 
-/** An ISM release as ASD dates it: `YYYY.MM` or `YYYY.MM.DD`, for example `2026.12`. */
+/**
+ * An ISM release as ASD versions it: `YYYY.MM` or `YYYY.MM.D`, for example `2026.12` or ASD's
+ * OSCAL release `2026.09.4`, whose day ASD writes without a leading zero (`2026.06.18` has two).
+ */
 export const IsmVersion = z
   .string()
   .regex(
-    /^\d{4}\.(?:0[1-9]|1[0-2])(?:\.(?:0[1-9]|[12]\d|3[01]))?$/,
+    /^\d{4}\.(?:0[1-9]|1[0-2])(?:\.(?:0?[1-9]|[12]\d|3[01]))?$/,
     "ISM version must be YYYY.MM or YYYY.MM.DD",
   );
 export type IsmVersion = z.infer<typeof IsmVersion>;
@@ -40,23 +43,6 @@ export const Control = z.strictObject({
   topic: z.string().min(1),
 });
 export type Control = z.infer<typeof Control>;
-
-/** A bare file name inside one snapshot folder: no folders, so it can never point elsewhere. */
-const SnapshotFileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/);
-
-/**
- * `snapshot.json`, the manifest of one bundled ISM release: where its OSCAL files came from and
- * which file holds the catalogue and each classification's baseline profile.
- */
-export const IsmSnapshotManifest = z.strictObject({
-  version: IsmVersion,
-  title: z.string().min(1),
-  source: z.string().min(1),
-  licence: z.string().min(1),
-  catalog: SnapshotFileName,
-  baselines: z.record(Classification, SnapshotFileName),
-});
-export type IsmSnapshotManifest = z.infer<typeof IsmSnapshotManifest>;
 
 /** `aa controls list --json`: the controls of one ISM release in scope for one classification. */
 export const ControlsListJson = z.strictObject({
