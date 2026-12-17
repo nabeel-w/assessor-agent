@@ -1,11 +1,13 @@
-import { currentScope, diffReleases, type IsmSource, listControls } from "@aa/controls";
+import { currentScope, diffReleases, type IsmSource, inScope, listControls } from "@aa/controls";
 import {
   aaError,
+  type Control,
   err,
   type IsmId,
   type IsmReleaseDiff,
   type IsmVersion,
   map,
+  ok,
   type Result,
   type ScopeListJson,
   ScopeMarkId,
@@ -83,4 +85,20 @@ export async function markScope(
   if (!audited.ok) return audited;
   const stored = await opened.store.insert(SCOPE_MARKS_TABLE, mark);
   return stored.ok ? scopeList(opened) : stored;
+}
+
+/**
+ * The controls the engagement assesses: the baseline of its pinned release for its
+ * classification, less the controls marked out of scope (FR-4), in baseline order.
+ */
+export async function scopedControls(
+  opened: OpenEngagement,
+  source: IsmSource,
+): Promise<Result<Control[]>> {
+  const { classification, ismVersion } = opened.manifest;
+  const baseline = listControls(source, { classification, pinned: ismVersion });
+  if (!baseline.ok) return baseline;
+  const marks = await opened.store.list(SCOPE_MARKS_TABLE);
+  if (!marks.ok) return marks;
+  return ok(inScope(baseline.value.controls, marks.value));
 }
