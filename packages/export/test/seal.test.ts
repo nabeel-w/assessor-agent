@@ -99,7 +99,7 @@ describe("sealing an engagement", () => {
     const engagement = await sealable([], {});
     const report = unwrap(await sealEngagement(engagement.input));
     expect(report).toMatchObject({ evidence: 0, exports: 0 });
-    expect(await readdir(engagement.out)).toEqual(["audit", "manifest.json"]);
+    expect((await readdir(engagement.out)).toSorted()).toEqual(["audit", "manifest.json"]);
     expect(unwrap(await verifySealedPack(engagement.out, engagement)).status).toBe("intact");
     unwrap(await engagement.store.close());
   });
