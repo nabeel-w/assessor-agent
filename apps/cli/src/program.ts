@@ -1,6 +1,7 @@
 import type { AssetReader } from "@aa/assets";
-import type { ClockPort, DigestPort, KeyStorePort } from "@aa/core";
+import type { ClockPort, DigestPort, KeyStorePort, Result } from "@aa/core";
 import { Command } from "@commander-js/extra-typings";
+import { registerAsk } from "#src/commands/ask.ts";
 import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
 import { registerDestroy } from "#src/commands/destroy.ts";
@@ -9,6 +10,7 @@ import { registerGaps } from "#src/commands/gaps.ts";
 import { registerIndex } from "#src/commands/index-rebuild.ts";
 import { registerIngest } from "#src/commands/ingest.ts";
 import { registerInit } from "#src/commands/init.ts";
+import { registerMap } from "#src/commands/map.ts";
 import { registerMemory } from "#src/commands/memory.ts";
 import { registerModel } from "#src/commands/model.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
@@ -19,6 +21,8 @@ import { registerSearch } from "#src/commands/search.ts";
 import { registerSupport } from "#src/commands/support.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
 import type { Env } from "#src/data-root.ts";
+import type { OpenEngagement } from "#src/engagement/session.ts";
+import type { ModelClient, ModelClientDeps } from "#src/model/client.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
 import { VERSION } from "#src/version.ts";
 import { productionDeps } from "#src/wiring.ts";
@@ -34,6 +38,11 @@ export interface ProgramDeps {
   readonly digest: DigestPort;
   /** argv that starts the parse worker (`aa __parse`) for the sandbox. */
   readonly parseCommand: readonly [string, ...string[]];
+  /** The engagement's chat model (`aa map`, `aa gaps`, `aa ask`); tests swap in a scripted one. */
+  readonly chatModel: (
+    engagement: OpenEngagement,
+    deps: ModelClientDeps,
+  ) => Promise<Result<ModelClient>>;
 }
 
 /** What a command gets: the program's dependencies and where warnings go. */
@@ -62,7 +71,9 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerSearch(program, deps);
   registerIndex(program, deps);
   registerRules(program, deps);
+  registerMap(program, deps);
   registerGaps(program, deps);
+  registerAsk(program, deps);
   registerRfi(program, deps);
   registerMemory(program, deps);
   registerAudit(program, deps);

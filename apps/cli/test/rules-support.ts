@@ -41,10 +41,13 @@ export const EXPECTED = [
   { documentId: "IRP-001", title: `Incident response plan ${CANARY}` },
 ];
 
-/** A new engagement with `PACK` ingested; `aa <command> … --engagement <id>` on it. */
-export async function rulesWorld() {
+/**
+ * A new engagement with `PACK` ingested, made with `aa init` and `initArgs`; `aa <command> …
+ * --engagement <id>` on it.
+ */
+export async function rulesWorld(...initArgs: string[]) {
   const world = await newWorld();
-  const { engagementId: id } = await world.init();
+  const { engagementId: id } = await world.init(...initArgs);
   const root = await evidencePack(PACK);
   const ingest = await world.run(["ingest", root, "--engagement", id, "--json"], {
     parseCommand: SOURCE,

@@ -1,5 +1,6 @@
 import {
   type AaError,
+  type AnswerDraft,
   type AuditActor,
   type AuditEvent,
   aaError,
@@ -111,9 +112,9 @@ export const MADE_UP: ProposalDraft = {
   citations: [{ chunkId: ChunkId.generate(), quote: "A quote of nothing stored here." }],
 };
 
-/** One scripted model turn: a draft, tool calls, or an error. */
+/** One scripted model turn: a draft (a proposal or an answer), tool calls, or an error. */
 export type Turn =
-  | { readonly draft: ProposalDraft }
+  | { readonly draft: ProposalDraft | AnswerDraft }
   | { readonly tools: readonly LlmToolCall[] }
   | {
       readonly error: AaError;

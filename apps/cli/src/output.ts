@@ -1,4 +1,5 @@
 import { type AaError, type AaErrorJson, exitCodeFor, type Result } from "@aa/core";
+import { excerptOf } from "@aa/search";
 
 /** The output options every command takes. */
 export interface OutputOptions {
@@ -57,3 +58,7 @@ export function writeResult<T>(
     options.json === true ? `${jsonText(result.value)}\n` : renderText(result.value),
   );
 }
+
+/** Client text on one terminal-safe line (`excerptOf`): for the text views, never logged. */
+export const shown = (text: string): string =>
+  text === "" ? "" : excerptOf(text, { start: 0, end: text.length });

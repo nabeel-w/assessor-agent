@@ -77,7 +77,7 @@ export async function raiseRequests(
     const stored = await loadRfis(opened.store);
     if (!stored.ok) return stored;
     const asked = new Set(stored.value.map((rfi) => rfi.question));
-    wanted = draftedRequests(run.value).filter((draft) => !asked.has(draft.question));
+    wanted = draftedRequests(run.value.rules).filter((draft) => !asked.has(draft.question));
   }
   const rfis: Rfi[] = wanted.map(({ question, ismIds }) => ({
     id: RfiId.generate(),

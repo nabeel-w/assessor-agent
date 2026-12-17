@@ -1,0 +1,61 @@
+import { answerQuestion } from "@aa/agent";
+import { type AskReport, aaError, ok, type Result } from "@aa/core";
+import type { Command } from "@commander-js/extra-typings";
+import { engagementAgent } from "#src/agent/engagement.ts";
+import { renderAskText } from "#src/agent/render.ts";
+import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
+import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
+import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
+import { reportError, writeResult } from "#src/output.ts";
+import type { CommandDeps } from "#src/program.ts";
+
+/** The longest question taken, in characters. */
+const MAX_QUESTION_CHARS = 2000;
+
+const BAD_QUESTION = aaError(
+  "USER_INVALID_ARGUMENT",
+  `Ask a question of 1 to ${MAX_QUESTION_CHARS} characters`,
+);
+
+async function ask(
+  opened: OpenEngagement,
+  deps: CommandDeps,
+  question: string,
+): Promise<Result<AskReport>> {
+  const agent = await engagementAgent(opened, deps);
+  if (!agent.ok) return agent;
+  const { port, endpoint } = agent.value.client;
+  const input = { llm: port, sources: agent.value.sources([]), model: endpoint.model };
+  const answer = await answerQuestion(input, question);
+  return answer.ok ? ok({ engagementId: opened.store.engagementId, ...answer.value }) : answer;
+}
+
+/**
+ * `aa ask <question...> --engagement <id> [--data-dir] [--json]` (P5-T4, FR-26): answers a
+ * free-form question from the engagement's evidence. The spans the evidence search finds go to
+ * the model as data; the answer is shown only when every quote it cites is verified word for word
+ * in its span (FR-21), and each quote is shown with its file. The model is never asked without
+ * evidence to answer from.
+ */
+export function registerAsk(program: Command, deps: CommandDeps): void {
+  program
+    .command("ask")
+    .description("answer a question from the engagement's evidence, with citations")
+    .argument("<question...>", "the question")
+    .requiredOption("--engagement <id>", ENGAGEMENT_HELP)
+    .option("--data-dir <path>", DATA_DIR_HELP)
+    .option("--json", JSON_HELP)
+    .action(async (words, options) => {
+      const question = words.join(" ").trim();
+      // Checked before the unlock, so a mistake costs no Argon2id unlock.
+      if (question === "" || question.length > MAX_QUESTION_CHARS) {
+        reportError(BAD_QUESTION, options);
+        return;
+      }
+      const dataRoot = dataRootFrom(options.dataDir, deps.env);
+      const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
+        ask(opened, deps, question),
+      );
+      writeResult(result, options, renderAskText);
+    });
+}

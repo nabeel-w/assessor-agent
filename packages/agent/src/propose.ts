@@ -50,7 +50,8 @@ export interface Proposed {
 /** The longest reply asked for: a proposal with a few citations. */
 const MAX_REPLY_TOKENS = 2048;
 
-const isSecurity = (error: AaError) => error.code.startsWith("SECURITY_");
+/** A security refusal (a hosted provider refused, say) ends the run; other model errors do not. */
+export const isSecurity = (error: AaError) => error.code.startsWith("SECURITY_");
 
 const NOT_A_DRAFT = aaError("INTERNAL_MODEL_REPLY_INVALID", "The reply is not a proposal");
 

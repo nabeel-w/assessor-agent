@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { AskReport, aaError, err, MapReport, ModelEndpoint, ok } from "@aa/core";
+import { throwingLlm } from "@aa/core/testing";
+import { type MockModelServer, mockModelServer } from "@aa/llm/testing";
+import type { ProgramDeps } from "#src/program.ts";
+import { MADE_UP_QUOTE, syntheticModel } from "./agent-support.ts";
+import { auditTrail, jsonErrorCode } from "./engagement-support.ts";
+import { gapsReport, rulesWorld } from "./rules-support.ts";
+
+/**
+ * `aa map`, `aa gaps` with the model and `aa ask` (P5-T4) on the rules commands' synthetic
+ * engagement, with the engagement's own model client calling the mock model server: every call
+ * goes through `@aa/llm`'s checks and is audited, and every quote shown is a verified span.
+ */
+let server: MockModelServer;
+beforeEach(() => {
+  server = mockModelServer();
+});
+afterEach(() => server.stop());
+
+const modelWorld = () => rulesWorld("--endpoint", server.baseUrl);
+const answer = (count: number, faithful = true) =>
+  server.script(...Array.from({ length: count }, () => syntheticModel(faithful)));
+
+const actions = async (world: Awaited<ReturnType<typeof modelWorld>>) =>
+  (await auditTrail(world.world, world.id)).map((entry) => entry.action);
+
+describe("aa map", () => {
+  test("records a cited proposal for each control asked, every call audited", async () => {
+    const setup = await modelWorld();
+    answer(2);
+    const run = await setup.aa("map", "--control", "ISM-9001", "--control", "ISM-9002", "--json");
+    expect(run.code).toBe(0);
+    const report = MapReport.parse(JSON.parse(run.stdout));
+    expect(report.proposals.map((p) => [p.ismId, p.status])).toEqual([
+      ["ISM-9001", "proposed"],
+      ["ISM-9002", "proposed"],
+    ]);
+    expect(report.proposals.some((p) => p.citations.length > 0)).toBe(true);
+    for (const proposal of report.proposals) {
+      expect(proposal.promptVersion as string).toBe("propose@1");
+      // Every citation kept is a span the guards found, quoted from the chunk's own text.
+      for (const span of proposal.citations) expect(span.quote).not.toBe(MADE_UP_QUOTE);
+    }
+    expect(report.engineRecord.at(-1)).toMatchObject({
+      step: "Control proposals",
+      engine: { kind: "model", model: "default", promptVersion: "propose@1" },
+      status: "done",
+    });
+    const trail = await actions(setup);
+    expect(trail.filter((a) => a === "model.called")).toHaveLength(server.requests.length);
+    expect(trail.filter((a) => a === "agent.proposed")).toHaveLength(2);
+
+    const text = await setup.aa("map", "--control", "ISM-9001");
+    expect(text.stdout).toContain("for the assessor to decide");
+  }, 60_000);
+
+  test("refuses a control outside the engagement's scope before any model call", async () => {
+    const setup = await modelWorld();
+    const run = await setup.aa("map", "--control", "ISM-0001", "--json");
+    expect(run.code).toBe(1);
+    expect(jsonErrorCode(run)).toBe("USER_NOT_FOUND");
+    expect(server.requests).toHaveLength(0);
+  }, 60_000);
+
+  test("a refused model provider stops it with exit 2 before the rules run", async () => {
+    const setup = await modelWorld();
+    const refused = aaError("SECURITY_HOSTED_PROVIDER_REFUSED", "Synthetic refusal");
+    const chatModel: ProgramDeps["chatModel"] = async () => err(refused);
+    const run = await setup.world.run(
+      ["map", "--engagement", setup.id, "--control", "ISM-9001", "--json"],
+      { chatModel },
+    );
+    expect(run.code).toBe(2);
+    expect(jsonErrorCode(run)).toBe("SECURITY_HOSTED_PROVIDER_REFUSED");
+    expect(await actions(setup)).not.toContain("rules.ran");
+  }, 60_000);
+});
+
+describe("aa gaps with the model", () => {
+  test("proposes, with citations, for the controls the top requests would resolve", async () => {
+    const setup = await modelWorld();
+    answer(2);
+    const run = await setup.aa("gaps", "--limit", "2", "--as-of", "2026-12-01", "--json");
+    expect(run.code).toBe(0);
+    const report = gapsReport(run.stdout);
+    expect(report.rulesOnly).toBe(false);
+    const ranked = [...new Set(report.requests.flatMap((r) => r.ismIds))];
+    expect(report.proposals?.map((p) => p.ismId)).toEqual(ranked.slice(0, 2));
+    expect(report.engineRecord.at(-1)).toMatchObject({ step: "Gap proposals", status: "done" });
+  }, 60_000);
+
+  test("--rules-only runs with the model client stubbed to throw, and never makes it", async () => {
+    const setup = await modelWorld();
+    const llm = throwingLlm();
+    let made = 0;
+    const endpoint = ModelEndpoint.parse({
+      provider: "llama-cpp",
+      baseUrl: server.baseUrl,
+      model: "synthetic-model",
+      apiKey: { from: "none" },
+    });
+    const chatModel: ProgramDeps["chatModel"] = async () => {
+      made += 1;
+      return ok({ port: llm, endpoint });
+    };
+    const run = await setup.world.run(
+      ["gaps", "--rules-only", "--engagement", setup.id, "--json"],
+      { chatModel },
+    );
+    expect(run.code).toBe(0);
+    const report = gapsReport(run.stdout);
+    expect(report.rulesOnly).toBe(true);
+    expect(report.proposals).toBeUndefined();
+    expect([made, llm.calls(), server.requests.length]).toEqual([0, 0, 0]);
+  }, 60_000);
+});
+
+describe("aa ask", () => {
+  test("answers with verified quotes and their files, or withholds an unverified answer", async () => {
+    const setup = await modelWorld();
+    answer(1);
+    const asked = await setup.aa("ask", "When", "is", "the", "policy", "review", "due?", "--json");
+    expect(asked.code).toBe(0);
+    const report = AskReport.parse(JSON.parse(asked.stdout));
+    expect(report).toMatchObject({ status: "answered", promptVersion: "ask@1" });
+    expect(report.citations.length).toBeGreaterThan(0);
+    expect(report.citations.map((c) => c.file)).toContain("evidence/policies/access.md");
+    answer(1);
+    const text = await setup.aa("ask", "When", "is", "the", "policy", "review", "due?");
+    expect(text.stdout).toContain("The synthetic evidence answers the question.");
+    expect(text.stdout).toContain("[evidence/policies/access.md]");
+
+    answer(2, false);
+    const withheld = await setup.aa("ask", "When", "is", "the", "policy", "review", "due?");
+    expect(withheld.code).toBe(0);
+    expect(withheld.stdout).toContain("withheld");
+    expect(withheld.stdout).not.toContain("The synthetic evidence answers");
+
+    const trail = await actions(setup);
+    expect(trail.filter((a) => a === "model.called")).toHaveLength(4);
+  }, 60_000);
+
+  test("asks nothing of the model when no evidence matches, and refuses an empty question", async () => {
+    const setup = await modelWorld();
+    const none = await setup.aa("ask", "Zyzzogeton", "quuxwibble?", "--json");
+    expect(none.code).toBe(0);
+    expect(AskReport.parse(JSON.parse(none.stdout)).status).toBe("no-evidence");
+    expect(server.requests).toHaveLength(0);
+    const empty = await setup.aa("ask", " ", "--json");
+    expect(empty.code).toBe(1);
+    expect(jsonErrorCode(empty)).toBe("USER_INVALID_ARGUMENT");
+  }, 60_000);
+});

@@ -6,17 +6,14 @@ import type {
   RulesExportFormat,
 } from "@aa/core";
 import { RULE_SETTING_TEXT } from "@aa/rules";
-import { excerptOf } from "@aa/search";
+import { proposalsText } from "#src/agent/render.ts";
+import { shown } from "#src/output.ts";
 
 /**
  * The text views of the rules commands. Questions, titles and details are client text: each is
  * shown on one line with every character that could break or reorder a terminal line replaced
  * (`excerptOf`), never logged.
  */
-
-/** Client text on one terminal-safe line. */
-export const shown = (text: string): string =>
-  text === "" ? "" : excerptOf(text, { start: 0, end: text.length });
 
 const EXPORTED: Readonly<Record<RulesExportFormat, string>> = {
   markdown: "Wrote the Markdown view to the --out file.\n",
@@ -37,15 +34,20 @@ function outputLine(output: RuleOutputJson): string {
   return `  ${name}: ${plural(output.rows.length, "row")}, ${plural(output.findings.length, "finding")}\n`;
 }
 
-/** `aa gaps --rules-only`: each rule's counts, then the requests drafted from the gaps, ranked. */
+/**
+ * `aa gaps`: each rule's counts, then the requests drafted from the gaps, ranked, then the
+ * proposals for the gaps' controls when the model step ran.
+ */
 export function renderGapsText(report: GapsReport): string {
-  const lines = [`Rules run on engagement ${report.engagementId} (rules only, no model):\n`];
+  const mode = report.rulesOnly ? " (rules only, no model)" : "";
+  const lines = [`Rules run on engagement ${report.engagementId}${mode}:\n`];
   lines.push(...report.outputs.map(outputLine));
   lines.push(`\n${plural(report.requests.length, "request")} drafted from the gaps:\n`);
   for (const request of report.requests) {
     const controls = request.ismIds.length === 0 ? "no control linked" : request.ismIds.join(", ");
     lines.push(`${String(request.rank).padStart(4)}. ${shown(request.question)} (${controls})\n`);
   }
+  if (report.proposals !== undefined) lines.push(proposalsText(report.proposals));
   lines.push(exportedLine(report.exported));
   return lines.join("");
 }

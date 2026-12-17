@@ -3,15 +3,17 @@
  * proposals it records (P5-T3). `assessControl` runs gather, propose, verify and record for one
  * control and returns the `Proposal` it recorded; `proposeAndVerify` is the propose-verify-retry
  * step on its own (the evaluation suite runs it without tools); `engagementSources` binds what the
- * loop reads to one unlocked engagement.
+ * loop reads to one unlocked engagement; `answerQuestion` answers a question over the evidence
+ * with verified citations (`aa ask`, P5-T4).
  */
+export { type AskInput, answerQuestion } from "#src/ask.ts";
 export {
   type AgentLoop,
   assessControl,
   assessControls,
   SPANS_PER_CONTROL,
 } from "#src/loop.ts";
-export { PROPOSE_PROMPT, parsePrompt, type VersionedPrompt } from "#src/prompts.ts";
+export { ASK_PROMPT, PROPOSE_PROMPT, parsePrompt, type VersionedPrompt } from "#src/prompts.ts";
 export { type Proposed, type ProposeStep, proposeAndVerify } from "#src/propose.ts";
 export { type Sent, sentTracker } from "#src/sent.ts";
 export {

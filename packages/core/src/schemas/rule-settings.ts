@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { EngagementId, RuleSettingsId } from "#src/ids.ts";
+import { Proposal } from "#src/schemas/agent.ts";
 import { RuleId } from "#src/schemas/assessment.ts";
 import { ExpectedDocument, PlainDate } from "#src/schemas/eval-labels.ts";
 import {
@@ -61,7 +62,7 @@ export const RuleSettingsReport = z.strictObject({
 export type RuleSettingsReport = z.infer<typeof RuleSettingsReport>;
 
 /** The commands that run the rules (P3-T5), as the audit log names them. */
-export const RulesTask = z.enum(["gaps", "rfi"]);
+export const RulesTask = z.enum(["gaps", "rfi", "map"]);
 export type RulesTask = z.infer<typeof RulesTask>;
 
 /** The views an export writes where the assessor points `--out`. */
@@ -80,15 +81,18 @@ export const RuleOutputJson = z.strictObject({
 export type RuleOutputJson = z.infer<typeof RuleOutputJson>;
 
 /**
- * `aa gaps --rules-only --json` (P3-T5; FR-25, FR-50): every rule's output, the requests drafted
- * from the gaps, and the engine record; `exported` when `--out` wrote a view.
+ * `aa gaps --json` (P3-T5, P5-T4; FR-24, FR-25, FR-50): every rule's output, the requests drafted
+ * from the gaps, and the engine record; `exported` when `--out` wrote a view. Without
+ * `--rules-only`, `proposals` holds what the agent loop recorded for the controls the requests
+ * would resolve, each with its verified citations.
  */
 export const GapsReport = z.strictObject({
   engagementId: EngagementId,
-  rulesOnly: z.literal(true),
+  rulesOnly: z.boolean(),
   outputs: z.array(RuleOutputJson),
   requests: z.array(GapRequestRow),
   engineRecord: z.array(EngineLogRow),
+  proposals: z.array(Proposal).optional(),
   exported: RulesExportFormat.optional(),
 });
 export type GapsReport = z.infer<typeof GapsReport>;
