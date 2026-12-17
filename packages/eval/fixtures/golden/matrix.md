@@ -5,6 +5,7 @@ Controls: ISM-0041, ISM-0043, ISM-0123, ISM-0252, ISM-0428, ISM-0430, ISM-0580, 
 |  | baseline | candidate |
 |---|---|---|
 | Tier | laptop | gpu-server |
+| Provider | llama-cpp | vllm |
 | Model | synthetic-model-a | synthetic-model-b |
 | Server version | llama-server b9000 | not reported |
 | Prompt versions | propose 1.0.0 | propose 1.1.0, repair 1.0.0 |

@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type AuditLog, createAuditLog } from "@aa/audit";
 import {
   aaError,
@@ -112,4 +115,26 @@ export async function packEngagement(
     claimMediaType: mediaTypeForName,
   });
   return ingested.ok ? created : ingested;
+}
+
+/**
+ * Runs `use` on a fresh pack engagement in a temporary folder of its own, which is closed, locked
+ * and removed afterwards whatever happens.
+ */
+export async function withPackEngagement<T>(
+  labels: EvalLabels,
+  endpoint: string,
+  use: (engagement: PackEngagement) => Promise<Result<T>>,
+): Promise<Result<T>> {
+  const dataRoot = await mkdtemp(join(tmpdir(), "aa-eval-matrix-"));
+  const engagement = await packEngagement(dataRoot, labels, endpoint);
+  try {
+    return engagement.ok ? await use(engagement.value) : engagement;
+  } finally {
+    if (engagement.ok) {
+      await engagement.value.store.close();
+      engagement.value.session.lock();
+    }
+    await rm(dataRoot, { recursive: true, force: true });
+  }
 }

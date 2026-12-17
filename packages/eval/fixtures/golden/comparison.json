@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "base": {
     "label": "baseline",
+    "provider": "llama-cpp",
     "model": "synthetic-model-a",
     "serverVersion": "llama-server b9000",
     "promptVersions": {
@@ -11,6 +12,7 @@
   },
   "head": {
     "label": "candidate",
+    "provider": "vllm",
     "model": "synthetic-model-b",
     "serverVersion": null,
     "promptVersions": {

@@ -5,6 +5,7 @@ import { passingGuards } from "./support/runs.ts";
 
 const info: EvalRunInfo = {
   label: "unit",
+  provider: "llama-cpp",
   model: "stub",
   serverVersion: null,
   promptVersions: { propose: "stub@1" },

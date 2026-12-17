@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "run": {
     "label": "baseline",
+    "provider": "llama-cpp",
     "model": "synthetic-model-a",
     "serverVersion": "llama-server b9000",
     "promptVersions": {

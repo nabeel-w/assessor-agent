@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ModelProvider } from "#src/constants.ts";
 import { GuardCheck, ProposalStatus } from "#src/schemas/agent.ts";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { PackPath, RuleFindingKind } from "#src/schemas/eval-labels.ts";
@@ -50,16 +51,24 @@ export const EvalFinding = z.strictObject({
 export type EvalFinding = z.infer<typeof EvalFinding>;
 
 /**
- * What made the run: the model (null for a rules-only run), the version its server reported
- * (null when it reported none) and the version of every prompt used, by prompt name.
+ * What made the run: the model and the provider id that served it (both null for a rules-only
+ * run; Amendment A1, so a hosted model's results are told apart from a local one's), the version
+ * its server reported (null when it reported none) and the version of every prompt used, by
+ * prompt name.
  */
-export const EvalRunInfo = z.strictObject({
-  label: z.string().min(1).max(100),
-  model: z.string().min(1).max(200).nullable(),
-  serverVersion: z.string().min(1).max(200).nullable(),
-  promptVersions: z.record(z.string().min(1).max(100), z.string().min(1).max(50)),
-  startedAt: IsoInstant,
-});
+export const EvalRunInfo = z
+  .strictObject({
+    label: z.string().min(1).max(100),
+    provider: ModelProvider.nullable(),
+    model: z.string().min(1).max(200).nullable(),
+    serverVersion: z.string().min(1).max(200).nullable(),
+    promptVersions: z.record(z.string().min(1).max(100), z.string().min(1).max(50)),
+    startedAt: IsoInstant,
+  })
+  .refine(
+    (info) => (info.provider === null) === (info.model === null),
+    "a run names its provider exactly when it names a model",
+  );
 export type EvalRunInfo = z.infer<typeof EvalRunInfo>;
 
 /**

@@ -92,6 +92,7 @@ export function stubRunPlan(pack: PackRun, ids: readonly IsmId[], subset: boolea
   return {
     info: {
       label: subset ? "smoke (stub model)" : "full suite (stub model)",
+      provider: "llama-cpp",
       model: "stub",
       serverVersion: null,
       promptVersions: { propose: "stub@1" },

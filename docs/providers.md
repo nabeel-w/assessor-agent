@@ -239,6 +239,19 @@ Common refusals:
 | The OS keychain is not available; name an environment variable that holds the API key instead | 3 | Use `--key-env` |
 | Could not connect to the model server | 3 | Start the server, or check the base URL |
 
+## Evaluating a hosted model
+
+The model matrix (`bun run eval:matrix`, in the repo) runs a model on the synthetic evaluation
+pack, which is an NC engagement, so any hosted provider can be evaluated with `"allowHosted": true`
+in the matrix file and the key in an environment variable the entry names. Each run records the
+provider id, the model id, the version the server reported and the prompt version, and the
+comparison table shows them per entry. `packages/eval/matrices/gemini.json` is the example.
+
+The project's own CI calls only Gemini, from the `Evaluation (Gemini)` workflow (by hand or
+weekly). Every other provider is covered offline, with scripted replies: the egress test in
+`packages/eval/test/matrix/egress.test.ts` checks that each entry's requests go only to its own
+provider's host over https with its own key, and that an OS engagement sends nothing.
+
 ## Subscription logins are not supported
 
 Consumer chat subscriptions, such as ChatGPT Plus or Pro and Google Antigravity, cannot be used
