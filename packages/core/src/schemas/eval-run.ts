@@ -1,8 +1,8 @@
 import { z } from "zod";
+import { GuardCheck, ProposalStatus } from "#src/schemas/agent.ts";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { PackPath, RuleFindingKind } from "#src/schemas/eval-labels.ts";
 import { IsmId } from "#src/schemas/ism.ts";
-import { GuardName } from "#src/schemas/proposal.ts";
 import { Count, IsoInstant } from "#src/schemas/records.ts";
 
 /**
@@ -12,27 +12,12 @@ import { Count, IsoInstant } from "#src/schemas/records.ts";
  * citation names a pack file by its path, so a runner maps its span ids back to pack paths.
  */
 
-/** One guard's verdict on one attempt at a proposal; a failed first attempt is retried once. */
-export const GuardCheck = z.strictObject({
-  guard: GuardName,
-  attempt: z.int().min(1).max(2),
-  passed: z.boolean(),
-});
-export type GuardCheck = z.infer<typeof GuardCheck>;
-
 /** A quote a proposal cites, by the pack file it says the quote is in. */
 export const EvalCitation = z.strictObject({
   path: PackPath,
   quote: z.string().min(1).max(4000),
 });
 export type EvalCitation = z.infer<typeof EvalCitation>;
-
-/**
- * How the loop ended for one control: a recorded proposal, a proposal that still failed its
- * guards after the retry (marked for the assessor), or no proposal at all (a model or run error).
- */
-export const ControlRunStatus = z.enum(["proposed", "needs-assessor", "failed"]);
-export type ControlRunStatus = z.infer<typeof ControlRunStatus>;
 
 /**
  * The run's result for one control. `outcome` is the last proposal's, absent only when the
@@ -42,7 +27,7 @@ export type ControlRunStatus = z.infer<typeof ControlRunStatus>;
 export const ControlRunResult = z
   .strictObject({
     ismId: IsmId,
-    status: ControlRunStatus,
+    status: ProposalStatus,
     outcome: AssessmentOutcome.optional(),
     quality: EvidenceQuality.optional(),
     citations: z.array(EvalCitation),

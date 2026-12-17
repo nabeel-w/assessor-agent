@@ -77,13 +77,13 @@ describe("proposeControl", () => {
     const { step, requests } = recorded({ draft: good, firstDraft: madeUp });
     const result = await propose(step);
     expect(result.status).toBe("proposed");
-    expect(result.guards.filter((g) => !g.passed)).toEqual([
+    expect(result.guards.filter((g) => !g.passed)).toMatchObject([
       { guard: "citation-exists", attempt: 1, passed: false },
     ]);
     expect(result.guards.filter((g) => g.attempt === 2).every((g) => g.passed)).toBe(true);
     const feedback = requests[1]?.at(-1);
     expect(feedback?.role).toBe("user");
-    expect(feedback?.content).toStartWith("citation-exists: Citation 2");
+    expect(feedback?.content).toContain("\ncitation-exists: Citation 2");
   });
 
   test("a draft that fails again is left for the assessor, without the unfindable citation", async () => {

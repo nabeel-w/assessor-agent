@@ -4,7 +4,7 @@ import { loadRuleInput, type RuleContext, type RuleInput, saveSettings } from "@
 import type { EngagementStore } from "@aa/store";
 import { tempDataRoot, unwrap } from "@aa/store/testing";
 import { readLabels } from "#src/index.ts";
-import { EVAL_ISM_VERSION, packEngagement } from "#src/matrix/engagement.ts";
+import { EVAL_ISM_VERSION, type PackEngagement, packEngagement } from "#src/matrix/engagement.ts";
 import { LABELS_DIR } from "../support/pack/fixtures.ts";
 
 /**
@@ -23,6 +23,8 @@ export interface PackRun {
   readonly input: RuleInput;
   /** The engagement, unlocked, for tests that store more (the RFI log). */
   readonly store: EngagementStore;
+  /** Its session and open audit log, for tests that search or audit (the agent loop). */
+  readonly engagement: PackEngagement;
   /** The context `input` was loaded with: the synthetic pinned release. */
   readonly context: RuleContext;
 }
@@ -40,5 +42,5 @@ export async function ingestPack(): Promise<PackRun> {
   );
   const context: RuleContext = { coverage: { release, classification } };
   const input = unwrap(await loadRuleInput(engagement.store, context));
-  return { labels, input, store: engagement.store, context };
+  return { labels, input, store: engagement.store, engagement, context };
 }

@@ -9,4 +9,5 @@ export * from "#src/hosted-policy.ts";
 export { DEFAULT_PARALLEL } from "#src/limiter.ts";
 export * from "#src/provider-hosts.ts";
 export * from "#src/provider-registry.ts";
+export { unfenced } from "#src/structured.ts";
 export { MAX_RESPONSE_BYTES } from "#src/transport.ts";

@@ -20,6 +20,7 @@ export {
   sameHeader,
   unitVector,
 } from "@aa/vector";
+export { type EvidenceEmbedding, evidenceSearch, type SearchEvidence } from "#src/evidence.ts";
 export { EXCERPT_CONTEXT, excerptOf } from "#src/excerpt.ts";
 export { hybridSearch } from "#src/hybrid.ts";
 export {
@@ -29,7 +30,7 @@ export {
   openKeywordIndex,
   type SyncOptions,
 } from "#src/keyword-index.ts";
-export { type KeywordQuery, parseQuery, queryTokens } from "#src/query.ts";
+export { anyWordQuery, type KeywordQuery, parseQuery, queryTokens } from "#src/query.ts";
 export { searchHit } from "#src/report.ts";
 export { type Fused, fuseRanks, RRF_K } from "#src/rrf.ts";
 export { matchText, type TextMatch } from "#src/spans.ts";
