@@ -594,8 +594,8 @@ If you hit a guardrail, stop and report instead of working around it.
 ### F. Open items for humans
 
 - Confirm the verify items in Phase 0 (P0-T5) before Phase 1 starts.
-- Choose the assessor adviser and the security owner; both appear in `CODEOWNERS`.
-- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document.
+- Choose the assessor adviser and the security owner; both appear in `CODEOWNERS`. *Named 17 December 2026: @nabeel-w holds both roles.*
+- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161).*
 - Decide whether to fund a self-hosted GPU runner for nightly evaluation.
 - One package fact came from research rather than our own test: the reported critical advisory against exceljs. It does not change the choice (hucre), but confirm it before citing it to anyone.
 
