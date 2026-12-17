@@ -48,7 +48,7 @@ function fileViolations(file: SourceFile, patterns: readonly BannedPattern[]): V
       !(p.productOnly && file.area === "test"),
   );
   if (active.length === 0) return [];
-  const views = lex(file.text);
+  const views = lex(file.text, { jsx: /\.[jt]sx$/i.test(file.path) });
   const refs = extractImports(file.text);
   const bunUses = bunApiUses(file.text, views, refs);
   const found = new Map<string, Violation>();

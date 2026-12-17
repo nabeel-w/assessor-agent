@@ -136,4 +136,31 @@ describe("check:network", () => {
     const report = checkNetwork(repoWith({ "apps/cli/src/bad.ts": "fetch(update);\n" }));
     expect(rulesOf(report)).toEqual(["network/fetch"]);
   });
+
+  test("ignores JSX text with banned words, lone backticks, </Tag>, i++ / 2, typeof fetch, and destructured { fetch } params", () => {
+    const report = checkNetwork(
+      repoWith({
+        "packages/ui/src/View.tsx": [
+          "export function View({ fetch }: { fetch?: () => void }) {",
+          "  let i = 2; const n = i++ / 2;",
+          "  const hasFetch = typeof fetch === 'function';",
+          "  return <><Text>Could not fetch…</Text><Text>subtle `tick`</Text><Text>Run aa eval…</Text></>;",
+          "}",
+        ].join("\n"),
+      }),
+    );
+    expect(report.violations).toEqual([]);
+  });
+
+  test.each([
+    ["const B = Bun; B.serve({ port: 3000 });", "network/bun-api"],
+    ["const { nested: { x }, serve } = Bun;", "network/bun-api"],
+    ["const vals = Object.values(Bun);", "network/bun-api"],
+    ['require("bun").serve({ port: 3000 });', "network/bun-api"],
+    ['(await import("bun")).serve({ port: 3000 });', "network/bun-api"],
+    ['import("bun").then((b) => b.serve({ port: 3000 }));', "network/bun-api"],
+    ['export * as B from "bun";', "network/bun-api"],
+  ])("flags Bun-namespace aliasing form %s", (code, rule) => {
+    expect(rulesOf(planted(code))).toEqual([rule]);
+  });
 });

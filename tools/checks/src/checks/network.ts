@@ -38,7 +38,7 @@ export const NETWORK_PATTERNS: readonly BannedPattern[] = [
     rule: "network/fetch",
     message: "fetch is only allowed in packages/llm",
     token: new RegExp(
-      `${valueUse("fetch")}|\\b(?:globalThis|window|self)\\s*\\??\\.\\s*fetch\\b`,
+      String.raw`(?<!\btypeof\s+)(?<!\b(?:function\s+[A-Za-z_$][\w$]*|\bconst\s+[A-Za-z_$][\w$]*\s*=)?\s*\(\s*\{\s*)(?:${valueUse("fetch")})|\b(?:globalThis|window|self)\s*\??\.\s*fetch\b`,
       "g",
     ),
   }),

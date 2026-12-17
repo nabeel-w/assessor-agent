@@ -50,12 +50,21 @@ function sameMap(
   return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 
+const FORBIDDEN_ROOT_FIELDS = ["overrides", "resolutions", "patchedDependencies"] as const;
+
 function rootViolations(root: Manifest): Violation[] {
   const out: Violation[] = [];
   for (const field of [...APPROVED_FIELDS, "engines"] as const) {
     if (!sameMap(stringMap(root, field), APPROVED_MANIFEST[field])) {
       out.push(
         violation(root.path, "approved-deps/root", `${field} must equal the approved list exactly`),
+      );
+    }
+  }
+  for (const field of FORBIDDEN_ROOT_FIELDS) {
+    if (root.data && Object.hasOwn(root.data, field)) {
+      out.push(
+        violation(root.path, "approved-deps/root", `${field} is not allowed`),
       );
     }
   }

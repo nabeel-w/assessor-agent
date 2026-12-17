@@ -83,4 +83,21 @@ describe("check:approved-deps", () => {
       APPROVED_VERSIONS.get("commander"),
     );
   });
+
+  test("fails when root package.json defines overrides, resolutions, or patchedDependencies", () => {
+    const report = checkApprovedDeps(
+      repoWith({
+        "package.json": rootWith({
+          overrides: { zod: "4.6.7" },
+          resolutions: { zod: "4.6.7" },
+          patchedDependencies: { zod: "patches/zod.patch" },
+        }),
+      }),
+    );
+    expect(rulesOf(report)).toEqual([
+      "approved-deps/root",
+      "approved-deps/root",
+      "approved-deps/root",
+    ]);
+  });
 });
