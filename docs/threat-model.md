@@ -275,6 +275,14 @@ Job Object) are a later, separately approved step (BUILD-SPEC, Parser isolation)
   provider's host, over https, with its own key, and an OS engagement sends nothing to any hosted
   provider, refused before every call (`packages/eval/test/matrix/egress.test.ts`). Only Gemini is
   ever called live, by the evaluation workflow on `main` (owner decision on #110).
+- CI-only network access for GPU tuning (`.github/workflows/gpu-tune.yml`, #163; not product code,
+  never run by a pull request). The GitHub runner installs the Modal client from
+  `.github/gpu-tune/requirements.txt`, every package pinned by version and wheel hash, and calls
+  Modal's API with the token in the `runner` environment. Modal's containers reach ghcr.io (the
+  llama.cpp CUDA image, pinned by digest), GitHub releases (Bun, checked by SHA-256), the npm
+  registry (`bun install --frozen-lockfile`) and Hugging Face (model files at a fixed commit, each
+  checked by SHA-256 on every run). `llama-server` binds to 127.0.0.1 and `aa`'s evaluation sends
+  only the bundled synthetic pack (`docs/gpu-tuning.md`).
 - `aa doctor --engagement <id>` (P6-T4) probes the engagement's chat and embeddings endpoints
   with one `GET models` each, with no key and no evidence, through the same allow-list and
   transport as a model call, so a certificate this machine does not trust fails the check. With

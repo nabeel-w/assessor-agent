@@ -15,8 +15,9 @@
 #   it refuses any pack but the bundled synthetic one, the only evidence sent to Modal.
 # - Modal's free Starter credit stops work when it is used up rather than charging a card.
 #
-# The Modal client is CI tooling only, installed here at a pinned version; it is not a dependency
-# of any package or of the shipped binary.
+# The Modal client is CI tooling only, installed here from .github/gpu-tune/requirements.txt with
+# every package pinned by version and wheel hash; it is not a dependency of any package or of the
+# shipped binary.
 name: GPU tuning (Modal)
 
 on:
@@ -46,9 +47,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  MODAL_VERSION: "1.7.1"
-
 jobs:
   tune:
     name: tune ${{ inputs.tier }} on Modal
@@ -75,8 +73,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      # Exact versions and wheel hashes only; nothing built from source.
       - name: install the Modal client
-        run: python -m pip install --disable-pip-version-check "modal==$MODAL_VERSION"
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: \
+            -r .github/gpu-tune/requirements.txt
       # Dry run here, then the download on a CPU container, then the GPU run (see the script).
       - name: tune on Modal
         env:

@@ -72,6 +72,23 @@ models are reviewed and pinned in git:
   embeddings; `weak-laptop` runs keyword search alone. Use `qwen3-embedding-0.6b` as the name, as
   `local-tiers.json` and the search index expect.
 
+### Suggested first candidates (not yet in `candidates.json`)
+
+One per tier, all Apache-2.0, chosen to fit the tier's memory and the default GPU. They go into
+`candidates.json` only once their commit and SHA-256 have been read off Hugging Face, and their
+defaults stay `provisional` until a recorded run justifies them.
+
+| Tier | Repository | File | Size | Default GPU |
+|---|---|---|---|---|
+| weak-laptop | `Qwen/Qwen3-4B-GGUF` | `Qwen3-4B-Q4_K_M.gguf` | 2.5 GB | L4 |
+| laptop | `ggml-org/gpt-oss-20b-GGUF` | `gpt-oss-20b-MXFP4.gguf` | 12.1 GB | L40S (an L4 also fits) |
+| gpu-server | `ggml-org/gpt-oss-120b-GGUF` | `gpt-oss-120b-MXFP4.gguf` | 63.4 GB | A100-80GB |
+| embeddings | `Qwen/Qwen3-Embedding-0.6B-GGUF` | `Qwen3-Embedding-0.6B-Q8_0.gguf` | about 0.6 GB | with the tier |
+
+The gpu-server pick with the embedding server comes to about 70 GiB with the per-server room
+below, inside an A100-80GB. Very large models, such as GLM-5.4 at about 750B parameters, fit no
+local tier; a hosted model is evaluated like Gemini instead.
+
 All of a tier's candidates are loaded on the GPU at once, so their files plus about 3 GiB each must
 fit in the GPU's memory; the run stops before the GPU starts if they don't.
 
