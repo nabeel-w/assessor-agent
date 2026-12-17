@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "allowHosted": true,
+  "entries": [
+    {
+      "label": "gemini",
+      "tier": "hosted",
+      "chat": {
+        "provider": "gemini",
+        "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+        "model": "gemini-3.1-flash-lite",
+        "apiKey": { "from": "env", "variable": "GEMINI_API_KEY" }
+      },
+      "embeddings": null,
+      "minCallIntervalMs": 6000
+    }
+  ]
+}

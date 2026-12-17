@@ -25,6 +25,7 @@
     "check": "bun tools/checks/src/cli.ts all",
     "verify": "bun run typecheck && bun run lint && bun run test && bun run check",
     "aa": "bun apps/cli/src/main.ts",
+    "eval:matrix": "bun packages/eval/src/matrix/cli.ts",
     "build:host": "bun tools/build/src/build.ts --host",
     "build:all": "bun tools/build/src/build.ts --all",
     "build:target": "bun tools/build/src/build.ts --target",

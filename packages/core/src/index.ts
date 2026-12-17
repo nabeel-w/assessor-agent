@@ -25,6 +25,7 @@ export * from "#src/schemas/doctor.ts";
 export * from "#src/schemas/document-set.ts";
 export * from "#src/schemas/engagement.ts";
 export * from "#src/schemas/eval-labels.ts";
+export * from "#src/schemas/eval-matrix.ts";
 export * from "#src/schemas/eval-report.ts";
 export * from "#src/schemas/eval-run.ts";
 export * from "#src/schemas/export-checks.ts";
