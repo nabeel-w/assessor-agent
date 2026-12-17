@@ -6,6 +6,7 @@ import { detectLibc } from "#src/doctor/libc.ts";
 import { runDoctor } from "#src/doctor/run.ts";
 import { JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
+import type { CommandDeps } from "#src/program.ts";
 import { readCrashReports } from "#src/support/crash-store.ts";
 import { processHost } from "#src/support/host-facts.ts";
 import { buildSupportReport, renderSupportMarkdown } from "#src/support/issue-report.ts";
@@ -20,7 +21,7 @@ const OUT_FAILED = aaError("INTERNAL_IO", "could not write the --out file");
  * reports) and prints it, or saves it where the user says. It never sends anything: the user reads
  * it and pastes it into an issue themselves.
  */
-export function registerSupport(program: Command): void {
+export function registerSupport(program: Command, deps: CommandDeps): void {
   program
     .command("support")
     .description("prepare an issue report with no client data; nothing is sent")
@@ -28,12 +29,13 @@ export function registerSupport(program: Command): void {
     .option("--json", JSON_HELP)
     .option("--data-dir <path>", DATA_DIR_HELP)
     .action(async (options) => {
-      const doctor = await runDoctor(true);
+      const dataRoot = dataRootFrom(options.dataDir, process.env);
+      const doctor = await runDoctor({ offline: true, keyStore: deps.keyStore, dataRoot });
       const report = buildSupportReport({
         host: processHost(VERSION),
         libc: detectLibc(process.platform),
         checks: doctor.checks,
-        crashes: readCrashReports(dataRootFrom(options.dataDir, process.env)),
+        crashes: readCrashReports(dataRoot),
       });
       if (options.out === undefined) {
         writeResult(ok(report), options, renderSupportMarkdown);

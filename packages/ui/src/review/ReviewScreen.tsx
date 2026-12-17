@@ -29,6 +29,10 @@ export interface ReviewScreenProps {
   /** False with NO_COLOR or without a colour terminal: no colour or inverse at all. */
   readonly color: boolean;
   readonly onDecide: DecideHandler;
+  /** Called on every key, so the idle lock's wait starts again. */
+  readonly onActivity?: () => void;
+  /** Aborted when the engagement locks (the idle lock fired): the screen then closes. */
+  readonly locked?: AbortSignal;
 }
 
 /** Ink's key, as the screen's pure key handling reads it. */
@@ -81,7 +85,14 @@ function header(title: string, state: ReviewState): string {
  * proposal, decision and highlighted evidence on the right. Every accept, edit and reject goes to
  * `onDecide`, which records it; the screen only shows what was recorded.
  */
-export function ReviewScreen({ title, items, color, onDecide }: ReviewScreenProps) {
+export function ReviewScreen({
+  title,
+  items,
+  color,
+  onDecide,
+  onActivity,
+  locked,
+}: ReviewScreenProps) {
   const { exit } = useApp();
   const { rows, columns } = useWindowSize();
   const height = Math.max(3, rows - CHROME_ROWS);
@@ -96,7 +107,16 @@ export function ReviewScreen({ title, items, color, onDecide }: ReviewScreenProp
     if (current.current.height !== height) apply(resized(current.current, height));
   });
 
+  useEffect(() => {
+    if (locked === undefined) return;
+    if (locked.aborted) return void exit();
+    const close = () => exit();
+    locked.addEventListener("abort", close, { once: true });
+    return () => locked.removeEventListener("abort", close);
+  }, [locked, exit]);
+
   useInput((input, key) => {
+    onActivity?.();
     const step = pressKey(current.current, keyPressOf(input, key));
     apply(step.state);
     if (step.intent?.kind === "quit") exit();

@@ -1,12 +1,11 @@
 # Threat model
 
-2026-12-17 · P6-T5 (#57)
+2026-12-17 · P6-T5 (#57), updated for P6-T3 (#55), A1-T5 (#69) and P6-T4 (#56)
 
 This document says what Assessor Agent (`aa`) protects, from whom, how, and what it does not
 protect. It is written for the security owner, the IRAP adviser and reviewers, and describes the
 code on `staging` as of this date. Each control names the package or file that implements it, so
-a reviewer can check the claim. Two pieces still being built are marked **Planned** with their
-issue: the signed manifest from `aa seal` (P6-T3, #55) and the hardening pass (P6-T4, #56).
+a reviewer can check the claim. Work still open is named with its issue where it comes up.
 
 The user-facing summary is [`security-notes.md`](security-notes.md). The contract that the code
 implements is the "Data security and encryption specification" in
@@ -22,7 +21,7 @@ it meets any ISM control. It describes design intent and the checks that test it
 |---|---|---|
 | Client evidence and everything derived from it: copies, extracted text, original file names and paths, file hashes, chunks, search tokens, vectors, memory items, proposals, decisions, RFIs, audit payloads | The engagement folder under the data root | Confidential to the assessed organisation; may be OFFICIAL: Sensitive or classified |
 | Keys and secrets: the data key (DK) and its subkeys, the keychain KEK, the passphrase, the recovery code, the audit signing key, model API keys | Memory while unlocked; wrapped in `engagement.toml`; the OS keychain; with the assessor | Whoever holds them can read or forge the above |
-| The integrity of the record: the audit trail, and (planned) the sealed export | `db.sqlite` (`audit_log` table), `audit/seal.json` | The assessor must be able to show what was done and that it was not changed afterwards |
+| The integrity of the record: the audit trail and the sealed pack from `aa seal` | `db.sqlite` (`audit_log` table), `audit/seal.json`, the pack's signed `manifest.json` | The assessor must be able to show what was done and that it was not changed afterwards |
 | The assessor's judgement | Decisions in the store | The model only proposes; a human sets every outcome (principle P4) |
 
 ## 2. Trust boundaries
@@ -178,8 +177,13 @@ Accepted leakage, which a person with a copy of the folder can learn without a k
   names (engagement ids) and the data root's location.
 - That the engagement uses `aa`, its classification and ISM version.
 
-**Planned (P6-T4, #56)**: `aa doctor` checks disk permissions and SQLite features. Not yet done:
-the spec's refusal to create an engagement on a Windows network share without
+`aa doctor` (P6-T4) checks that this SQLite takes every setting the engagement database needs
+(`secure_delete`, `temp_store=MEMORY`, `trusted_schema` off, foreign keys) and enforces STRICT
+tables, in an in-memory database; and that no folder or file under the data root has a group or
+other permission bit (POSIX; links are not followed; Windows is skipped and relies on the
+profile's inherited ACL). It reports a wide path and does not change it; the store narrows an
+engagement's own files each time it opens them (`packages/store/src/host-check.ts`,
+`apps/cli/src/doctor/host-checks.ts`). Not yet done: the spec's refusal to create an engagement on a Windows network share without
 `--allow-network-share` is not implemented. Rows in tables other than the audit log can be
 replayed or rolled back to an older sealed value without detection (#102).
 
@@ -266,9 +270,17 @@ Job Object) are a later, separately approved step (BUILD-SPEC, Parser isolation)
   `engagement.toml` is refused at unlock as tampering.
 - One model request at a time per engagement by default (`limiter.ts`, SR-9).
 
-Not yet done: the end-to-end egress suite for hosted providers (#69), and PRD SR-1's start-up
-refusal when the machine can reach the internet. Today egress is held by the static check, the
-allow-list and transport unit tests, and the parse child's refusal.
+- The egress suite for hosted providers (A1-T5, #69) runs the evaluation matrix with every
+  request routed to a local mock server: each hosted entry's traffic goes only to its own
+  provider's host, over https, with its own key, and an OS engagement sends nothing to any hosted
+  provider, refused before every call (`packages/eval/test/matrix/egress.test.ts`). Only Gemini is
+  ever called live, by the evaluation workflow on `main` (owner decision on #110).
+- `aa doctor --engagement <id>` (P6-T4) probes the engagement's chat and embeddings endpoints
+  with one `GET models` each, with no key and no evidence, through the same allow-list and
+  transport as a model call, so a certificate this machine does not trust fails the check. With
+  `--offline` it sends nothing (`packages/llm/src/probe.ts`).
+
+Not yet done: PRD SR-1's start-up refusal when the machine can reach the internet.
 
 ### 5.6 Hosted providers (Amendment A1)
 
@@ -358,7 +370,16 @@ Open item: the offline install guide says the minisign public key is published i
 - The recovery code is printed once at `aa init`, and with `--json` it is in the JSON on stdout:
   a run whose output is logged or kept in scrollback keeps it there. The help text says so.
 
-**Planned (P6-T4, #56)**: a review of redaction across all packages and of the crash handler.
+Redaction review (P6-T4, #56). Every way text leaves a command was read again: an `AaError`
+prints its fixed message and code, never its cause, on stderr and in `--json`
+(`apps/cli/src/output.ts`); the logger and crash reports are built from closed sets as above; the
+parse child's stderr is discarded by the sandbox (`packages/sandbox/src/runner.ts`), so Bun's
+default crash text there never reaches the terminal; `aa support` carries only the doctor
+checks' names and statuses, not their detail; `aa doctor`'s own detail lines hold an error code,
+a host and port, or a path relative to the data root (engagement ids and blob ids, never an
+original file name). `aa export` refuses a justification that holds a secret and flags
+personal information (P6-T2). No change was needed beyond the new checks; the review has not
+been repeated by the security owner.
 
 ### 5.10 Destroying an engagement (SR-13)
 
@@ -373,19 +394,28 @@ Residual risk: copies of `engagement.toml` made earlier (backups, snapshots, syn
 blocks not yet erased) are out of reach. With the passphrase or recovery code, such a copy still
 opens any surviving copy of the data. `aa destroy` says so when it finishes.
 
-### 5.11 Planned work
+### 5.11 Exports, the sealed pack and the idle lock
 
-- **`aa seal` and `aa audit export` (P6-T3, #55).** A signed manifest of every evidence hash,
-  decision and export that verifies offline with the public key, where tampering with any file
-  is detected. It may also carry the outside anchor for the audit head (#100). Until it is
-  merged, nothing in this document relies on it.
-- **Hardening pass (P6-T4, #56).** The 15-minute idle lock (today each `aa` process is one
-  session and locks when its command ends, so no keys outlive a command), a redaction review, the
-  crash handler, and full `aa doctor` checks: keychain, endpoint TLS, SQLite features and disk
-  permissions. Its acceptance needs all hostile-file and egress suites green.
-- **Exports in clear (P6-T1, #53; P6-T2, #54).** Files written with `--out` (today the rules
-  commands' Markdown and XLSX views) are plaintext where the assessor points them, created new
-  with mode 0600, never over an existing file, and audited by format and count, not path.
+- **Exports (P6-T1, #53; P6-T2, #54).** `aa export` builds the controls matrix (XLSX, CSV) and
+  the report draft (DOCX, Markdown) from assessor decisions only and stores them encrypted in
+  `exports/`. With `--out` they are written in clear to a new folder, each file created new with
+  mode 0600, never over an existing file, and the write is audited by format and count, not path.
+  Plaintext copies there are the assessor's to look after.
+- **`aa seal` and `aa audit export` (P6-T3, #55).** `aa seal` checks every evidence copy
+  against its SHA-256, then writes a new folder with the decrypted audit trail, the stored
+  exports and a `manifest.json` signed with the audit key that lists every file's SHA-256 and
+  size and the audit head; recorded as `engagement.sealed` (`packages/export/src/seal.ts`).
+  `aa seal verify` checks a pack offline with only the public key: a changed, missing, renamed
+  or added file is found (`verify.ts`). The pack is in clear, like any `--out` folder. It does
+  not yet carry an outside anchor for the audit head (#100).
+- **Idle lock (P6-T4, #56).** Each `aa` process is one session and locks when its command ends.
+  The review screen, the one command that waits on the assessor, also locks after 15 minutes
+  with no key (`AA_IDLE_LOCK_MINUTES`, 1 to 1,440): it records `engagement.locked` with reason
+  `idle`, closes the store, drops DK and every derived key, and closes the screen; a decision
+  tried after that is refused (`apps/cli/src/engagement/idle.ts`, `review/run.ts`).
+- **Keychain check (P6-T4).** `aa doctor` reads one unused keychain entry and writes nothing. No
+  keychain is the documented headless fallback on Linux and a failed check on macOS and
+  Windows.
 
 ## 6. How the claims are checked
 
@@ -398,6 +428,9 @@ opens any surviving copy of the data. `aa destroy` says so when it finishes.
 | Allow-list, hosted policy, proxy and transport tests | Every commit | `packages/llm/test` |
 | Audit tamper tests (edit, delete, reorder, replay) and unlock refusals | Every commit | `packages/audit/test/tamper.test.ts`, `apps/cli/test/unlock-refusals.test.ts` |
 | Crash report canary property test | Every commit | `apps/cli/test/crash-report.test.ts` |
+| Hosted egress suite: every request routed to a local mock, refused for OS and above | Every commit | `packages/eval/test/matrix/egress.test.ts` |
+| Sealed pack: tampering with any file is found offline | Every commit | `packages/export/test`, `apps/cli/test/seal.test.ts` |
+| Doctor checks (keychain, SQLite, permissions, endpoint TLS) and the idle lock | Every commit | `apps/cli/test/doctor-host.test.ts`, `packages/llm/test/probe.test.ts`, `apps/cli/test/review.test.ts` |
 | Platform smoke tests on all six targets | Every pull request | CI |
 
 ## 7. Statements for sign-off
@@ -410,7 +443,9 @@ document is relied on:
 3. Keychain-only unlock on machines with a keychain (section 5.1).
 4. The parse child having no OS-level sandbox (section 5.4).
 5. Shipping without the network-share refusal, the single-writer lock (#103), the rollback anchor
-   (#100), row-level replay detection (#102) and the hosted egress suite (#69), or making them
-   blockers for v0.1.0.
+   (#100) and row-level replay detection (#102), or making them blockers for v0.1.0.
+8. The hardening pass (P6-T4, #56): the idle lock covering only the review screen, the
+   redaction review in section 5.9, and `aa doctor` reporting wide permissions without fixing
+   them.
 6. The residual risk of hosted providers on NC engagements (section 5.6).
 7. The limits of crypto-shredding with older copies of `engagement.toml` (section 5.10).

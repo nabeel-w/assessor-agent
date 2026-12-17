@@ -112,6 +112,26 @@ describe("aa init chooses the chat model (A1-T4)", () => {
 });
 
 describe("aa doctor --engagement (A1-T4)", () => {
+  test("online, it probes the engagement's endpoint with GET models and no key (P6-T4)", async () => {
+    const world = await newWorld();
+    const id = await engagementOf(world, "--class", "P", "--endpoint", server.baseUrl);
+    const run = await world.run(["doctor", "--engagement", id, "--json"]);
+    const endpoint = JSON.parse(run.stdout).checks.find(
+      (check: { name: string }) => check.name === "endpoint",
+    );
+    expect(endpoint).toEqual({
+      name: "endpoint",
+      status: "ok",
+      detail: `127.0.0.1:${server.port} answered (HTTP 500, plain http)`,
+    });
+    expect(server.requests.map((r) => [r.method, r.path, r.headers.authorization])).toEqual([
+      ["GET", "/v1/models", undefined],
+    ]);
+    const offline = await world.run(["doctor", "--engagement", id, "--offline", "--json"]);
+    expect(JSON.parse(offline.stdout).checks.at(-1).status).toBe("skipped");
+    expect(server.requests).toHaveLength(1);
+  });
+
   test("an unknown engagement is reported before any check runs", async () => {
     const world = await newWorld();
     const run = await world.run(["doctor", "--engagement", Bun.randomUUIDv7(), "--json"]);
@@ -135,6 +155,10 @@ describe("aa doctor --engagement (A1-T4)", () => {
       sandbox: check,
       ocr: { ...check, name: "ocr" },
       bundle: { ...check, name: "bundle" },
+      keychain: { ...check, name: "keychain" },
+      sqlite: { ...check, name: "sqlite" },
+      permissions: { ...check, name: "permissions" },
+      endpoint: { ...check, name: "endpoint" },
     });
     const text = renderDoctorText({ ...report, model }, false);
     expect(text).toContain(`model of engagement ${id}`);

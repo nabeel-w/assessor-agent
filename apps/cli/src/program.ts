@@ -1,5 +1,5 @@
 import type { AssetReader } from "@aa/assets";
-import type { ClockPort, DigestPort, KeyStorePort, Result } from "@aa/core";
+import type { ClockPort, DigestPort, KeyStorePort, Result, TimerPort } from "@aa/core";
 import { Command } from "@commander-js/extra-typings";
 import { registerAsk } from "#src/commands/ask.ts";
 import { registerAudit } from "#src/commands/audit.ts";
@@ -37,6 +37,8 @@ export interface ProgramDeps {
   readonly prompter: Prompter;
   readonly env: Env;
   readonly clock: ClockPort;
+  /** The idle lock's timer (`aa review`); tests fire it themselves. */
+  readonly timer: TimerPort;
   /** SHA-256 for the bundled ISM files' pins (FR-2). */
   readonly digest: DigestPort;
   /** argv that starts the parse worker (`aa __parse`) for the sandbox. */
@@ -87,7 +89,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerSeal(program, deps);
   registerControls(program, deps);
   registerDoctor(program, deps);
-  registerSupport(program);
+  registerSupport(program, deps);
   registerParseWorker(program);
   return program;
 }

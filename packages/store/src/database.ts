@@ -13,7 +13,11 @@ import { FILE_MODE } from "#src/layout.ts";
  *   disk budget (principle P6).
  * Tables are STRICT; the migrations declare them so.
  */
-const PRAGMAS: readonly (readonly [name: string, value: string, readBack: string | number])[] = [
+export const PRAGMAS: readonly (readonly [
+  name: string,
+  value: string,
+  readBack: string | number,
+])[] = [
   ["journal_mode", "WAL", "wal"],
   ["secure_delete", "ON", 1],
   ["temp_store", "MEMORY", 2],
