@@ -437,7 +437,8 @@ opens any surviving copy of the data. `aa destroy` says so when it finishes.
 ## 7. Statements for sign-off
 
 These need a decision by the product owner, the security owner or the IRAP adviser before this
-document is relied on:
+document is relied on. Each is listed with its evidence in [`security-signoff.md`](security-signoff.md)
+for the security owner to tick:
 
 1. The out-of-scope list in section 4, especially malware running as the assessor while unlocked.
 2. The accepted leakage in section 5.2.
@@ -445,8 +446,8 @@ document is relied on:
 4. The parse child having no OS-level sandbox (section 5.4).
 5. Shipping without the network-share refusal, the single-writer lock (#103), the rollback anchor
    (#100) and row-level replay detection (#102), or making them blockers for v0.1.0.
+6. The residual risk of hosted providers on NC engagements (section 5.6).
+7. The limits of crypto-shredding with older copies of `engagement.toml` (section 5.10).
 8. The hardening pass (P6-T4, #56): the idle lock covering only the review screen, the
    redaction review in section 5.9, and `aa doctor` reporting wide permissions without fixing
    them.
-6. The residual risk of hosted providers on NC engagements (section 5.6).
-7. The limits of crypto-shredding with older copies of `engagement.toml` (section 5.10).
