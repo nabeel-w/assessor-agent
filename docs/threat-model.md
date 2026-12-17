@@ -11,7 +11,8 @@ The user-facing summary is [`security-notes.md`](security-notes.md). The contrac
 implements is the "Data security and encryption specification" in
 [`BUILD-SPEC.md`](BUILD-SPEC.md), with Amendments A1 and A2.
 
-**Status.** This threat model has not been reviewed by the security owner or an IRAP adviser yet.
+**Status.** This threat model has not been reviewed by the security owner or the IRAP adviser yet.
+Both roles are held by @nabeel-w (`.github/CODEOWNERS`).
 `aa` is not certified, accredited or assessed by ASD or anyone else, and nothing here claims that
 it meets any ISM control. It describes design intent and the checks that test it.
 
