@@ -1,6 +1,6 @@
 # Review gates from docs/BUILD-SPEC.md ("Review gates").
-# Placeholders: the assessor adviser and the security owner are open items for humans
-# (spec Appendix F). Until they are named, @nabeel-w holds both roles.
+# The assessor adviser and the security owner (spec Appendix F) are both @nabeel-w, as named
+# by the product owner on 17 December 2026.
 # Later rules win, so the general rule comes first. CODEOWNERS names owners; the
 # number of required approvals is set by branch protection on staging and main.
 
