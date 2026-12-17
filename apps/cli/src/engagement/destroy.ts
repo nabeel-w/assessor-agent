@@ -17,12 +17,7 @@ import {
   ok,
   type Result,
 } from "@aa/core";
-import {
-  type AuditSigner,
-  auditKeyPinEntryName,
-  kekEntryName,
-  openAuditSigningKey,
-} from "@aa/crypto";
+import { type AuditSigner, auditKeyPinEntryName, kekEntryName } from "@aa/crypto";
 import {
   destructionRecordPath,
   type EngagementPaths,
@@ -38,6 +33,7 @@ import {
 import { type LoadedManifest, loadManifest } from "#src/engagement/manifest.ts";
 import { readPinnedAuditKey } from "#src/engagement/pin.ts";
 import { type EngagementDeps, type UnlockedKeys, unlockKeys } from "#src/engagement/session.ts";
+import { auditSigner } from "#src/engagement/signer.ts";
 
 const UNFINISHED =
   "The engagement is past the point of no return and its destruction record is kept, but erasing it did not finish: run aa destroy again (with --public-key and the key aa init printed, where no OS keychain pins it)";
@@ -94,9 +90,7 @@ async function signRecord(
   given: Uint8Array | undefined,
   deps: EngagementDeps,
 ): Promise<Result<{ record: DestructionRecord; signer: AuditSigner }>> {
-  const root = keys.session.rootKey();
-  if (!root.ok) return root;
-  const signer = await openAuditSigningKey(root.value, manifest.id, manifest.auditKey);
+  const signer = await auditSigner(manifest, keys.session);
   if (!signer.ok) return signer;
   const publicKey = signer.value.publicKey;
   if (given !== undefined && given.toHex() !== publicKey.toHex()) return err(OTHER_PUBLIC_KEY);

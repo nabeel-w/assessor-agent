@@ -82,6 +82,13 @@ describe("the audit table", () => {
       "rules.settings_changed": { settings: ["assessmentDate", "expectedDocuments"] },
       "rules.ran": { task: "gaps", done: 10, skipped: 2, findings: 40 },
       "rules.exported": { task: "rfi", format: "xlsx", outputs: 2 },
+      "audit.exported": { entries: 4 },
+      "engagement.sealed": {
+        evidence: 2,
+        files: 3,
+        auditEntries: 5,
+        manifestSha256: "b".repeat(64),
+      },
       "rfi.raised": { rfis: 3, fromGaps: true },
       "rfi.updated": { rfiId: RfiId.generate(), status: "closed" },
       "memory.added": { id: MemoryItemId.generate(), kind: "note" },
