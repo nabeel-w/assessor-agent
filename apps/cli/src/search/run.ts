@@ -11,7 +11,8 @@ import {
 } from "@aa/search";
 import { EVIDENCE_FILES_TABLE } from "@aa/store";
 import type { OpenEngagement } from "#src/engagement/session.ts";
-import { type ModelClientDeps, modelClient } from "#src/model/client.ts";
+import type { ModelClientDeps } from "#src/model/client.ts";
+import { searchEmbedding } from "#src/model/embeddings.ts";
 
 export interface SearchRequest {
   readonly query: KeywordQuery;
@@ -23,25 +24,19 @@ export interface SearchRequest {
   readonly keywordOnly: boolean;
 }
 
-/**
- * The vector leg, or why there is none: `--keyword-only`, no model configuration recorded (`aa
- * model set` was never run), or what `prepareVectorLeg` found (the model unavailable, the index
- * built with another model). The embeddings model is the one `aa model set --role embeddings`
- * configured.
- */
+/** The vector leg, or why there is none (`searchEmbedding`, then what `prepareVectorLeg` found). */
 async function vectorLeg(
   opened: OpenEngagement,
   request: SearchRequest,
   deps: ModelClientDeps,
 ): Promise<Result<VectorLeg>> {
-  if (request.keywordOnly) return ok({ ready: false, reason: "requested", embedded: 0 });
-  if (opened.log.modelConfig === null) {
-    return ok({ ready: false, reason: "not_configured", embedded: 0 });
+  const embedding = await searchEmbedding(opened, request.keywordOnly, deps);
+  if (!embedding.ok) return embedding;
+  if ("reason" in embedding.value) {
+    return ok({ ready: false, reason: embedding.value.reason, embedded: 0 });
   }
-  const client = await modelClient(opened, "embeddings", deps);
-  if (!client.ok) return client;
-  const { port, endpoint } = client.value;
-  return prepareVectorLeg(opened.store, opened.session, port, endpoint.model, request.text);
+  const { embedder, model } = embedding.value;
+  return prepareVectorLeg(opened.store, opened.session, embedder, model, request.text);
 }
 
 function hits(

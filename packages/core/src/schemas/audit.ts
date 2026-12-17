@@ -3,11 +3,12 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
 import { aaError } from "#src/errors.ts";
-import { AuditEntryId, BlobId, ChunkId, EngagementId } from "#src/ids.ts";
+import { AuditEntryId, BlobId, ChunkId, EngagementId, MemoryItemId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
+import { MemoryKind } from "#src/schemas/memory.ts";
 import {
   ModelEndpointUrl,
   ModelName,
@@ -73,6 +74,8 @@ const ModelCalledPayload = z.strictObject({
   serverVersion: ModelServerText.nullable(),
   promptVersion: PromptVersion.nullable(),
   chunkIds: z.array(ChunkId).max(10_000),
+  /** The engagement memory items whose text was sent (P3-T3); absent from older entries. */
+  memoryItemIds: z.array(MemoryItemId).max(10_000).optional(),
   repair: z.boolean(),
   attempts: Count.max(MAX_MODEL_CALL_ATTEMPTS),
   requestBytes: Count,
@@ -91,6 +94,7 @@ export const LlmCallContextSnapshot = z
   .object({
     promptVersion: PromptVersion.optional(),
     chunkIds: ModelCalledPayload.shape.chunkIds.readonly().optional(),
+    memoryItemIds: z.array(MemoryItemId).max(10_000).readonly().optional(),
   })
   .readonly();
 export type LlmCallContextSnapshot = z.infer<typeof LlmCallContextSnapshot>;
@@ -180,6 +184,24 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * with the configured embedding model. Counts only.
    */
   event("index.rebuilt", z.strictObject({ embedded: Count })),
+  /**
+   * `aa memory add|edit|delete` and items made from decisions (P3-T3): which item and its kind.
+   * Never its text. A delete is recorded before the row goes, so the trail never misses one.
+   */
+  event("memory.added", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  event("memory.edited", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  event("memory.deleted", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  /** `aa memory search` (P3-T3): counts only, as `search.ran`; never the query. */
+  event(
+    "memory.searched",
+    z.strictObject({
+      mode: SearchMode,
+      keywordOnly: KeywordOnlyReason.optional(),
+      match: SearchMatch,
+      embedded: Count,
+      hits: Count.max(MAX_SEARCH_HITS),
+    }),
+  ),
   /**
    * `aa model set`, or `aa init` with a provider chosen (Amendment A1, A1-T4): the whole model
    * configuration after the change, `--allow-hosted` included. Never a key: the config names only

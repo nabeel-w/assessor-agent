@@ -1,4 +1,5 @@
 import {
+  type AaError,
   type AaErrorCode,
   type Embedder,
   type KeywordOnlyReason,
@@ -46,11 +47,14 @@ const UNAVAILABLE: ReadonlySet<AaErrorCode> = new Set([
   "USER_NOT_FOUND",
 ]);
 
+/** True for an error that means the embedding model is not there to use (see above). */
+export const modelUnavailable = (error: AaError): boolean => UNAVAILABLE.has(error.code);
+
 const keywordOnly = (reason: KeywordOnlyReason, embedded = 0): Result<VectorLeg> =>
   ok({ ready: false, reason, embedded });
 
 /** `text` embedded as a query, and the index header that this model's reply gives. */
-async function embedQuery(
+export async function embedQuery(
   embedder: Embedder,
   model: ModelName,
   text: string,
@@ -78,13 +82,13 @@ export async function prepareVectorLeg(
   if (!index.ok) return index;
   const embedded = await embedQuery(embedder, model, query);
   if (!embedded.ok) {
-    return UNAVAILABLE.has(embedded.error.code) ? keywordOnly("model_unavailable") : embedded;
+    return modelUnavailable(embedded.error) ? keywordOnly("model_unavailable") : embedded;
   }
   const { embedding, expected } = embedded.value;
   const synced = await index.value.sync(embedder, expected);
   if (!synced.ok) {
     if (synced.error === INDEX_MISMATCH) return keywordOnly("index_mismatch");
-    return UNAVAILABLE.has(synced.error.code) ? keywordOnly("model_unavailable") : synced;
+    return modelUnavailable(synced.error) ? keywordOnly("model_unavailable") : synced;
   }
   return ok({ ready: true, index: index.value, embedding, embedded: synced.value });
 }

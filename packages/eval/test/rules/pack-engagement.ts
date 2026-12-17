@@ -1,6 +1,7 @@
 import { syntheticSnapshot } from "@aa/controls/testing";
 import type { EvalLabels } from "@aa/core";
 import { loadRuleInput, type RuleInput } from "@aa/rules";
+import type { EngagementStore } from "@aa/store";
 import { tempDataRoot, unwrap } from "@aa/store/testing";
 import { readLabels } from "#src/index.ts";
 import { EVAL_ISM_VERSION, packEngagement } from "#src/matrix/engagement.ts";
@@ -19,6 +20,8 @@ export { packPath } from "#src/pack.ts";
 export interface PackRun {
   readonly labels: EvalLabels;
   readonly input: RuleInput;
+  /** The unlocked engagement's store, for steps that read it as the guards do. */
+  readonly store: EngagementStore;
 }
 
 export async function ingestPack(): Promise<PackRun> {
@@ -37,5 +40,5 @@ export async function ingestPack(): Promise<PackRun> {
     documentSet: { assessmentDate, expectedDocuments },
     coverage: { release, classification, scope },
   };
-  return { labels, input };
+  return { labels, input, store: engagement.store };
 }

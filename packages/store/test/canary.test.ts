@@ -2,10 +2,22 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { ChunkId, EvidenceFileId } from "@aa/core";
+import {
+  ChunkId,
+  EvidenceFileId,
+  type MemoryItem,
+  MemoryItemId,
+  type MemoryVector,
+} from "@aa/core";
 import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
-import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/index.ts";
+import {
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  MEMORY_ITEMS_TABLE,
+  MEMORY_VECTORS_TABLE,
+} from "#src/index.ts";
 import { TABLES } from "#src/tables.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
 import { auditRecord, chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
@@ -47,10 +59,41 @@ const CANARY = {
   label: "TS",
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
+  /** A memory item (P3-T3): its kind and decision are closed sets, too short to scan for. */
+  kind: "decision",
+  decision: "Alternate control",
+  ismIds: "ISM-8642",
+  spans: "CANARY-memory-span-quote-2c7e",
+  createdAt: "2032-03-14T15:09:26.535Z",
+  updatedAt: "2033-08-27T18:28:18.284Z",
+  revision: 5_318_008_642,
+  header: "CANARY-embed-model-4b1d",
+  /** Eight int8 components, as base64. */
+  vector: Buffer.from("CANVEC!!").toString("base64"),
 } as const;
+const UNSCANNED: ReadonlySet<string> = new Set(["label", "kind", "decision"]);
 const CANARIES = Object.entries(CANARY)
-  .filter(([field]) => field !== "label")
+  .filter(([field]) => !UNSCANNED.has(field))
   .map(([, value]) => String(value));
+
+const memoryRecord = (chunkId: ChunkId): MemoryItem => ({
+  id: MemoryItemId.generate(),
+  kind: CANARY.kind,
+  text: CANARY.text,
+  ismIds: [CANARY.ismIds],
+  spans: [{ chunkId, start: 0, end: 6, quote: CANARY.spans }],
+  decision: { action: "edit", outcome: CANARY.decision },
+  createdAt: CANARY.createdAt,
+  updatedAt: CANARY.updatedAt,
+  revision: CANARY.revision,
+});
+
+const memoryVectorRecord = (id: MemoryItemId): MemoryVector => ({
+  id,
+  revision: CANARY.revision,
+  header: { model: CANARY.header, serverModel: null, dimensions: 8, quantisation: "int8" },
+  vector: CANARY.vector,
+});
 
 async function plantedStore() {
   const { store, session } = await newStore();
@@ -78,10 +121,13 @@ async function plantedStore() {
   const { at, actor, action } = CANARY;
   const audit = { ...auditRecord(CANARY.payload), at, actor, action };
   unwrap(await store.insert(AUDIT_TABLE, audit));
+  const memory = memoryRecord(chunk.id);
+  unwrap(await store.insert(MEMORY_ITEMS_TABLE, memory));
+  unwrap(await store.insert(MEMORY_VECTORS_TABLE, memoryVectorRecord(memory.id)));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
-  return { store, temp, rows: { engagement, evidence, chunk, audit } };
+  return { store, temp, rows: { engagement, evidence, chunk, audit, memory } };
 }
 
 describe("canary scan of the engagement folder", () => {
@@ -101,6 +147,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
     expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
     expect(unwrap(await store.get(AUDIT_TABLE, rows.audit.id))).toEqual(rows.audit);
+    expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

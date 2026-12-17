@@ -9,6 +9,7 @@ import {
   type AuditEvent,
   BlobId,
   EngagementId,
+  MemoryItemId,
   type RecordSchema,
 } from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
@@ -75,6 +76,10 @@ describe("the audit table", () => {
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
       "index.rebuilt": { embedded: 2 },
+      "memory.added": { id: MemoryItemId.generate(), kind: "note" },
+      "memory.edited": { id: MemoryItemId.generate(), kind: "style" },
+      "memory.deleted": { id: MemoryItemId.generate(), kind: "decision" },
+      "memory.searched": { mode: "hybrid", match: "any", embedded: 3, hits: 2 },
       "model.configured": {
         config: {
           chat: {

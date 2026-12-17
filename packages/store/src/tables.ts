@@ -5,6 +5,8 @@ import {
   Engagement,
   EvidenceFile,
   IngestAttempt,
+  MemoryItem,
+  MemoryVector,
   type RecordSchema,
 } from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
@@ -28,12 +30,19 @@ export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
 /** Schema version 4: runs of ingest that left a file for the next run (`MAX_INGEST_ATTEMPTS`). */
 export const INGEST_ATTEMPTS_TABLE = defineTable("ingest_attempts", 1, IngestAttempt);
 
+/** Schema version 7: engagement memory (P3-T3). Only the item id is in clear. */
+export const MEMORY_ITEMS_TABLE = defineTable("memory_items", 1, MemoryItem);
+/** Schema version 7: each memory item's embedding, sealed like the item, gone with it. */
+export const MEMORY_VECTORS_TABLE = defineTable("memory_vectors", 1, MemoryVector);
+
 export const TABLES = [
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   CHUNKS_TABLE,
   AUDIT_TABLE,
   INGEST_ATTEMPTS_TABLE,
+  MEMORY_ITEMS_TABLE,
+  MEMORY_VECTORS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

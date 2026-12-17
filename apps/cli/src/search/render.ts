@@ -3,7 +3,7 @@ import { type KeywordOnlyReason, quotedName, type SearchHit, type SearchReport }
 const BACKEND = { fts5: "FTS5 index", postings: "postings index" } as const;
 
 /** Why the keyword leg ran alone, as the spec asks the output to say. */
-const KEYWORD_ONLY: Readonly<Record<KeywordOnlyReason, string>> = {
+export const KEYWORD_ONLY: Readonly<Record<KeywordOnlyReason, string>> = {
   requested: "keyword search only, as --keyword-only asked",
   not_configured:
     "keyword search only, no embedding model configured (aa model set --role embeddings)",

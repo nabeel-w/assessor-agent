@@ -24,6 +24,13 @@ export const insertSql = (table: TableCodec<RecordSchema>): string => {
   return `INSERT INTO ${table.table} (${names.join(", ")}) VALUES (${values.join(", ")})`;
 };
 
+/** Replaces every column of the row whose id is `$id`. */
+export const updateSql = (table: TableCodec<RecordSchema>): string => {
+  const columns = table.columns.filter((column) => column.name !== "id");
+  const sets = columns.map(({ name }) => `${name} = $${name}`);
+  return `UPDATE ${table.table} SET ${sets.join(", ")} WHERE id = $id`;
+};
+
 const tableExists = (db: Database, name: string): boolean =>
   db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = $name").get({ name }) !==
   null;
