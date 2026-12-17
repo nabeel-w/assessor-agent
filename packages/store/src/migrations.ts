@@ -286,6 +286,25 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
     down: ["DROP TABLE proposals"],
   },
+  {
+    version: 11,
+    // Assessors' decisions (P5-T5, FR-30, FR-31): only added, the newest per control counts.
+    // Only the id is in clear: the control, the proposal acted on, the action, the outcome, the
+    // reason, who decided and when are all sealed.
+    up: [
+      `CREATE TABLE decisions (
+        id TEXT PRIMARY KEY,
+        proposal_id BLOB NOT NULL,
+        ism_id BLOB NOT NULL,
+        action BLOB NOT NULL,
+        outcome BLOB NOT NULL,
+        rationale BLOB NOT NULL,
+        assessor BLOB NOT NULL,
+        at BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE decisions"],
+  },
 ];
 
 /** Schema version 5's keyword index tables, which hold no record of a core schema. */

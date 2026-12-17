@@ -3,12 +3,20 @@
  * notes, decisions with their reasons, house style and RFI answers, each an item sealed in the
  * engagement store and searchable by keyword and meaning.
  *
- * `addMemoryItem`, `rememberDecision`, `editMemoryItem` and `deleteMemoryItem` change memory and
- * record each change in the audit log first, through the caller's sink; `listMemory` reads it.
+ * `recordDecision` stores an assessor's decision (P5-T5) with the memory item it becomes, and
+ * `listDecisions` reads them back. `addMemoryItem`, `rememberDecision`, `editMemoryItem` and
+ * `deleteMemoryItem` change memory and record each change in the audit log first, through the
+ * caller's sink; `listMemory` reads it.
  * `searchMemory` ranks items by bm25 over their decrypted text and, with an embedding model, by
  * their sealed int8 embeddings (made at search time for items new or edited since), fused with
  * RRF. `memoryForControl` is what the agent reads before proposing for a control.
  */
+export {
+  type AssessorAction,
+  listDecisions,
+  type RecordedDecision,
+  recordDecision,
+} from "#src/decisions.ts";
 export {
   addMemoryItem,
   type DecisionInput,

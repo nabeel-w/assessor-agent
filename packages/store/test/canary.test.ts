@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import {
   ChunkId,
+  DecisionId,
   EvidenceFileId,
   type MemoryItem,
   MemoryItemId,
@@ -19,6 +20,7 @@ import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
 import {
   CHUNKS_TABLE,
+  DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   MEMORY_ITEMS_TABLE,
@@ -59,7 +61,8 @@ const CANARY = {
   payload: "CANARY-audit-payload-name-3e9d",
   /** An audit entry's time, actor and action: sealed too (issue #101), so none is on disk. */
   at: "2031-07-19T13:57:24.681Z",
-  actor: "assessor",
+  /** Not "assessor": that is also the name of a decision's column, in clear in the schema. */
+  actor: "system",
   action: "engagement.created",
   suppliedBy: "CANARY-supplier-Acme-ISSO-64b0",
   parseFailure: "watchdog_unavailable",
@@ -113,6 +116,13 @@ const CANARY = {
   memoryItemIds: MemoryItemId.generate(),
   model: "CANARY-model-name-6d2f",
   promptVersion: "canary-prompt-8e1a@7",
+  /**
+   * An assessor's decision (P5-T5): its control, action, outcome, reason and time are planted as
+   * above (its action, a closed set, is not). Its proposal id is that proposal's id, in clear in
+   * its own table, so it is not scanned for.
+   */
+  proposalId: "the planted proposal's id",
+  assessor: "CANARY-assessor-name-Jo-Bloggs-58ae",
 } as const;
 const UNSCANNED: ReadonlySet<string> = new Set([
   "label",
@@ -123,6 +133,7 @@ const UNSCANNED: ReadonlySet<string> = new Set([
   "outcome",
   "evidenceQuality",
   "tools",
+  "proposalId",
 ]);
 const CANARIES = Object.entries(CANARY)
   .filter(([field]) => !UNSCANNED.has(field))
@@ -229,6 +240,10 @@ async function plantedStore() {
   unwrap(await store.insert(MEMORY_VECTORS_TABLE, memoryVectorRecord(memory.id)));
   const proposal = proposalRecord(chunk.id);
   unwrap(await store.insert(PROPOSALS_TABLE, proposal));
+  const { outcome, rationale, assessor, at: decidedAt } = CANARY;
+  const decision = { id: DecisionId.generate(), proposalId: proposal.id, ismId, outcome };
+  const decided = { ...decision, action: "reject" as const, rationale, assessor, at: decidedAt };
+  unwrap(await store.insert(DECISIONS_TABLE, decided));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
@@ -241,7 +256,18 @@ async function plantedStore() {
   );
   const rfi = { ...before, status: CANARY.status, answer: CANARY.answer, closedAt };
   expect(unwrap(await store.update(RFIS_TABLE, rfi))).toBe(true);
-  const rows = { engagement, evidence, chunk, audit, scope, memory, settings, rfi, proposal };
+  const rows = {
+    engagement,
+    evidence,
+    chunk,
+    audit,
+    scope,
+    memory,
+    settings,
+    rfi,
+    proposal,
+    decided,
+  };
   return { store, temp, rows };
 }
 
@@ -267,6 +293,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(RFIS_TABLE, rows.rfi.id))).toEqual(rows.rfi);
     expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);
     expect(unwrap(await store.get(PROPOSALS_TABLE, rows.proposal.id))).toEqual(rows.proposal);
+    expect(unwrap(await store.get(DECISIONS_TABLE, rows.decided.id))).toEqual(rows.decided);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

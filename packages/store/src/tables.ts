@@ -2,6 +2,7 @@ import {
   AuditEntry,
   aaError,
   Chunk,
+  Decision,
   Engagement,
   EvidenceFile,
   IngestAttempt,
@@ -45,6 +46,8 @@ export const RFIS_TABLE = defineTable("rfis", 1, Rfi);
 export const SCOPE_MARKS_TABLE = defineTable("scope_marks", 1, ScopeMark);
 /** Schema version 10: the agent loop's proposals (P5-T3). Only the id is in clear. */
 export const PROPOSALS_TABLE = defineTable("proposals", 1, Proposal);
+/** Schema version 11: assessors' decisions (P5-T5), only added. Only the id is in clear. */
+export const DECISIONS_TABLE = defineTable("decisions", 1, Decision);
 
 export const TABLES = [
   ENGAGEMENT_TABLE,
@@ -58,6 +61,7 @@ export const TABLES = [
   RFIS_TABLE,
   SCOPE_MARKS_TABLE,
   PROPOSALS_TABLE,
+  DECISIONS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { AssessmentOutcome, Proposal, type ProposalDraft } from "@aa/core";
 import fc from "fast-check";
 import { assessControl } from "#src/index.ts";
@@ -67,5 +69,15 @@ describe("the loop never writes outcomes", () => {
       }),
       { numRuns: 150 },
     );
+  });
+});
+
+describe("the agent never decides (P5-T5, principle P4)", () => {
+  test("no source file of the agent reaches the decision record", async () => {
+    const folder = join(import.meta.dir, "..", "src");
+    for (const name of await readdir(folder)) {
+      const text = await Bun.file(join(folder, name)).text();
+      expect(text).not.toMatch(/recordDecision|DECISIONS_TABLE|DecisionId|decidedOutcome/);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import {
   type AssessmentOutcome,
+  type AuditEvent,
   type AuditSink,
   aaError,
   type ClockPort,
@@ -91,10 +92,10 @@ async function stored(store: EngagementStore, id: MemoryItemId): Promise<Result<
 }
 
 /**
- * Stores a new item, after `memory.added` is recorded (so the trail never misses an item), and
- * returns it. Refused once the engagement holds `MAX_MEMORY_ITEMS`.
+ * A new item, checked and not yet stored: refused once the engagement holds `MAX_MEMORY_ITEMS`.
+ * Its caller records `memoryAdded` for it before storing it.
  */
-export async function addMemoryItem(
+export async function prepareMemoryItem(
   context: MemoryContext,
   input: NewMemoryItem,
 ): Promise<Result<MemoryItem>> {
@@ -113,9 +114,26 @@ export async function addMemoryItem(
   if (!item.ok) return item;
   const ids = await context.store.listFields(MEMORY_ITEMS_TABLE, ["id"]);
   if (!ids.ok) return ids;
-  if (ids.value.length >= MAX_MEMORY_ITEMS) return err(FULL);
-  const { id, kind } = item.value;
-  const audited = await context.audit({ action: "memory.added", payload: { id, kind } });
+  return ids.value.length >= MAX_MEMORY_ITEMS ? err(FULL) : item;
+}
+
+/** The audit event of a new item: which item and its kind, never its text. */
+export const memoryAdded = ({ id, kind }: MemoryItem): AuditEvent => ({
+  action: "memory.added",
+  payload: { id, kind },
+});
+
+/**
+ * Stores a new item, after `memory.added` is recorded (so the trail never misses an item), and
+ * returns it. Refused once the engagement holds `MAX_MEMORY_ITEMS`.
+ */
+export async function addMemoryItem(
+  context: MemoryContext,
+  input: NewMemoryItem,
+): Promise<Result<MemoryItem>> {
+  const item = await prepareMemoryItem(context, input);
+  if (!item.ok) return item;
+  const audited = await context.audit(memoryAdded(item.value));
   if (!audited.ok) return audited;
   const inserted = await context.store.insert(MEMORY_ITEMS_TABLE, item.value);
   return inserted.ok ? item : inserted;

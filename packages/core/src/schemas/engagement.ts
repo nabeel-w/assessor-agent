@@ -6,9 +6,9 @@ import {
   AuditPublicKey,
   AuditSignature,
   AuditSigningKeyRecord,
-  AuditVerifyReport,
   UnlockMethod,
 } from "#src/schemas/audit.ts";
+import { AuditVerifyReport } from "#src/schemas/audit-verify.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 import { ModelEndpointUrl } from "#src/schemas/model-provider.ts";
 import { Count, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
