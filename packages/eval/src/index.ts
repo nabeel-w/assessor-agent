@@ -5,8 +5,17 @@ export { compareReports } from "#src/compare.ts";
 export { HEADLINE_METRICS, type HeadlineMetric, type MetricUnit } from "#src/headline.ts";
 export { LABEL_FILES, labelFileTexts, readLabels } from "#src/labels.ts";
 export { comparisonMarkdown } from "#src/markdown/comparison.ts";
+export { matrixMarkdown } from "#src/markdown/matrix.ts";
 export { reportMarkdown } from "#src/markdown/report.ts";
+export {
+  CONTROL_SUBSET,
+  type ControlChoice,
+  type MatrixOptions,
+  type MatrixOutput,
+  runMatrix,
+} from "#src/matrix/run.ts";
 export { citationMatches } from "#src/metrics/citations.ts";
+export { checkSyntheticPack, PACK_DIR } from "#src/pack.ts";
 export { type ProposalStep, proposeControl } from "#src/runner/propose.ts";
 export {
   type AssessControl,
