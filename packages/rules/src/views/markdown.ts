@@ -1,5 +1,5 @@
 import type { Cell, RuleOutput, Table } from "#src/rule.ts";
-import { engineText, findingsTable } from "#src/views/tables.ts";
+import { engineText, findingsTable, skippedText } from "#src/views/tables.ts";
 
 /**
  * The Markdown view of rule outputs: for each, a heading, the engine that produced it (FR-50),
@@ -32,6 +32,7 @@ function outputMarkdown(output: RuleOutput): string {
   return [
     `## ${markdownCell(output.title)} (${output.ruleId})`,
     `Produced by: ${engineText(output.engine)}`,
+    ...[skippedText(output)].filter((line) => line !== undefined),
     "### Findings",
     output.findings.length === 0 ? "No findings." : markdownTable(findingsTable(output.findings)),
     `### ${markdownCell(output.title)}`,

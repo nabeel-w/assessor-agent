@@ -83,15 +83,37 @@ export const EvidenceRegisterRow = z.strictObject({
 });
 export type EvidenceRegisterRow = z.infer<typeof EvidenceRegisterRow>;
 
-/** How a task's step ended: done, failed, or not run (no model configured, or `--rules-only`). */
+/**
+ * How a task's step ended: done, failed, or not run (a rule whose settings are not given, no model
+ * configured, or `--rules-only`).
+ */
 export const EngineStepStatus = z.enum(["done", "failed", "skipped"]);
 export type EngineStepStatus = z.infer<typeof EngineStepStatus>;
 
-/** One step of a task in the engine record (FR-50): what ran, which engine, and what it gave. */
+/**
+ * The settings a rule may need beyond the evidence (`RuleInput` in `@aa/rules`). A rule that needs
+ * one that is not given is skipped, and the engine record says which (owner's decision, #141).
+ */
+export const RuleSetting = z.enum([
+  "documentSet",
+  "coverage",
+  "columnMappings",
+  "lintRules",
+  "rfiLog",
+  "interviews",
+  "justifications",
+]);
+export type RuleSetting = z.infer<typeof RuleSetting>;
+
+/**
+ * One step of a task in the engine record (FR-50): what ran, which engine, and what it gave.
+ * `skippedFor` names the setting a skipped rule needed and was not given.
+ */
 export const EngineLogRow = z.strictObject({
   step: z.string().min(1).max(100),
   engine: EngineRecord,
   status: EngineStepStatus,
   findings: Count,
+  skippedFor: RuleSetting.optional(),
 });
 export type EngineLogRow = z.infer<typeof EngineLogRow>;

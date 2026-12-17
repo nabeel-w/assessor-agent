@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/audit/testing";
 import { type EngineLogRow, promptVersion } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
-import { type ModelStep, RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
+import { RULES, runTask, toMarkdown, toXlsx } from "@aa/rules";
 import { readXlsx } from "hucre";
 import { labelledFindings } from "./golden.ts";
 import { modelStep } from "./model-step.ts";
@@ -39,8 +39,9 @@ describe("rules before the model, on the synthetic pack", () => {
       ...run.rules.map((output) => ({
         step: `${output.ruleId} ${output.title}`,
         engine: output.engine,
-        status: "done" as const,
+        status: output.skippedFor === undefined ? ("done" as const) : ("skipped" as const),
         findings: output.findings.length,
+        ...(output.skippedFor === undefined ? {} : { skippedFor: output.skippedFor }),
       })),
       {
         step: "Gap proposals",
@@ -51,6 +52,12 @@ describe("rules before the model, on the synthetic pack", () => {
     ];
     expect(run.engineRecord.rows).toEqual(expected);
     expect(run.rules.map((output) => output.engine)).toEqual(RULES.map((rule) => rule.engine));
+    // The pack gives no fieldwork, so the rules that need it are skipped, and say so.
+    expect(run.rules.flatMap((output) => output.skippedFor ?? [])).toEqual([
+      "rfiLog",
+      "interviews",
+      "justifications",
+    ]);
     expect(run.rules.flatMap((output) => output.findings)).toHaveLength(allLabelled());
   });
 

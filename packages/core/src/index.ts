@@ -36,6 +36,7 @@ export * from "#src/schemas/model-provider.ts";
 export * from "#src/schemas/model-report.ts";
 export * from "#src/schemas/proposal.ts";
 export * from "#src/schemas/records.ts";
+export * from "#src/schemas/rule-settings.ts";
 export * from "#src/schemas/rules.ts";
 export * from "#src/schemas/rules-annex.ts";
 export * from "#src/schemas/search.ts";

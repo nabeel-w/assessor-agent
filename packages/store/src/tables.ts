@@ -6,6 +6,8 @@ import {
   EvidenceFile,
   IngestAttempt,
   type RecordSchema,
+  Rfi,
+  RuleSettings,
 } from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
 
@@ -28,12 +30,18 @@ export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
 /** Schema version 4: runs of ingest that left a file for the next run (`MAX_INGEST_ATTEMPTS`). */
 export const INGEST_ATTEMPTS_TABLE = defineTable("ingest_attempts", 1, IngestAttempt);
 
+/** Schema version 7: the rule settings (one row) and the RFI log (P3-T5); only ids in clear. */
+export const RULE_SETTINGS_TABLE = defineTable("rule_settings", 1, RuleSettings);
+export const RFIS_TABLE = defineTable("rfis", 1, Rfi);
+
 export const TABLES = [
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   CHUNKS_TABLE,
   AUDIT_TABLE,
   INGEST_ATTEMPTS_TABLE,
+  RULE_SETTINGS_TABLE,
+  RFIS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

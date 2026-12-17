@@ -9,8 +9,9 @@ throw.
 | File | What it holds |
 |---|---|
 | `src/input.ts` | `RuleInput`: the evidence files and their chunks, decrypted in memory, and each rule's settings (`documentSet`, `coverage`, `columnMappings`, `rfiLog`, `interviews`, `justifications`, `lintRules`). `ownLines(document)` gives a file's own text as trimmed lines; `ownRawLines` as written. |
-| `src/load.ts` | `loadRuleInput(store)`: the `RuleInput` of an unlocked engagement. |
-| `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. |
+| `src/load.ts` | `loadRuleInput(store, context)`: the `RuleInput` of an unlocked engagement, with its stored settings and RFI log. |
+| `src/settings.ts` | The rule settings (`RuleSettings` in `@aa/core`, one encrypted row in `rule_settings`) and the RFI log (`rfis`), stored through `@aa/store`: `loadSettings`, `saveSettings`, `loadRfis`, and `settingsInput`, which turns them and the `RuleContext` (pinned release, chase-list day) into the rules' settings. A setting not stored is left out of the input. |
+| `src/rule.ts` | `defineRule(spec)` and the types around it: `Rule`, `RuleOutput` (the typed result), `Column`, `Table`. A rule that `needs` a setting is **skipped** when the input lacks it: no rows, no findings, `skippedFor` naming the setting, `skipped` in the engine record and a line in both views (owner decision 2026-12-16), never a failure of the task. `evaluate` also gets the outputs of the rules before it in the task (`EarlierOutputs`). |
 | `src/metadata.ts` | `documentMetadata(document)`: a document's front-page facts (id, version, status, dates, owner, title, draft mark); `frontLine(document, field)` the line that states one, for a quote. Reuse them; do not parse front pages again. |
 | `src/own-text.ts` | `pagedRawLines(document)`: a file's own lines as written, with their page, each once (the lines neighbouring chunks share are dropped); `pagedLines` the same trimmed; `isTabular(document)`. |
 | `src/text-tables.ts` | `textTables(document, isHeader)`: the tab-separated tables (spreadsheet and CSV rows) in a file's text, found by their header, one per sheet at most; `columnOf` finds a column by its header names. |
@@ -32,8 +33,10 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
    score its findings, add its finding kinds to `RULE_FINDING_KINDS` in
    `packages/core/src/schemas/eval-labels.ts` (and the labels to `packages/eval/fixtures/labels`).
 2. **Input.** If the rule needs more than the evidence (the assessment date, the pinned ISM
-   release, a control spreadsheet), add an optional field to `RuleInput` in `src/input.ts`, and fill
-   it in `loadRuleInput` when it comes from the store.
+   release, a control spreadsheet), add an optional field to `RuleInput` in `src/input.ts` and to
+   `RuleSetting` in `@aa/core`, store it in `RuleSettings` and fill it in `settingsInput`
+   (`src/settings.ts`). Give the rule `needs: "<field>"` if it cannot run without it, so it is
+   skipped, and the field reaches `evaluate` as defined.
 3. **One file.** Write `src/rules/<name>.ts` with one `defineRule` call:
 
    ```ts
@@ -67,6 +70,7 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 | FR-43 Control coverage | `src/rules/control-coverage.ts` | given the pinned ISM release, earlier releases, the classification and the scope (`input.coverage`; scope defaults to the classification's baseline): one row per control in scope or listed in an annex (a table with a control-id column; ids read as clients write them); `not-covered`, `unknown-control`, `rescinded-control`, `not-applicable` and `revision-changed` findings |
 | FR-44 Cross-references | `src/rules/cross-references.ts` | every "document X, section Y" followed to its section (`references.ts`), quoting what it says; `reference-missing` and `reference-unsupported` findings |
 | FR-45 RFI log | `src/rules/rfi-log.ts` | every request in `input.rfiLog`, numbered RFI-001 on in the order raised, with status, controls and days open; the chase list as `overdue-rfi` and `open-rfi` findings |
+| FR-45 Gap requests | `src/rules/gap-requests.ts` | not in `RULES`: run after them (`aa gaps --rules-only`), it drafts one request for information from each gap the earlier outputs found (`missing-document`, `review-overdue`, `certificate-expired`, `not-covered`, `reference-missing`, `reference-unsupported`), linked to the controls it would resolve (the control named, or those whose FR-42 rows cite the document) and ranked by how many |
 | FR-46 Interview packs | `src/rules/interview-packs.ts` | `input.interviews` grouped by role, the same question merged across controls, numbered `pack.question`, with what to bring |
 | FR-47 Justification wording | `src/rules/justification-wording.ts` | each request in `input.justifications` worded from the firm's house-style template for its outcome (or `DEFAULT_HOUSE_STYLE`); `missing-value` findings for unfilled placeholders |
 | FR-48 Matrix lint | `src/rules/matrix-lint.ts` | in every controls matrix in the evidence (a control sheet with an outcome column, read through `controlRows`): `no-justification`, `effective-on-poor-evidence`, `inconsistent-term`, `copied-justification`, `malformed-id`, then the firm's own checks; each a row with its severity, and `lintErrors(output)` counts the errors that block `aa seal` |
@@ -84,4 +88,5 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 ## Data handling
 
 Rule input and output are client text. They stay in memory; the views return a string or bytes and
-never write a file (an export writes them, encrypted, through `@aa/store`). Nothing here logs.
+never write a file. The CLI writes them only where the user points `--out` (`aa gaps`, `aa rfi`,
+`aa lint`). Settings and RFIs are stored encrypted through `@aa/store`. Nothing here logs.

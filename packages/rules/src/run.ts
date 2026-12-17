@@ -1,5 +1,6 @@
 import {
   aaError,
+  definedFields,
   type EngineLogRow,
   type EngineStepStatus,
   err,
@@ -51,18 +52,22 @@ const engineRecordRule = (rows: readonly EngineLogRow[]) =>
       { header: "Produced by", cell: (row) => engineText(row.engine) },
       { header: "Status", cell: (row) => row.status },
       { header: "Findings", cell: (row) => row.findings },
+      { header: "Skipped for want of", cell: (row) => row.skippedFor },
     ],
     evaluate: () => ok({ rows, findings: [] }),
   });
 
-/** Runs `rules` in order over `input`; the first rule that fails fails the run. */
+/**
+ * Runs `rules` in order over `input`, each given the outputs before it; the first rule that fails
+ * fails the run. A rule skipped for want of a setting is an output, not a failure.
+ */
 export async function runRules(
   rules: readonly Rule[],
   input: RuleInput,
 ): Promise<Result<RuleOutput[]>> {
   const outputs: RuleOutput[] = [];
   for (const rule of rules) {
-    const output = await rule.run(input);
+    const output = await rule.run(input, outputs);
     if (!output.ok) return output;
     outputs.push(output.value);
   }
@@ -89,8 +94,9 @@ export async function runTask<T = never>(
   const log: EngineLogRow[] = outputs.value.map((output) => ({
     step: `${output.ruleId} ${output.title}`,
     engine: output.engine,
-    status: "done",
+    status: output.skippedFor === undefined ? "done" : "skipped",
     findings: output.findings.length,
+    ...definedFields({ skippedFor: output.skippedFor }),
   }));
   const { model: step, rulesOnly = false } = options;
   let model: Result<T> | undefined;

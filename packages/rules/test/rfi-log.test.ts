@@ -109,8 +109,11 @@ describe("FR-45 RFI log", () => {
     expect(output.rows[0]?.daysOpen).toBe(0);
   });
 
-  test("with no requests given there is no log and no chase list", async () => {
-    const output = unwrap(await rfiLog.run(inputOf()));
+  test("with no log given the rule is skipped; an empty log has no rows and no chase list", async () => {
+    const skipped = unwrap(await rfiLog.run(inputOf()));
+    expect(skipped).toMatchObject({ skippedFor: "rfiLog", rows: [], findings: [] });
+    const output = await run([]);
+    expect(output.skippedFor).toBeUndefined();
     expect(output.rows).toEqual([]);
     expect(output.findings).toEqual([]);
     expect(output.table.headers[0]).toBe("RFI");
