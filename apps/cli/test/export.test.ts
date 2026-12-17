@@ -1,0 +1,94 @@
+import { describe, expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fixtureAssets } from "@aa/controls/testing";
+import { DecisionId, ExportReport } from "@aa/core";
+import { sha256Digest } from "@aa/crypto";
+import { loadDecidedControls } from "@aa/export";
+import { DECISIONS_TABLE } from "@aa/store";
+import { unwrap } from "@aa/store/testing";
+import { renderExportText } from "#src/commands/export.ts";
+import { auditTrail, jsonErrorCode, newWorld, withOpened } from "./engagement-support.ts";
+
+/** One engagement made with `aa init`; its controls in scope, by ISM id. */
+const world = await newWorld();
+const { engagementId: id } = await world.init();
+const source = { assets: fixtureAssets("2000.01", "2000.06"), digest: sha256Digest };
+const inScope = await withOpened(world, id, async ({ store }) => {
+  const decided = unwrap(await loadDecidedControls(store, source));
+  return decided.undecided;
+});
+
+/** Records the assessor's own outcome for `ismId` (synthetic, guardrail 6). */
+const decide = (ismId: string) =>
+  withOpened(world, id, async ({ store }) => {
+    const decision = {
+      id: DecisionId.generate(),
+      ismId,
+      action: "edit" as const,
+      outcome: "Not implemented" as const,
+      rationale: "Synthetic: no evidence of the control in the handover.",
+      assessor: "Synthetic Assessor",
+      at: "2026-12-17T05:00:00Z",
+    };
+    unwrap(await store.insert(DECISIONS_TABLE, decision));
+  });
+
+const exportRun = (...args: string[]) => world.run(["export", "--engagement", id, ...args]);
+
+describe("aa export (end to end, in process)", () => {
+  test("refuses with nothing decided (exit 1)", async () => {
+    const run = await exportRun("--json");
+    expect(run.code).toBe(1);
+    expect(jsonErrorCode(run)).toBe("USER_CONFLICT");
+  });
+
+  test("refuses while controls in scope are undecided, unless --partial", async () => {
+    const [first] = inScope;
+    if (first === undefined) throw new Error("the fixture baseline is empty");
+    await decide(first);
+    const refused = await exportRun();
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toContain("--partial");
+    const out = join(world.dataRoot, "deliverables");
+    const run = await exportRun("--partial", "--out", out, "--json");
+    expect(run.code).toBe(0);
+    const report = ExportReport.parse(JSON.parse(run.stdout));
+    expect(report).toMatchObject({ rows: 1, undecided: inScope.length - 1, written: true });
+    expect((await readdir(out)).toSorted()).toEqual([
+      "controls-matrix.csv",
+      "controls-matrix.xlsx",
+    ]);
+    const csv = await Bun.file(join(out, "controls-matrix.csv")).text();
+    expect(csv).toContain(`\r\n${first},`);
+    for (const other of inScope.slice(1)) expect(csv).not.toContain(other);
+    const actions = (await auditTrail(world, id)).map((entry) => entry.action);
+    const stored = actions.lastIndexOf("export.stored");
+    expect(stored).toBeGreaterThan(0);
+    expect(actions[stored + 1]).toBe("export.written");
+  });
+
+  test("with every control decided, stores without --partial and keeps it encrypted", async () => {
+    for (const ismId of inScope.slice(1)) await decide(ismId);
+    const run = await exportRun();
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain(`decided controls`);
+    expect(run.stdout).toContain("Stored encrypted in the engagement");
+  });
+
+  test("the text names what was left out and the marking", () => {
+    const text = renderExportText({
+      engagementId: id,
+      ismVersion: "2000.06",
+      label: "OS",
+      rows: 2,
+      undecided: 3,
+      partial: true,
+      files: ["controls-matrix.csv", "controls-matrix.xlsx"],
+      written: true,
+    });
+    expect(text).toContain("  left out    3 controls in scope with no decision yet\n");
+    expect(text).toContain("  marking     OFFICIAL: Sensitive\n");
+    expect(text).toContain("Written in clear to the new folder given with --out");
+  });
+});

@@ -5,6 +5,7 @@ import {
   type BlobId,
   type EngagementId,
   type EvidenceFile,
+  type ExportName,
   err,
   ok,
   type RecordOf,
@@ -24,6 +25,7 @@ import {
 import { checkpoint, openDatabase } from "#src/database.ts";
 import { type PlaintextSink, writeEncryptedFile } from "#src/encrypted-file.ts";
 import { readVerifiedEvidence, removeUnreferencedEvidence } from "#src/evidence.ts";
+import { readExports, type StoredExport, writeExport } from "#src/exports.ts";
 import { ioError } from "#src/io-error.ts";
 import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
@@ -120,6 +122,13 @@ export interface EngagementStore {
    * copy another process is about to commit.
    */
   sweepEvidence(): Promise<Result<BlobId[]>>;
+  /**
+   * Encrypts `bytes` as the export `name` into `exports/`, replacing its earlier version
+   * (exports.ts). Plaintext never reaches the disk; `aa export --out` writes the clear copy.
+   */
+  writeExport(name: ExportName, bytes: Uint8Array): Promise<Result<void>>;
+  /** The newest export of each name, decrypted, sorted by name. */
+  readExports(): Promise<Result<StoredExport[]>>;
   /** A new encrypted temp file (BUILD-SPEC, Architecture, boundary 3). */
   tempFile(): TempFile;
   /** Copies the WAL into the database file and truncates it; INTERNAL_IO if a reader blocks it. */
@@ -300,6 +309,8 @@ function engagementStore(
       if (!named.ok) return named;
       return removeUnreferencedEvidence(paths.evidence, new Set(named.value.map(String)));
     },
+    writeExport: (name, bytes) => writeExport(paths.exports, keys, name, bytes),
+    readExports: () => readExports(paths.exports, keys),
     tempFile: () => newTempFile(paths.temp, keys),
     checkpoint() {
       const usable = keys.usable();

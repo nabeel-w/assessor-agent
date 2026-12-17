@@ -90,6 +90,8 @@ describe("the audit table", () => {
         auditEntries: 5,
         manifestSha256: "b".repeat(64),
       },
+      "export.stored": { files: ["controls-matrix.xlsx"], rows: 2, undecided: 0, label: "OS" },
+      "export.written": { files: ["controls-matrix.xlsx", "controls-matrix.csv"] },
       "rfi.raised": { rfis: 3, fromGaps: true },
       "rfi.updated": { rfiId: RfiId.generate(), status: "closed" },
       "memory.added": { id: MemoryItemId.generate(), kind: "note" },

@@ -19,13 +19,13 @@ describe("sealing an engagement", () => {
     const manifest = await readManifest(engagement.out);
     expect(manifest.files.map((file) => file.path)).toEqual([
       "audit/entries.jsonl",
+      "exports/controls-matrix.csv",
       "exports/controls-matrix.xlsx",
-      "exports/report/draft.md",
     ]);
     const hashes = EVIDENCE.map((text) => sha256Of(new TextEncoder().encode(text)).toHex());
     expect(manifest.evidence.map((file) => file.sha256).toSorted()).toEqual(hashes.toSorted());
-    expect(await Bun.file(join(engagement.out, "exports/report/draft.md")).text()).toBe(
-      EXPORTS["report/draft.md"] ?? "",
+    expect(await Bun.file(join(engagement.out, "exports/controls-matrix.csv")).text()).toBe(
+      EXPORTS["controls-matrix.csv"] ?? "",
     );
     expect(manifest).toMatchObject({
       engagementId: engagement.engagementId,
@@ -130,6 +130,14 @@ describe("sealing an engagement", () => {
     expect(errorCode(await sealEngagement(engagement.input))).toBe("SECURITY_TAMPER_DETECTED");
     expect(await Bun.file(join(engagement.out, "manifest.json")).exists()).toBe(false);
     expect(await verified(engagement)).toMatchObject({ entries: 3 });
+    unwrap(await engagement.store.close());
+  });
+
+  test("refuses a file in exports/ the store did not write, before writing anything", async () => {
+    const engagement = await sealable();
+    await Bun.write(join(engagement.store.paths.exports, "planted.xlsx"), "synthetic");
+    expect(errorCode(await sealEngagement(engagement.input))).toBe("SECURITY_TAMPER_DETECTED");
+    expect(await Bun.file(join(engagement.out, "manifest.json")).exists()).toBe(false);
     unwrap(await engagement.store.close());
   });
 

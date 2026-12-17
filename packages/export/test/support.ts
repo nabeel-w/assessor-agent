@@ -1,7 +1,6 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { auditedEngagement, unwrap } from "@aa/audit/testing";
-import { fixedClock } from "@aa/core";
+import { ExportName, fixedClock } from "@aa/core";
 import { openAuditSigningKey, sha256Of } from "@aa/crypto";
 import { EVIDENCE_FILES_TABLE } from "@aa/store";
 import { evidenceRecord, tempDataRoot } from "@aa/store/testing";
@@ -14,19 +13,19 @@ export const EVIDENCE = [
   "Synthetic patching policy, version 3.",
   "Synthetic network diagram notes.",
 ];
-export const EXPORTS: Readonly<Record<string, string>> = {
+export const EXPORTS: Readonly<Partial<Record<ExportName, string>>> = {
   "controls-matrix.xlsx": "synthetic matrix bytes",
-  "report/draft.md": "# Synthetic report draft\n",
+  "controls-matrix.csv": "Control,Outcome\r\nISM-9001,Effective\r\n",
 };
 
 /**
  * An audited engagement holding `evidence` (each as an encrypted copy and its row) and the
- * `exports` files in its `exports/` folder, with its audit signing key open, and a path for a
+ * `exports`, stored encrypted as `aa export` stores them, with its audit signing key open, and a path for a
  * new pack in a folder of its own.
  */
 export async function sealable(
   evidence: readonly string[] = EVIDENCE,
-  exports: Readonly<Record<string, string>> = EXPORTS,
+  exports: Readonly<Partial<Record<ExportName, string>>> = EXPORTS,
 ) {
   const audited = await auditedEngagement(3);
   const { store, session } = audited;
@@ -49,10 +48,8 @@ export async function sealable(
     );
     unwrap(await store.insert(EVIDENCE_FILES_TABLE, record));
   }
-  for (const [path, text] of Object.entries(exports)) {
-    const target = join(store.paths.exports, ...path.split("/"));
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, text);
+  for (const [name, text] of Object.entries(exports)) {
+    unwrap(await store.writeExport(ExportName.parse(name), new TextEncoder().encode(text)));
   }
   const out = join(await tempDataRoot(), "pack");
   const input = { store, log: audited.log, signer, out, clock: fixedClock(SEALED_AT) };

@@ -7,6 +7,26 @@ import { z } from "zod";
 export const Classification = z.enum(["NC", "OS", "P", "S", "TS"]);
 export type Classification = z.infer<typeof Classification>;
 
+/** Each classification as a document is marked with it (SR-12). */
+export const CLASSIFICATION_MARKING: Readonly<Record<Classification, string>> = {
+  NC: "NON-CLASSIFIED",
+  OS: "OFFICIAL: Sensitive",
+  P: "PROTECTED",
+  S: "SECRET",
+  TS: "TOP SECRET",
+};
+
+/** The highest of `labels` (the enum runs from lowest to highest), at least `floor` (SR-12). */
+export const highestClassification = (
+  floor: Classification,
+  labels: Iterable<Classification>,
+): Classification => {
+  const rank = Classification.options;
+  let highest = floor;
+  for (const label of labels) if (rank.indexOf(label) > rank.indexOf(highest)) highest = label;
+  return highest;
+};
+
 /**
  * An ISM release as ASD versions it: `YYYY.MM` or `YYYY.MM.D`, for example `2026.12` or ASD's
  * OSCAL release `2026.09.4`, whose day ASD writes without a leading zero (`2026.06.18` has two).
