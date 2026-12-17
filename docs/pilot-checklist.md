@@ -33,6 +33,9 @@ example "Pilot A") for the firm.
       release has it).
 - [ ] The firm's own approval for running `aa` and the model server on engagement hardware is in
       place. **(owner, with the pilot firm)**
+- [ ] The pilot assessor has read `docs/security-notes.md`, and the firm has adapted
+      `docs/ai-usage-policy-template.md` (its AI usage policy and the client's agreement to AI
+      use) before any real engagement. **(pilot firm)**
 
 ## 3. Dry run on synthetic data (pilot assessor)
 
