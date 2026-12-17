@@ -15,6 +15,7 @@
     "@aa/store": "workspace:*",
     "@aa/controls": "workspace:*",
     "@aa/audit": "workspace:*",
-    "@aa/crypto": "workspace:*"
+    "@aa/crypto": "workspace:*",
+    "hucre": "1.4.0"
   }
 }

@@ -1,0 +1,140 @@
+import { describe, expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
+import { readAuditTrail } from "@aa/audit";
+import { errorCode, unwrap } from "@aa/audit/testing";
+import type { ExportName } from "@aa/core";
+import { openAuditSigningKey } from "@aa/crypto";
+import { DECISIONS_TABLE } from "@aa/store";
+import { scanForCanaries, tempDataRoot } from "@aa/store/testing";
+import { readXlsx } from "hucre";
+import { exportEngagement, sealEngagement, writeStoredExports } from "#src/index.ts";
+import { CANARY, clock, decidedEngagement, source } from "./matrix-support.ts";
+
+type Engagement = Awaited<ReturnType<typeof decidedEngagement>>;
+
+const exportOf = (engagement: Engagement, partial: boolean, out?: string) =>
+  exportEngagement({ store: engagement.store, log: engagement.log, source, clock, partial, out });
+
+const lastEntry = async (engagement: Engagement) =>
+  unwrap(await readAuditTrail(engagement.store, engagement.publicKey)).entries.at(-1);
+
+const FILES: ExportName[] = ["controls-matrix.csv", "controls-matrix.xlsx"];
+
+describe("aa export (P6-T1, FR-32, principle P4)", () => {
+  test("refuses while a control in scope has only a proposal, and stores nothing", async () => {
+    const engagement = await decidedEngagement();
+    const refused = await exportOf(engagement, false);
+    expect(errorCode(refused)).toBe("USER_CONFLICT");
+    if (!refused.ok)
+      expect(refused.error.message).toContain("in scope with no assessor decision: 1.");
+    expect(unwrap(await engagement.store.readExports())).toEqual([]);
+    expect((await lastEntry(engagement))?.action).toBe("engagement.created");
+    unwrap(await engagement.store.close());
+  });
+
+  test("refuses when nothing is decided, even with --partial", async () => {
+    const engagement = await decidedEngagement();
+    for (const decision of engagement.decisions) {
+      unwrap(engagement.store.remove(DECISIONS_TABLE, decision.id));
+    }
+    expect(errorCode(await exportOf(engagement, true))).toBe("USER_CONFLICT");
+    unwrap(await engagement.store.close());
+  });
+
+  test("--partial stores the decided rows alone, never the undecided control", async () => {
+    const engagement = await decidedEngagement();
+    const report = unwrap(await exportOf(engagement, true));
+    expect(report).toMatchObject({ rows: 3, undecided: 1, partial: true, label: "P" });
+    expect(report).toMatchObject({ files: FILES, written: false });
+    const stored = unwrap(await engagement.store.readExports());
+    expect(stored.map((each) => each.name)).toEqual(FILES);
+    const xlsx = stored.find((each) => each.name === "controls-matrix.xlsx");
+    const sheet = (await readXlsx(xlsx?.bytes ?? new Uint8Array())).sheets[0];
+    const ids = sheet?.rows.map((row) => row[0]);
+    expect(ids).toContain("ISM-9001");
+    expect(ids).not.toContain("ISM-9003");
+    const csv = new TextDecoder().decode(stored[0]?.bytes);
+    expect(csv).not.toContain("ISM-9003");
+    expect(await lastEntry(engagement)).toMatchObject({
+      action: "export.stored",
+      payload: { files: FILES, rows: 3, undecided: 1, label: "P" },
+    });
+    unwrap(await engagement.store.close());
+  });
+
+  test("with every control decided, exports without --partial", async () => {
+    const engagement = await decidedEngagement({ decideAll: true });
+    const report = unwrap(await exportOf(engagement, false));
+    expect(report).toMatchObject({ rows: 4, undecided: 0, partial: false });
+    unwrap(await engagement.store.close());
+  });
+
+  test("leaves no plaintext in the engagement folder (canary scan)", async () => {
+    const engagement = await decidedEngagement();
+    unwrap(await exportOf(engagement, true));
+    unwrap(await exportOf(engagement, true));
+    expect(await readdir(engagement.store.paths.exports)).toHaveLength(2);
+    unwrap(await engagement.store.close());
+    const { hits } = await scanForCanaries(engagement.store.paths.root, [CANARY, "ISM-9001"]);
+    expect(hits).toEqual([]);
+  });
+
+  test("--out writes the stored exports in clear to a new folder, audited", async () => {
+    const engagement = await decidedEngagement();
+    const out = join(await tempDataRoot(), "deliverables");
+    const report = unwrap(await exportOf(engagement, true, out));
+    expect(report.written).toBe(true);
+    expect((await readdir(out)).toSorted()).toEqual(FILES);
+    const stored = unwrap(await engagement.store.readExports());
+    for (const { name, bytes } of stored) {
+      expect(Buffer.from(await Bun.file(join(out, name)).bytes()).equals(Buffer.from(bytes))).toBe(
+        true,
+      );
+      if (process.platform !== "win32") {
+        expect((await Bun.file(join(out, name)).stat()).mode & 0o777).toBe(0o600);
+      }
+    }
+    expect(await lastEntry(engagement)).toMatchObject({
+      action: "export.written",
+      payload: { files: FILES },
+    });
+    unwrap(await engagement.store.close());
+  });
+
+  test("--out never writes over something there, and records no write", async () => {
+    const engagement = await decidedEngagement();
+    const out = await tempDataRoot();
+    expect(errorCode(await exportOf(engagement, true, out))).toBe("USER_CONFLICT");
+    expect((await lastEntry(engagement))?.action).toBe("export.stored");
+    unwrap(await engagement.store.close());
+  });
+
+  test("writing out with nothing stored makes an empty folder and records nothing", async () => {
+    const engagement = await decidedEngagement();
+    const out = join(await tempDataRoot(), "empty");
+    const { store, log } = engagement;
+    expect(unwrap(await writeStoredExports(store, log, out))).toEqual([]);
+    expect(await readdir(out)).toEqual([]);
+    expect((await lastEntry(engagement))?.action).toBe("engagement.created");
+    unwrap(await store.close());
+  });
+
+  test("a sealed pack holds the matrix decrypted", async () => {
+    const engagement = await decidedEngagement();
+    unwrap(await exportOf(engagement, true));
+    const stored = unwrap(await engagement.store.readExports());
+    const root = unwrap(engagement.session.rootKey());
+    const signer = unwrap(
+      await openAuditSigningKey(root, engagement.engagementId, engagement.signingKey),
+    );
+    const out = join(await tempDataRoot(), "pack");
+    const { store, log } = engagement;
+    unwrap(await sealEngagement({ store, log, signer, clock, out }));
+    for (const { name, bytes } of stored) {
+      const packed = await Bun.file(join(out, "exports", name)).bytes();
+      expect(Buffer.from(packed).equals(Buffer.from(bytes))).toBe(true);
+    }
+    unwrap(await store.close());
+  });
+});

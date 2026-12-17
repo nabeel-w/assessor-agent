@@ -6,6 +6,7 @@ import { registerAudit } from "#src/commands/audit.ts";
 import { registerControls } from "#src/commands/controls.ts";
 import { registerDestroy } from "#src/commands/destroy.ts";
 import { registerDoctor } from "#src/commands/doctor.ts";
+import { registerExport } from "#src/commands/export.ts";
 import { registerGaps } from "#src/commands/gaps.ts";
 import { registerIndex } from "#src/commands/index-rebuild.ts";
 import { registerIngest } from "#src/commands/ingest.ts";
@@ -82,6 +83,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerRfi(program, deps);
   registerMemory(program, deps);
   registerAudit(program, deps);
+  registerExport(program, deps);
   registerSeal(program, deps);
   registerControls(program, deps);
   registerDoctor(program, deps);

@@ -19,6 +19,7 @@ import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
 import { AgentToolName, ProposalStatus } from "#src/schemas/agent.ts";
 import { AssessmentOutcome, DecisionAction } from "#src/schemas/assessment.ts";
+import { ExportName } from "#src/schemas/controls-matrix.ts";
 import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import { MemoryKind } from "#src/schemas/memory.ts";
@@ -264,6 +265,25 @@ export const AuditEvent = z.discriminatedUnion("action", [
       manifestSha256: Sha256Hex,
     }),
   ),
+  /**
+   * `aa export` (P6-T1, FR-32): the controls matrix was built from the assessors' decisions and
+   * stored, encrypted, in the engagement's `exports/`. Which files, how many rows, how many
+   * controls in scope had no decision (`--partial`) and the label the matrix carries (SR-12).
+   */
+  event(
+    "export.stored",
+    z.strictObject({
+      files: z.array(ExportName).min(1),
+      rows: Count,
+      undecided: Count,
+      label: Classification,
+    }),
+  ),
+  /**
+   * `aa export --out` (BUILD-SPEC, Runtime rules): the stored exports were written in clear where
+   * the assessor pointed. Which files; never the path.
+   */
+  event("export.written", z.strictObject({ files: z.array(ExportName).min(1) })),
   /** `aa rfi add` (FR-45): how many requests were raised, and whether drafted from the gaps. */
   event("rfi.raised", z.strictObject({ rfis: Count.positive(), fromGaps: z.boolean() })),
   /** `aa rfi answer` or `aa rfi close` (FR-45): which request, and its status now. */

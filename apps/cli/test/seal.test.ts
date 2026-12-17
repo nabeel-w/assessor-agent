@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   AuditExportReport,
@@ -8,17 +8,18 @@ import {
   SealReport,
   SealVerifyReport,
 } from "@aa/core";
+import { unwrap } from "@aa/store/testing";
 import { renderSealVerifyText } from "#src/audit/seal-render.ts";
-import { auditTrail, jsonErrorCode, newWorld } from "./engagement-support.ts";
+import { auditTrail, jsonErrorCode, newWorld, withOpened } from "./engagement-support.ts";
 import { runProgram } from "./run-aa.ts";
 
 /** One engagement with a synthetic export, sealed with `aa seal` into `<data root>/pack`. */
 const world = await newWorld();
 const created = await world.init();
 const id = created.engagementId;
-const exports = join(created.path, "exports");
-await mkdir(exports, { recursive: true });
-await Bun.write(join(exports, "controls-matrix.xlsx"), "synthetic matrix bytes");
+await withOpened(world, id, async ({ store }) =>
+  unwrap(await store.writeExport("controls-matrix.xlsx", Buffer.from("synthetic matrix bytes"))),
+);
 const pack = join(world.dataRoot, "pack");
 const sealed = await world.run(["seal", "--engagement", id, "--out", pack, "--json"]);
 const key = created.auditPublicKey;

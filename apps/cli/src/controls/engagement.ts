@@ -1,4 +1,4 @@
-import { currentScope, diffReleases, type IsmSource, listControls } from "@aa/controls";
+import { currentScope, diffReleases, type IsmSource, inScope, listControls } from "@aa/controls";
 import {
   aaError,
   type Control,
@@ -100,6 +100,5 @@ export async function scopedControls(
   if (!baseline.ok) return baseline;
   const marks = await opened.store.list(SCOPE_MARKS_TABLE);
   if (!marks.ok) return marks;
-  const out = new Set(currentScope(marks.value).flatMap((m) => (m.inScope ? [] : [m.ismId])));
-  return ok(baseline.value.controls.filter((control) => !out.has(control.ismId)));
+  return ok(inScope(baseline.value.controls, marks.value));
 }

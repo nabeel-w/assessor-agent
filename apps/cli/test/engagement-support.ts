@@ -14,7 +14,7 @@ import {
 } from "@aa/core";
 import { AUDIT_TABLE } from "@aa/store/audit";
 import { tempDataRoot, unwrap } from "@aa/store/testing";
-import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
+import { closeEngagement, type OpenEngagement, openEngagement } from "#src/engagement/session.ts";
 import type { ProgramDeps } from "#src/program.ts";
 import { CANCELLED, nonInteractivePrompter, type Prompter } from "#src/prompt/prompter.ts";
 import { type AaRun, runProgram } from "./run-aa.ts";
@@ -92,18 +92,30 @@ export const jsonErrorCode = (run: AaRun): AaErrorCode =>
 export const engagementFolders = (dataRoot: string): Promise<string[]> =>
   readdir(join(dataRoot, "engagements")).catch(() => []);
 
-/** The engagement's audit entries in order, read with the data key (it unlocks and locks once). */
-export async function auditTrail(world: World, id: string): Promise<AuditEntry[]> {
+/** Runs `use` on the engagement opened with its data key (it unlocks and locks once). */
+export async function withOpened<T>(
+  world: World,
+  id: string,
+  use: (opened: OpenEngagement) => Promise<T>,
+): Promise<T> {
   const deps = { ...world, clock: systemClock, prompter: nonInteractivePrompter, warn: () => {} };
   const opened = await openEngagement(world.dataRoot, id, "any", deps);
   if (!opened.ok) throw new Error(opened.error.message);
-  const { store } = opened.value;
-  const entries: AuditEntry[] = [];
-  for (const row of unwrap(store.sealedRows(AUDIT_TABLE, "seq"))) {
-    const entry = unwrap(await store.get(AUDIT_TABLE, String(row.id)));
-    if (entry === null) throw new Error("an audit row did not read back");
-    entries.push(entry);
+  try {
+    return await use(opened.value);
+  } finally {
+    unwrap(await closeEngagement(opened.value, "exit"));
   }
-  unwrap(await closeEngagement(opened.value, "exit"));
-  return entries;
 }
+
+/** The engagement's audit entries in order, read with the data key. */
+export const auditTrail = (world: World, id: string): Promise<AuditEntry[]> =>
+  withOpened(world, id, async ({ store }) => {
+    const entries: AuditEntry[] = [];
+    for (const row of unwrap(store.sealedRows(AUDIT_TABLE, "seq"))) {
+      const entry = unwrap(await store.get(AUDIT_TABLE, String(row.id)));
+      if (entry === null) throw new Error("an audit row did not read back");
+      entries.push(entry);
+    }
+    return entries;
+  });
