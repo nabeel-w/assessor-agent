@@ -248,7 +248,16 @@ provider id, the model id, the version the server reported and the prompt versio
 comparison table shows them per entry. `packages/eval/matrices/gemini.json` is the example.
 
 The project's own CI calls only Gemini, from the `Evaluation (Gemini)` workflow (by hand or
-weekly; by hand with `kind: tune` it runs the tuning loop of `docs/model-setup.md` instead). Every other provider is covered offline, with scripted replies: the egress test in
+weekly; by hand with `kind: tune` it runs the tuning loop of `docs/model-setup.md` instead), and
+GLM-5.4 served by a Modal endpoint, from the `Evaluation (GLM-5.4 on Modal)` workflow
+(`packages/eval/matrices/modal-glm.json`). That one starts only by hand, because the endpoint is
+billed per token. It reads the endpoint's base URL (`modal endpoint info`, a `modal.direct` host
+only) from the `MODAL_GLM_BASE_URL` secret in the `runner` environment, kept out of the public
+repo and masked in the log; a dispatch can give another. Keep to the 5-control subset unless
+a full run is needed. It sends `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` from the `runner`
+environment as one bearer token; Modal documents endpoint access with a proxy token
+(`modal workspace proxy-tokens create`), so if the endpoint answers 401, give this workflow a
+proxy token under secret names of its own, since GPU tuning needs the API token in this pair. Every other provider is covered offline, with scripted replies: the egress test in
 `packages/eval/test/matrix/egress.test.ts` checks that each entry's requests go only to its own
 provider's host over https with its own key, and that an OS engagement sends nothing.
 
