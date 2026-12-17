@@ -1,0 +1,416 @@
+# Threat model
+
+2026-12-17 · P6-T5 (#57)
+
+This document says what Assessor Agent (`aa`) protects, from whom, how, and what it does not
+protect. It is written for the security owner, the IRAP adviser and reviewers, and describes the
+code on `staging` as of this date. Each control names the package or file that implements it, so
+a reviewer can check the claim. Two pieces still being built are marked **Planned** with their
+issue: the signed manifest from `aa seal` (P6-T3, #55) and the hardening pass (P6-T4, #56).
+
+The user-facing summary is [`security-notes.md`](security-notes.md). The contract that the code
+implements is the "Data security and encryption specification" in
+[`BUILD-SPEC.md`](BUILD-SPEC.md), with Amendments A1 and A2.
+
+**Status.** This threat model has not been reviewed by the security owner or an IRAP adviser yet.
+`aa` is not certified, accredited or assessed by ASD or anyone else, and nothing here claims that
+it meets any ISM control. It describes design intent and the checks that test it.
+
+## 1. What is protected
+
+| Asset | Where it lives | Why it matters |
+|---|---|---|
+| Client evidence and everything derived from it: copies, extracted text, original file names and paths, file hashes, chunks, search tokens, vectors, memory items, proposals, decisions, RFIs, audit payloads | The engagement folder under the data root | Confidential to the assessed organisation; may be OFFICIAL: Sensitive or classified |
+| Keys and secrets: the data key (DK) and its subkeys, the keychain KEK, the passphrase, the recovery code, the audit signing key, model API keys | Memory while unlocked; wrapped in `engagement.toml`; the OS keychain; with the assessor | Whoever holds them can read or forge the above |
+| The integrity of the record: the audit trail, and (planned) the sealed export | `db.sqlite` (`audit_log` table), `audit/seal.json` | The assessor must be able to show what was done and that it was not changed afterwards |
+| The assessor's judgement | Decisions in the store | The model only proposes; a human sets every outcome (principle P4) |
+
+## 2. Trust boundaries
+
+```text
+            assessor (terminal)
+                   │
+   ┌───────────────▼────────────────────────────────┐
+   │ aa process (one command = one session)          │      model server
+   │  apps/cli ── packages/* ── packages/llm ────────┼──►  (loopback / LAN by default;
+   │      │                         ▲ only network   │       hosted provider only by A1 opt-in)
+   │      │ bytes over stdin/stdout │ code           │
+   │  ┌───▼──────────────┐          │                │
+   │  │ aa __parse child │ no network, empty env,    │
+   │  │ (packages/parse) │ killed on timeout / RSS   │
+   │  └──────────────────┘                           │
+   └───────┬──────────────────────────────┬──────────┘
+           │ encrypted only               │ wrapped KEK, pinned audit key, API keys
+     data root on disk                OS keychain
+     (engagements/, destroyed/, crash-reports/)
+```
+
+- **Evidence is untrusted** from the moment it is read (PRD SR-15). It is parsed only in the
+  child process, and its text reaches a model only as quoted data.
+- **The model endpoint is semi-trusted.** It sees the chunks a command selects, never whole files,
+  and nothing it returns can write to the store or set an outcome.
+- **The data root is untrusted storage.** Anyone who copies it (a thief, a backup or sync tool,
+  another local user) must get nothing readable, and anyone who edits it must be detected where
+  the design says so (section 5.3).
+- **The running `aa` process and the user account it runs as are trusted** while an engagement is
+  unlocked. See section 7.
+
+## 3. Adversaries and threats in scope
+
+| # | Threat | Main controls | Section |
+|---|---|---|---|
+| T1 | A lost or stolen laptop or disk | All client-derived data encrypted at rest; keys wrapped; no plaintext mode | 5.1, 5.2 |
+| T2 | Another local user or process reading the data root | Encryption; folders 0700 and files 0600 on Linux and macOS | 5.2 |
+| T3 | Backups, sync tools or snapshots copying the data root | Encryption; nothing readable without a key | 5.1, 5.2 |
+| T4 | A malicious evidence file attacking a parser (exploits, zip bombs, huge images) | Parse sandbox: separate process, no network, hard limits, timeout, memory watchdog | 5.4 |
+| T5 | Prompt injection planted in evidence | Evidence quoted as data; read-only tools; guards; injection screening | 5.7 |
+| T6 | The model endpoint seeing more than it needs, or traffic going elsewhere | One allowed endpoint; chunk minimisation; every call audited by size and chunk ids | 5.5, 5.6 |
+| T7 | Leakage through logs, crash output, temp files or the terminal | Allow-list redaction; crash reports built from closed sets; encrypted temp files | 5.2, 5.9 |
+| T8 | Someone with write access to the data root editing or deleting the record | Hash-chained, Ed25519-signed audit log; public key pinned outside the folder | 5.3 |
+| T9 | A tampered or substituted release binary | Signed checksums; reproducible builds; SBOM; bundle check in `aa doctor` | 5.8 |
+| T10 | Classified material sent to a hosted AI service | Hosted providers refused for OS, P, S and TS engagements (exit 2), checked before every call | 5.6 |
+
+## 4. Out of scope
+
+- **Malware or an attacker already running as the assessor's own user while an engagement is
+  unlocked.** It can read process memory, the keychain (which releases the KEK to that user) and
+  the terminal. This is stated in [`SECURITY.md`](../SECURITY.md) too.
+- **A compromised operating system, firmware or hardware**, including a hostile administrator of
+  the machine.
+- **A compromised model server.** `aa` limits what it is sent and treats what it returns as
+  untrusted, but cannot stop a server the assessor chose from keeping what it is sent.
+- **Copies the assessor makes in clear**: files written with `--out`, screenshots, notes, or
+  evidence left in its original folder. `aa` encrypts its own copy; the source folder is the
+  assessor's.
+- **Side channels** (timing, power, swap and hibernation files written by the operating system).
+  Full-disk encryption is the mitigation the user notes ask for.
+
+## 5. Controls by area
+
+### 5.1 Crypto and the key hierarchy (`packages/crypto`)
+
+Only `packages/crypto` uses Web Crypto, `node:crypto` or `Bun.secrets`; `bun run check`
+(`check:location`) fails on any other use.
+
+| Key | What the code does | Where |
+|---|---|---|
+| Data key (DK) | 256 random bits per engagement. Imported as a non-extractable HKDF key at unlock, after which its bytes are zeroised; dropped when the session locks | `engagement-keys.ts`, `engagement-session.ts` |
+| Subkeys | HKDF-SHA256 from DK with no salt and a distinct `info` label: `row/<table>`, `file/<blob-id>`, `index/tokens`, `index/vectors`, `audit/signing`. All non-extractable | `kdf.ts`, `file-key.ts`, `blind.ts` |
+| KEK | 256 random bits, stored in the OS keychain under service `com.assessor-agent` with `persist: "local"` (never roams). Wraps DK with AES-256-GCM. An existing KEK is never replaced | `keychain.ts`, `engagement-keys.ts` |
+| Passphrase key | Argon2id, m = 64 MiB, t = 3, p = 1, 16-byte salt. Stored parameters below this floor, or above a ceiling (256 MiB, t = 8), are refused, so an edited `engagement.toml` can neither weaken the wrap nor exhaust the machine. A new passphrase must have at least 12 characters. The passphrase wrap is mandatory | `argon2.ts`, `packages/core/src/kdf-params.ts` |
+| Recovery key | 256 random bits, shown once at `aa init` as 17 groups of hex with a 2-byte checksum; a third wrap of DK. On by default | `recovery-code.ts` |
+| Audit signing key | Ed25519; its seed is sealed under `audit/signing` and kept in `engagement.toml` | `audit-key.ts`, `sign.ts` |
+
+Formats:
+
+- **Columns**: AES-256-GCM, a random 96-bit nonce per seal, associated data
+  `aa1|<table>|<column>|<row-id>|<schema-version>`, so a value cannot be moved to another row,
+  column or schema version. Stored as version byte, nonce, ciphertext and tag (`aead.ts`, `ad.ts`).
+- **Key wraps**: AES-256-GCM with associated data that names the engagement id, the wrap's slot
+  (keychain, passphrase or recovery) and its format version, under a tag no column's associated
+  data can take (`key-wrap.ts`, `ad.ts`).
+- **Files**: chunked AEAD in the STREAM construction: 64 KiB chunks, a 7-byte random prefix per
+  file, a 4-byte counter and a last-chunk flag in each nonce, and a per-blob key. Truncation,
+  reordering, appending and swapping chunks between files all fail to decrypt (`stream.ts`).
+- **Search tokens**: `base32(HMAC-SHA256(index key, normalised token))`, first 13 characters
+  (`blind.ts`).
+- **Vectors**: int8 shards of 4,096 and their 1-bit sign codes are both sealed on disk
+  (`vector-shard.ts`, `vector-seal.ts`).
+
+Unlock tries the keychain first and falls back to the passphrase; `--recovery` uses the recovery
+code. On headless Linux there is no keychain, so the KEK wrap is skipped and the passphrase is
+needed each time, or read from `AA_PASSPHRASE_FILE`, which must be a regular file owned by the
+user with mode 0600; `aa` prints a warning when it is used (`apps/cli/src/engagement/secrets.ts`).
+
+Limits of this design:
+
+- Zeroising key buffers is best effort (`zeroise.ts`): JavaScript strings, including the
+  passphrase, the recovery code and an API key, cannot be overwritten, and the engine may have
+  copied buffers before they were zeroed.
+- On a machine with a keychain, anyone who can act as the logged-in user can unlock the
+  engagement with no passphrase. That is the keychain's purpose; the OS login and screen lock
+  protect it.
+- Open follow-ups from the reviews of P1-T2 and P1-T3 are tracked in #93 and #91.
+
+### 5.2 The store (`packages/store`)
+
+- **The only SQL in the repo** (`check:location`). Every sensitive column passes through the
+  column codec; tables are STRICT.
+- **SQLite settings**, set and read back on every open, refused if not honoured
+  (`database.ts`): `journal_mode=WAL`, `secure_delete=ON` (freed pages zeroed),
+  `temp_store=MEMORY` (no SQLite temp files), `foreign_keys=ON`, `trusted_schema=OFF` (views and
+  triggers in an altered file cannot call functions), and caps on the page cache and the WAL.
+- **Evidence copies** are `evidence/<blob-id>.enc`, where the blob id is a random UUIDv7, never
+  the file's hash, so the folder does not reveal whether a known file is present. The SHA-256,
+  original name and path are stored sealed.
+- **Temp files** are sealed under a key that exists only in the process that made them, in the
+  engagement's `tmp/` folder, which is emptied on every open and close (`temp-file.ts`).
+- **Permissions**: on Linux and macOS, engagement folders are 0700 and files 0600, set again on
+  every open so a widened mode is narrowed (`layout.ts`). Windows ignores modes; there the folder
+  inherits the ACL of the data root, which defaults to `%LOCALAPPDATA%`.
+- **The canary scans** (`packages/store/test/canary.test.ts`, and `apps/cli/test/canary-scan.ts`
+  used by the ingest, search, memory, model and rules command tests) write a known string through
+  the product paths and scan every file in the engagement folder, including `-wal` and `-shm`, for
+  it in UTF-8, UTF-16, hex and base64.
+
+What is in clear on disk, the complete list as the code stands:
+
+- `engagement.toml`: format version, engagement id, creation time, classification, ISM version,
+  the model endpoint URL given at `aa init`, the Argon2id parameters and salt, the wrapped keys,
+  and the audit signing key record (the public key and the sealed seed). The endpoint here is
+  trusted only after unlock checks it against the sealed `engagement.created` entry. The models
+  set later with `aa model set`, hosted providers and API-key variable names included, are kept
+  only in sealed audit entries.
+- Each audit entry's id, sequence number and previous-entry hash (Amendment A2).
+- `audit/seal.json`: format version, engagement id, entry count, head hash, signing time, public
+  key and signature.
+- `destroyed/<engagement-id>.json` after `aa destroy` (section 5.10), and crash reports
+  (section 5.9), which hold no client data.
+
+Accepted leakage, which a person with a copy of the folder can learn without a key:
+
+- How often each blinded search token occurs, and the length of each chunk (BUILD-SPEC,
+  Encryption formats). Token positions are not stored: each chunk's tokens are stored as a sorted
+  bag (issues #123 and #127).
+- The number and approximate sizes of evidence files, rows and vector shards.
+- The number of audit entries and when the last one was written (Amendment A2).
+- File-system metadata the operating system keeps: creation and modification times, folder
+  names (engagement ids) and the data root's location.
+- That the engagement uses `aa`, its classification and ISM version.
+
+**Planned (P6-T4, #56)**: `aa doctor` checks disk permissions and SQLite features. Not yet done:
+the spec's refusal to create an engagement on a Windows network share without
+`--allow-network-share` is not implemented. Rows in tables other than the audit log can be
+replayed or rolled back to an older sealed value without detection (#102).
+
+### 5.3 The audit log (`packages/audit`)
+
+- Every action is an entry in `audit_log`. An entry's time, actor, action and payload are sealed
+  columns; its id, sequence number and previous-entry hash are in clear (Amendment A2). Payloads
+  never carry evidence text, queries, prompts, replies or keys: they are closed schemas of ids,
+  counts and fixed values (`AuditEvent` in `packages/core/src/schemas/audit.ts`).
+- Each entry's SHA-256 covers the engagement id and every column of its stored row, sealed ones
+  included, under a domain tag, with a typed, length-delimited encoding (`chain.ts`,
+  `canonical.ts`). The first entry links to a genesis value bound to the engagement, so a chain
+  cannot be moved to another engagement.
+- The head is signed with the engagement's Ed25519 key and written to `audit/seal.json` after
+  every append; the writer never inserts a second entry while one is unsigned (`log.ts`).
+- `aa audit verify` needs no unlock and no key but the public key. It checks numbering, links and
+  the signature, and reports `intact` (exit 0) only when checked against a trusted key: the one
+  `aa init` pinned in the OS keychain, or `--public-key`. Without one it reports `consistent`
+  (exit 1), which proves the log self-consistent but not who signed it (`verify.ts`,
+  `apps/cli/src/commands/audit.ts`).
+- Unlock decrypts every entry with DK and checks that the first is the engagement's creation.
+  The only state it repairs is what a crash of its own writer leaves (at most one unsigned entry,
+  recorded as `audit.resealed`); anything else, a missing seal included, is
+  `SECURITY_TAMPER_DETECTED` (`recover.ts`).
+- Model calls are audited with provider, host, model, the model id and version the server
+  reported, prompt version, chunk ids, memory item ids, request and response bytes and token
+  counts; never the prompt, the reply or a key.
+
+Known gaps, tracked:
+
+- Putting back an older database together with its matching older seal passes every offline
+  check. The fix is an anchor outside the folder, such as a recorded head (#100).
+- The log assumes one writer per engagement. Two `aa` processes on the same engagement are not
+  yet stopped by a lock (#103).
+
+### 5.4 The parse sandbox (`packages/sandbox`, `packages/parse`)
+
+- Each file is parsed by `aa __parse`, a child of the same binary started with `Bun.spawn`, with
+  an environment of `AA_PARSE=1` only. Bytes go in over stdin and structured text comes back over
+  stdout in length-prefixed frames, so the parser writes no files (`runner.ts`, `framing.ts`).
+- On Linux and macOS the child leads its own process group and every kill is `SIGKILL` to the
+  whole group, so a grandchild cannot outlive it (`process-group.ts`).
+- Limits enforced by the parent (`limits.ts`): 60 seconds wall clock, 512 MB resident memory
+  (sampled every 100 ms by a watchdog that fails closed), 200 MB in, 256 MiB out.
+- Limits enforced while parsing (`packages/core/src/parse-limits.ts`): 10,000 entries and 2 GB
+  uncompressed across the whole tree, compression ratio 100:1 per entry and per file with one
+  100 KiB grace per file, nesting depth 3, 5,000 PDF pages; for OCR, 20 million pixels and 16,384
+  pixels a side read from the image header before decoding, and 30 seconds per image. Zip-based
+  documents are rebuilt from the checked records before their parser sees them; layouts no honest
+  writer produces are refused. PDF parsing runs with `isEvalSupported: false`.
+- The child takes the network away from itself before any parser loads: `fetch`, `WebSocket`,
+  `XMLHttpRequest`, `EventSource` and Bun's `connect`, `listen`, `serve` and `udpSocket` are
+  replaced with functions that throw and cannot be redefined (`packages/core/src/offline.ts`,
+  `apps/cli/src/parse-child-offline.ts`). The OCR engine and its English data are compiled in and
+  never download.
+- The parent validates every reply against its zod schema and drops anything that does not
+  match.
+
+Residual risk: the child is the same binary running as the same user, with no operating-system
+sandbox. A parser exploit that gets code execution could read files the user can read, or reach
+the network through APIs the refusal does not cover (`node:net`, `node:http`, `node:tls`, Bun's
+built-in `undici`, a worker started from a Blob URL; listed in `offline.ts`). The memory watchdog
+samples, so a fast allocation can overshoot between samples. OS-level limits (rlimit, a Windows
+Job Object) are a later, separately approved step (BUILD-SPEC, Parser isolation).
+
+### 5.5 Egress (`packages/llm` only)
+
+- `bun run check` (`check:network`) fails on `fetch`, `WebSocket`, `XMLHttpRequest`,
+  `EventSource`, the node modules `net`, `http`, `https`, `tls`, `dgram`, `http2`, `dns` and
+  `undici`, and Bun's network APIs anywhere outside `packages/llm`, tests included
+  (`tools/checks/src/checks/network.ts`). No telemetry, update check or crash upload exists (PRD
+  SR-2).
+- Before every request the allow-list checks scheme, host, port and base path against the
+  engagement's configured endpoint (`allow-list.ts`). The transport is the last check before
+  bytes leave: requests outside the endpoint are refused, redirects are refused and never
+  followed, certificates are always checked whatever `NODE_TLS_REJECT_UNAUTHORIZED` says, only
+  allow-listed headers are sent, and replies over 16 MiB are cut off (`transport.ts`).
+- A local endpoint is classified by its address, and requests go to the IP literal, so neither
+  DNS nor the hosts file can move it; only the exact name `localhost` counts as loopback
+  (`endpoint-host.ts`). Any proxy variable that would apply to a local endpoint makes `aa`
+  refuse, because Bun's `fetch` would send even loopback traffic through it (`proxy-env.ts`).
+- TLS is required for any host that is not loopback unless `--insecure-lan` was given at
+  `aa init`; that choice is sealed in the `engagement.created` entry, and an endpoint edited in
+  `engagement.toml` is refused at unlock as tampering.
+- One model request at a time per engagement by default (`limiter.ts`, SR-9).
+
+Not yet done: the end-to-end egress suite for hosted providers (#69), and PRD SR-1's start-up
+refusal when the machine can reach the internet. Today egress is held by the static check, the
+allow-list and transport unit tests, and the parse child's refusal.
+
+### 5.6 Hosted providers (Amendment A1)
+
+- Off by default. A hosted endpoint for either role needs `--allow-hosted` on `aa init` or
+  `aa model set`; `aa` prints a warning that the selected chunks go to that service over the
+  internet, and the choice is recorded in a sealed `model.configured` audit entry.
+- "Hosted" is decided by the endpoint's host, never the provider id: anything that is not
+  loopback, a private address or link-local is hosted (`endpoint-host.ts`).
+- Allowed only for engagements classified NC. For OS, P, S and TS the call is refused with exit
+  code 2, at setup and again before every model call, failing closed on any unknown value
+  (`hosted-policy.ts`). This follows the Australian Government guidance that security-classified
+  and OFFICIAL: Sensitive information must not be entered into public generative AI services.
+- https only. A fixed provider id (OpenAI, Anthropic, Gemini, OpenRouter) is served only from its
+  pinned base URL (`provider-hosts.ts`); an API key is never sent over plain http off the machine.
+- API keys come only from the OS keychain, in an entry bound to the provider id and the
+  endpoint's origin so a key is never returned for another host, or from an environment variable
+  named at run time (`api-key-lookup.ts`). They are never taken as a command-line option and never
+  written to config, logs, the audit log or the terminal. Consumer subscription logins are not
+  supported ([`providers.md`](providers.md)).
+- Minimisation still applies: only selected chunks are sent and every call is audited by size and
+  chunk ids.
+
+Residual risk: on an NC engagement with a hosted provider, the selected chunks leave the
+machine and the provider's retention and training terms apply. The classification is what the
+assessor declared at `aa init`; `aa` cannot check that the evidence matches it.
+
+### 5.7 Guards and prompt injection (`packages/guards`)
+
+The guards (P5-T2) are deterministic checks, run with no model, that every proposal must pass
+before it is recorded (`guards.ts`):
+
+- `citation-exists`: every cited span id is an evidence chunk in the store.
+- `quote-match`: every quote is in its cited span, word for word after whitespace normalisation,
+  and long enough to show the evidence.
+- `vocabulary`: the outcome is one of the IRAP outcomes.
+- `evidence-quality`: the rating is Excellent, Good, Fair or Poor, and no higher than the cited
+  evidence allows (policies and procedures cap at Poor, scans at Fair).
+- `unsupported-effective`: with no verified citation, only outcomes that need no evidence are
+  allowed.
+- `injection`: a proposal is refused if it cites text that the screen flags as instructions to an
+  AI system, or if its rationale repeats such text (`injection.ts`).
+
+A failing proposal gets one retry with the guards' messages, then is marked for the assessor.
+The guards never change a proposal. Today they run in the evaluation suite; the agent loop that
+runs them in the product, with read-only tools and evidence wrapped as quoted data, is P5-T3
+(#49), and the review screen where a human accepts, edits or rejects is P5-T5 (#51).
+
+Residual risk: the injection screen uses narrow cues so ordinary policy wording is not flagged,
+so it will miss injections phrased in other ways. The defence does not rest on it: the model has
+no write tool, cannot set an outcome, and every proposal goes to a human.
+
+### 5.8 The offline bundle and supply chain (`tools/build`, `tools/release`)
+
+- One executable per platform, built with `--no-compile-autoload-dotenv` and
+  `--no-compile-autoload-bunfig`, so a stray `.env` or `bunfig.toml` in an evidence folder cannot
+  change behaviour. No native addons, `bun:ffi`, `eval` or `new Function` in product code; React
+  DevTools is compiled out ([`BUILD-SPEC.md`](BUILD-SPEC.md), Build rules).
+- Exact-pinned dependencies from an approved list, installed with `--frozen-lockfile`; the repo
+  checks fail on an unapproved package or licence.
+- Releases: reproducible builds, `SHA256SUMS` over every file, a minisign signature over it,
+  macOS signing and notarisation, Windows Authenticode, a CycloneDX SBOM from `bun.lock` and a
+  licence report ([`release.md`](release.md)).
+- The installer checks the signature and checksums on a connected machine and again on the
+  offline one ([`offline-install.md`](offline-install.md)). `aa doctor`'s `bundle` check compares
+  the running binary with its line in the bundle's `SHA256SUMS`, which catches a binary changed
+  after unpacking, not a bundle replaced as a whole: the minisign check does that.
+- Before it signs `SHA256SUMS`, the release workflow installs and runs `aa doctor --offline` on
+  each of the six platforms with networking blocked ([`offline-install.md`](offline-install.md),
+  step 4).
+- The model server and model weights are the assessor's, not shipped
+  ([`model-setup.md`](model-setup.md)).
+
+Open item: the offline install guide says the minisign public key is published in
+`SECURITY.md`; it is not there yet.
+
+### 5.9 Logs and crash reports (`apps/cli`)
+
+- The JSONL logger writes a field only if its key is allow-listed and its value passes a closed
+  schema; event names come from a closed set; errors are reduced to name and code. `--debug` adds
+  fields but keeps redaction (`apps/cli/src/logger.ts`, `packages/core/src/log-fields.ts`).
+- An unexpected error exits with code 3 and saves a crash report built field by field from closed
+  sets: version, platform, the command name, the error's built-in class and a known code, and up
+  to 24 stack locations in `aa`'s own or bundled source files. Never the message, stack text,
+  arguments, environment, paths or any engagement data. Reports are 0600 in a 0700 folder and are
+  never sent anywhere; `aa support` shows only reports that pass the strict schema
+  ([`pilot-support.md`](pilot-support.md), `apps/cli/src/support/`).
+- The recovery code is printed once at `aa init`, and with `--json` it is in the JSON on stdout:
+  a run whose output is logged or kept in scrollback keeps it there. The help text says so.
+
+**Planned (P6-T4, #56)**: a review of redaction across all packages and of the crash handler.
+
+### 5.10 Destroying an engagement (SR-13)
+
+`aa destroy` needs the passphrase or the recovery code (never the keychain alone). It signs a
+destruction record with the audit key and keeps it in `destroyed/` outside the folder, verifies
+it, deletes the KEK from the keychain, sets aside and shreds the manifest that holds every other
+wrap of DK, then removes the files. A re-run finishes an interrupted erase only when the
+kept record verifies against the pinned audit key or `--public-key`
+(`apps/cli/src/engagement/destroy.ts`).
+
+Residual risk: copies of `engagement.toml` made earlier (backups, snapshots, sync tools, SSD
+blocks not yet erased) are out of reach. With the passphrase or recovery code, such a copy still
+opens any surviving copy of the data. `aa destroy` says so when it finishes.
+
+### 5.11 Planned work
+
+- **`aa seal` and `aa audit export` (P6-T3, #55).** A signed manifest of every evidence hash,
+  decision and export that verifies offline with the public key, where tampering with any file
+  is detected. It may also carry the outside anchor for the audit head (#100). Until it is
+  merged, nothing in this document relies on it.
+- **Hardening pass (P6-T4, #56).** The 15-minute idle lock (today each `aa` process is one
+  session and locks when its command ends, so no keys outlive a command), a redaction review, the
+  crash handler, and full `aa doctor` checks: keychain, endpoint TLS, SQLite features and disk
+  permissions. Its acceptance needs all hostile-file and egress suites green.
+- **Exports in clear (P6-T1, #53; P6-T2, #54).** Files written with `--out` (today the rules
+  commands' Markdown and XLSX views) are plaintext where the assessor points them, created new
+  with mode 0600, never over an existing file, and audited by format and count, not path.
+
+## 6. How the claims are checked
+
+| Check | Runs | Where |
+|---|---|---|
+| `check:network`, `check:location`, `check:deps`, `check:approved-deps`, `check:licence` | Every commit (`bun run verify`) | `tools/checks` |
+| Canary scans of the engagement folder, `-wal` and `-shm` included | Every commit | `packages/store/test/canary.test.ts`, `apps/cli/test/canary-scan.ts` |
+| Crypto property tests: round trips, tampering, nonce uniqueness over a million seals | Every commit | `packages/crypto/test` |
+| Hostile files: zip bombs, malformed archives and documents, oversized images, entry names that try to leave their folder | Every commit | `packages/parse/test`, `packages/sandbox/test`, `packages/core/test/parse.test.ts`, `apps/cli/test/ingest-binary.test.ts` |
+| Allow-list, hosted policy, proxy and transport tests | Every commit | `packages/llm/test` |
+| Audit tamper tests (edit, delete, reorder, replay) and unlock refusals | Every commit | `packages/audit/test/tamper.test.ts`, `apps/cli/test/unlock-refusals.test.ts` |
+| Crash report canary property test | Every commit | `apps/cli/test/crash-report.test.ts` |
+| Platform smoke tests on all six targets | Every pull request | CI |
+
+## 7. Statements for sign-off
+
+These need a decision by the product owner, the security owner or the IRAP adviser before this
+document is relied on:
+
+1. The out-of-scope list in section 4, especially malware running as the assessor while unlocked.
+2. The accepted leakage in section 5.2.
+3. Keychain-only unlock on machines with a keychain (section 5.1).
+4. The parse child having no OS-level sandbox (section 5.4).
+5. Shipping without the network-share refusal, the single-writer lock (#103), the rollback anchor
+   (#100), row-level replay detection (#102) and the hosted egress suite (#69), or making them
+   blockers for v0.1.0.
+6. The residual risk of hosted providers on NC engagements (section 5.6).
+7. The limits of crypto-shredding with older copies of `engagement.toml` (section 5.10).

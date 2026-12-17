@@ -18,4 +18,4 @@ Out of scope, as stated in the threat model: malware already running as the asse
 
 ## Design notes
 
-The threat model and the encryption design are in [`docs/BUILD-SPEC.md`](docs/BUILD-SPEC.md) ("Data security and encryption specification"). User-facing security notes will ship in `docs/` with Phase 6.
+The threat model is [`docs/threat-model.md`](docs/threat-model.md); the encryption design it describes is in [`docs/BUILD-SPEC.md`](docs/BUILD-SPEC.md) ("Data security and encryption specification"). Notes for the people who use `aa` are in [`docs/security-notes.md`](docs/security-notes.md). `aa` is not certified or accredited by ASD or anyone else.
