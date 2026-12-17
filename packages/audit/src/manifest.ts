@@ -69,7 +69,8 @@ export type ManifestCheck =
 
 /**
  * Checks a manifest's text offline: well formed, made with the pinned public key when one is
- * given, and signed by its key. Without a pin, only that the manifest is intact (signed.ts).
+ * given, signed by its key, and byte for byte the text `sealManifestText` writes. Without a pin,
+ * only that the manifest is intact (signed.ts).
  */
 export async function checkSealManifest(
   text: string,
@@ -79,5 +80,9 @@ export async function checkSealManifest(
   if (!parsed.ok) return { ok: false, kind: "manifest_malformed" };
   const { signature, ...body } = parsed.value;
   const checked = await checkSignature(body.publicKey, message(body), signature, pinned);
-  return checked.ok ? { ok: true, manifest: parsed.value, publicKey: checked.publicKey } : checked;
+  if (!checked.ok) return checked;
+  // The signature covers the fields, not the bytes: the text must also be exactly as written,
+  // so a change the JSON parser ignores (a newline turned into a tab) is still caught.
+  if (text !== sealManifestText(parsed.value)) return { ok: false, kind: "manifest_malformed" };
+  return { ok: true, manifest: parsed.value, publicKey: checked.publicKey };
 }
