@@ -12,6 +12,7 @@ export * from "#src/json.ts";
 export * from "#src/kdf-params.ts";
 export * from "#src/key-wraps.ts";
 export * from "#src/log-fields.ts";
+export * from "#src/markdown.ts";
 export * from "#src/offline.ts";
 export * from "#src/parse.ts";
 export * from "#src/parse-limits.ts";

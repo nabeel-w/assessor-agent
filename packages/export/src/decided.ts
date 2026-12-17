@@ -1,4 +1,4 @@
-import { type IsmSource, inScope, listControls } from "@aa/controls";
+import { currentScope, type IsmSource, inScope, listControls } from "@aa/controls";
 import {
   aaError,
   type Classification,
@@ -19,6 +19,7 @@ import {
   ok,
   type Proposal,
   type Result,
+  type ScopeMark,
 } from "@aa/core";
 import {
   CHUNKS_TABLE,
@@ -66,6 +67,8 @@ export interface DecidedControls {
   readonly rows: readonly DecidedControl[];
   /** Controls in scope with no decision yet, by ISM id: never a row. */
   readonly undecided: readonly IsmId[];
+  /** The assessor's marks that put a control of the baseline out of scope (FR-4), by ISM id. */
+  readonly outOfScope: readonly ScopeMark[];
   /** The highest classification of the engagement and every file cited (SR-12). */
   readonly label: Classification;
 }
@@ -182,6 +185,7 @@ export async function loadDecidedControls(
     classification,
     rows,
     undecided,
+    outOfScope: currentScope(marks.value).filter((mark) => !mark.inScope),
     label: highestClassification(classification, cited),
   });
 }

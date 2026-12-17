@@ -8,18 +8,49 @@ import { openAuditSigningKey } from "@aa/crypto";
 import { DECISIONS_TABLE } from "@aa/store";
 import { scanForCanaries, tempDataRoot } from "@aa/store/testing";
 import { readXlsx } from "hucre";
-import { exportEngagement, sealEngagement, writeStoredExports } from "#src/index.ts";
+import {
+  type ExportInput,
+  exportEngagement,
+  sealEngagement,
+  writeStoredExports,
+} from "#src/index.ts";
 import { CANARY, clock, decidedEngagement, source } from "./matrix-support.ts";
 
 type Engagement = Awaited<ReturnType<typeof decidedEngagement>>;
 
-const exportOf = (engagement: Engagement, partial: boolean, out?: string) =>
-  exportEngagement({ store: engagement.store, log: engagement.log, source, clock, partial, out });
+/** What the CLI passes from the rules; none by default, so the screen finds nothing. */
+const NO_RULES: Pick<ExportInput, "documentsReviewed" | "justifications" | "screen"> = {
+  documentsReviewed: [],
+  justifications: [],
+  screen: () => [],
+};
+
+const exportOf = (
+  engagement: Engagement,
+  partial: boolean,
+  out?: string,
+  rules: Partial<ExportInput> = {},
+) =>
+  exportEngagement({
+    store: engagement.store,
+    log: engagement.log,
+    source,
+    clock,
+    partial,
+    out,
+    ...NO_RULES,
+    ...rules,
+  });
 
 const lastEntry = async (engagement: Engagement) =>
   unwrap(await readAuditTrail(engagement.store, engagement.publicKey)).entries.at(-1);
 
-const FILES: ExportName[] = ["controls-matrix.csv", "controls-matrix.xlsx"];
+const FILES: ExportName[] = [
+  "controls-matrix.csv",
+  "controls-matrix.xlsx",
+  "report-draft.docx",
+  "report-draft.md",
+];
 
 describe("aa export (P6-T1, FR-32, principle P4)", () => {
   test("refuses while a control in scope has only a proposal, and stores nothing", async () => {
@@ -46,7 +77,7 @@ describe("aa export (P6-T1, FR-32, principle P4)", () => {
     const engagement = await decidedEngagement();
     const report = unwrap(await exportOf(engagement, true));
     expect(report).toMatchObject({ rows: 3, undecided: 1, partial: true, label: "P" });
-    expect(report).toMatchObject({ files: FILES, written: false });
+    expect(report).toMatchObject({ files: FILES, written: false, redactions: [] });
     const stored = unwrap(await engagement.store.readExports());
     expect(stored.map((each) => each.name)).toEqual(FILES);
     const xlsx = stored.find((each) => each.name === "controls-matrix.xlsx");
@@ -74,7 +105,7 @@ describe("aa export (P6-T1, FR-32, principle P4)", () => {
     const engagement = await decidedEngagement();
     unwrap(await exportOf(engagement, true));
     unwrap(await exportOf(engagement, true));
-    expect(await readdir(engagement.store.paths.exports)).toHaveLength(2);
+    expect(await readdir(engagement.store.paths.exports)).toHaveLength(FILES.length);
     unwrap(await engagement.store.close());
     const { hits } = await scanForCanaries(engagement.store.paths.root, [CANARY, "ISM-9001"]);
     expect(hits).toEqual([]);
@@ -118,6 +149,61 @@ describe("aa export (P6-T1, FR-32, principle P4)", () => {
     expect(await readdir(out)).toEqual([]);
     expect((await lastEntry(engagement))?.action).toBe("engagement.created");
     unwrap(await store.close());
+  });
+
+  test("a secret in a justification stops the export (exit 2) and stores nothing", async () => {
+    const engagement = await decidedEngagement();
+    const screen: ExportInput["screen"] = (text) =>
+      text.includes("patches lag") ? [{ kind: "secret", what: "password" }] : [];
+    const refused = await exportOf(engagement, true, undefined, { screen });
+    expect(errorCode(refused)).toBe("SECURITY_REFUSED");
+    if (!refused.ok) expect(refused.error.message).toContain(": ISM-9002.");
+    expect(unwrap(await engagement.store.readExports())).toEqual([]);
+    unwrap(await engagement.store.close());
+  });
+
+  test("personal information is listed once per control for the assessor to check", async () => {
+    const engagement = await decidedEngagement();
+    const screen: ExportInput["screen"] = (text) =>
+      text.includes(CANARY)
+        ? [
+            { kind: "personal-information", what: "mobile number" },
+            { kind: "personal-information", what: "mobile number" },
+          ]
+        : [];
+    const report = unwrap(await exportOf(engagement, true, undefined, { screen }));
+    const what = "mobile number";
+    expect(report.redactions).toEqual([
+      { ismId: "ISM-9001", kind: "personal-information", what },
+      { ismId: "ISM-9002", kind: "personal-information", what },
+      { ismId: "ISM-9007", kind: "personal-information", what },
+    ]);
+    unwrap(await engagement.store.close());
+  });
+
+  test("the firm's house-style wording replaces the justification in matrix and report", async () => {
+    const engagement = await decidedEngagement();
+    const wording = "ISM-9002 is not implemented: Synthetic house-style reason.";
+    const justifications: ExportInput["justifications"] = [
+      { ismId: "ISM-9002", outcome: "Not implemented", wording, template: "firm", missing: [] },
+      {
+        ismId: "ISM-9007",
+        outcome: "Not assessed",
+        wording: "Wrong outcome for ISM-9007.",
+        template: "firm",
+        missing: [],
+      },
+    ];
+    unwrap(await exportOf(engagement, true, undefined, { justifications }));
+    const stored = unwrap(await engagement.store.readExports());
+    const text = (name: ExportName) =>
+      new TextDecoder().decode(stored.find((each) => each.name === name)?.bytes);
+    for (const name of ["controls-matrix.csv", "report-draft.md"] as const) {
+      expect(text(name)).toContain("Synthetic house-style reason.");
+      expect(text(name)).not.toContain("patches lag the policy");
+      expect(text(name)).not.toContain("Wrong outcome");
+    }
+    unwrap(await engagement.store.close());
   });
 
   test("a sealed pack holds the matrix decrypted", async () => {

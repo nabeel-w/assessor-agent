@@ -20,14 +20,17 @@ const inScope = await withOpened(world, id, async ({ store }) => {
 });
 
 /** Records the assessor's own outcome for `ismId` (synthetic, guardrail 6). */
-const decide = (ismId: string) =>
+const decide = (
+  ismId: string,
+  rationale = "Synthetic: no evidence of the control in the handover.",
+) =>
   withOpened(world, id, async ({ store }) => {
     const decision = {
       id: DecisionId.generate(),
       ismId,
       action: "edit" as const,
       outcome: "Not implemented" as const,
-      rationale: "Synthetic: no evidence of the control in the handover.",
+      rationale,
       assessor: "Synthetic Assessor",
       at: "2026-12-17T05:00:00Z",
     };
@@ -58,7 +61,12 @@ describe("aa export (end to end, in process)", () => {
     expect((await readdir(out)).toSorted()).toEqual([
       "controls-matrix.csv",
       "controls-matrix.xlsx",
+      "report-draft.docx",
+      "report-draft.md",
     ]);
+    const draft = await Bun.file(join(out, "report-draft.md")).text();
+    expect(draft).toContain(`| ${first} | Not implemented | Synthetic: no evidence`);
+    expect(draft).toContain("## 7. Appendix A: Documents reviewed");
     const csv = await Bun.file(join(out, "controls-matrix.csv")).text();
     expect(csv).toContain(`\r\n${first},`);
     for (const other of inScope.slice(1)) expect(csv).not.toContain(other);
@@ -66,6 +74,16 @@ describe("aa export (end to end, in process)", () => {
     const stored = actions.lastIndexOf("export.stored");
     expect(stored).toBeGreaterThan(0);
     expect(actions[stored + 1]).toBe("export.written");
+  });
+
+  test("a secret in a justification stops the export with exit 2 (FR-49, SR-10)", async () => {
+    const [first] = inScope;
+    if (first === undefined) throw new Error("the fixture baseline is empty");
+    await decide(first, "Synthetic: the admin password: Synth3tic!Pass9 is shared.");
+    const run = await exportRun("--partial", "--json");
+    expect(run.code).toBe(2);
+    expect(jsonErrorCode(run)).toBe("SECURITY_REFUSED");
+    await decide(first);
   });
 
   test("with every control decided, stores without --partial and keeps it encrypted", async () => {
@@ -86,7 +104,9 @@ describe("aa export (end to end, in process)", () => {
       partial: true,
       files: ["controls-matrix.csv", "controls-matrix.xlsx"],
       written: true,
+      redactions: [{ ismId: "ISM-9001", kind: "personal-information", what: "mobile number" }],
     });
+    expect(text).toContain("  check       ISM-9001: its justification holds a mobile number\n");
     expect(text).toContain("  left out    3 controls in scope with no decision yet\n");
     expect(text).toContain("  marking     OFFICIAL: Sensitive\n");
     expect(text).toContain("Written in clear to the new folder given with --out");
