@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EngagementId, EvidenceFileId } from "#src/ids.ts";
-import { AuditPublicKey, AuditSignature, AuditVerifyReport } from "#src/schemas/audit.ts";
+import { AuditPublicKey, AuditSignature } from "#src/schemas/audit.ts";
+import { AuditVerifyReport } from "#src/schemas/audit-verify.ts";
 import { Count, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 import { isPlainRelativePath } from "#src/sha256sums.ts";
 

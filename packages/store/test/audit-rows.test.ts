@@ -8,6 +8,7 @@ import {
   AuditEntry,
   type AuditEvent,
   BlobId,
+  DecisionId,
   EngagementId,
   MemoryItemId,
   ProposalId,
@@ -112,6 +113,13 @@ describe("the audit table", () => {
         status: "proposed",
         outcome: "Not implemented",
         citations: 0,
+      },
+      "decision.recorded": {
+        decisionId: DecisionId.generate(),
+        proposalId: ProposalId.generate(),
+        ismId: "ISM-1234",
+        action: "reject",
+        outcome: "Not assessed",
       },
       "model.configured": {
         config: {
