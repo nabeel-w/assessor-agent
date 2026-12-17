@@ -1,5 +1,5 @@
 import { bundledAssets } from "@aa/assets";
-import { CliCommand, isCompiledEntryPath, systemClock } from "@aa/core";
+import { CliCommand, isCompiledEntryPath, systemClock, systemTimer } from "@aa/core";
 import { bunKeyStore, sha256Digest } from "@aa/crypto";
 import { modelClient } from "#src/model/client.ts";
 import type { ProgramDeps } from "#src/program.ts";
@@ -45,6 +45,7 @@ export const productionDeps = (): ProgramDeps => ({
   prompter: clackPrompter(process.stdin.isTTY === true && process.stderr.isTTY === true),
   env: process.env,
   clock: systemClock,
+  timer: systemTimer,
   digest: sha256Digest,
   parseCommand: selfParseWorkerCommand(),
   chatModel: (engagement, deps) => modelClient(engagement, "chat", deps),

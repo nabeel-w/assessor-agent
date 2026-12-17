@@ -202,12 +202,25 @@ export async function openEngagement(
   return opened;
 }
 
+/** Each engagement's first close, so that a second (the idle lock, then exit) is the same one. */
+const closing = new WeakMap<OpenEngagement, Promise<Result<AuditHead>>>();
+
 /**
  * Ends the session: records `engagement.locked` with `reason`, closes the store and locks the
  * session, which drops the data key and every key derived from it. The store is closed and the
- * session locked even when the record fails; the first failure is returned.
+ * session locked even when the record fails; the first failure is returned. Only the first call
+ * does this: a later one (the command's exit after the idle lock fired) returns its result.
  */
-export async function closeEngagement(
+export function closeEngagement(
+  engagement: OpenEngagement,
+  reason: LockReason,
+): Promise<Result<AuditHead>> {
+  const first = closing.get(engagement) ?? lockAndClose(engagement, reason);
+  closing.set(engagement, first);
+  return first;
+}
+
+async function lockAndClose(
   engagement: OpenEngagement,
   reason: LockReason,
 ): Promise<Result<AuditHead>> {

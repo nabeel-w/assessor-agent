@@ -27,21 +27,19 @@ export interface DoctorInput {
   bunVersion: string;
   env: Env;
   homedir: string;
-  /** Result of the parse sandbox check, which has to run a process and so is done by the caller. */
+  /** The checks that touch the host (keychain, SQLite, the data folder, the model endpoint), the
+   * parse sandbox and OCR (which run a process) and the bundle (which reads files) are run by the
+   * caller; the report only puts them in order. */
+  keychain: DoctorCheck;
+  sqlite: DoctorCheck;
+  permissions: DoctorCheck;
+  endpoint: DoctorCheck;
   sandbox: DoctorCheck;
-  /** Result of the OCR self-test, run through the parse sandbox by the caller too. */
   ocr: DoctorCheck;
-  /** Result of checking the running binary against its offline bundle, which reads files. */
   bundle: DoctorCheck;
 }
 
-const PENDING = "not yet checked (P6-T4)";
-
-/**
- * Pure doctor report. Keychain, SQLite and endpoint checks arrive with P6-T4; until then they are
- * reported as not checked. With `offline` the endpoint check is skipped, so no network is touched.
- * The bundle, parse sandbox and OCR checks are run by the caller and passed in.
- */
+/** Pure doctor report: the platform facts, the data root and every check in `DoctorCheckName` order. */
 export function computeDoctorReport(input: DoctorInput): DoctorReport {
   return {
     version: input.version,
@@ -51,13 +49,12 @@ export function computeDoctorReport(input: DoctorInput): DoctorReport {
     dataRoot: resolveDataRoot(input),
     checks: [
       input.bundle,
-      { name: "keychain", status: "not_checked", detail: PENDING },
-      { name: "sqlite", status: "not_checked", detail: PENDING },
+      input.keychain,
+      input.sqlite,
+      input.permissions,
       input.sandbox,
       input.ocr,
-      input.offline
-        ? { name: "endpoint", status: "skipped", detail: "skipped (--offline)" }
-        : { name: "endpoint", status: "not_checked", detail: PENDING },
+      input.endpoint,
     ],
   };
 }

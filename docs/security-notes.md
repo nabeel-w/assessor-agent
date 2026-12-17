@@ -110,7 +110,12 @@ for that.
   classification and ISM version, and how often each (blinded) search term occurs.
 - Someone who can write the data folder and has an older copy of it can put the whole older copy
   back without `aa audit verify` noticing (#100).
-- Each `aa` command unlocks the engagement and locks it again when it ends. An idle lock for
-  long-running screens is planned (P6-T4, #56), as are fuller `aa doctor` checks (keychain,
-  endpoint TLS, SQLite features, disk permissions).
-- A signed manifest of a whole engagement (`aa seal`) is planned (P6-T3, #55).
+- Each `aa` command unlocks the engagement and locks it again when it ends. The review screen
+  also locks after 15 minutes without a key (set `AA_IDLE_LOCK_MINUTES` to change it); run
+  `aa review` again to go on. Your decisions are kept.
+- `aa doctor` checks the keychain, SQLite, that nothing in the data folder is open to other
+  users, and, with `--engagement`, that the model server answers and its TLS certificate is
+  valid. Run it after an install or a move, and fix any `failed` line before you start.
+- `aa seal` writes a signed pack of an engagement (evidence hashes, the audit trail and the
+  exports) that anyone with the audit public key can check offline with `aa seal verify`. The
+  pack, like anything written with `--out`, is in clear: keep it as you would the evidence.

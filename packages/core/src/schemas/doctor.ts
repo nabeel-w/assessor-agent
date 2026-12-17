@@ -9,6 +9,7 @@ export const DoctorCheckName = z.enum([
   "bundle",
   "keychain",
   "sqlite",
+  "permissions",
   "sandbox",
   "ocr",
   "endpoint",

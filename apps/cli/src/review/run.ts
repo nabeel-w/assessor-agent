@@ -1,7 +1,8 @@
 import { AssessorName, aaError, err, map, ok, type Result } from "@aa/core";
 import { recordDecision } from "@aa/memory";
 import type { ReviewScreenProps } from "@aa/ui";
-import type { OpenEngagement } from "#src/engagement/session.ts";
+import { startIdleTimer } from "#src/engagement/idle.ts";
+import { closeEngagement, type OpenEngagement } from "#src/engagement/session.ts";
 import { contextOf } from "#src/memory/run.ts";
 import type { CommandDeps } from "#src/program.ts";
 import { reviewItems } from "#src/review/load.ts";
@@ -20,6 +21,8 @@ export interface ReviewSummary {
   readonly engagementId: string;
   readonly controls: number;
   readonly decisions: number;
+  /** Minutes without a key after which the idle lock closed the screen; null if it did not. */
+  readonly idleLockedAfter: number | null;
 }
 
 export const NEEDS_TERMINAL = aaError(
@@ -41,30 +44,54 @@ export const assessorName = (name: string): Result<string> => {
 /**
  * `aa review` on an open engagement: loads the queue, shows the screen, and records each
  * accept, edit and reject as the assessor's decision and a memory item (FR-30, FR-31), audited
- * as the assessor's.
+ * as the assessor's. After `idleMinutes` with no key the idle lock (P6-T4) records
+ * `engagement.locked` with reason `idle`, drops the keys and closes the screen; the decisions
+ * already recorded stay.
  */
 export async function runReview(
   opened: OpenEngagement,
   deps: CommandDeps,
-  assessor: string,
+  review: { readonly assessor: string; readonly idleMinutes: number },
 ): Promise<Result<ReviewSummary>> {
   const items = await reviewItems(opened, deps);
   if (!items.ok) return items;
   const context = contextOf(opened, deps.clock);
   let decisions = 0;
+  const locked = new AbortController();
+  let idleLock: Promise<unknown> = Promise.resolve();
+  const idle = startIdleTimer(
+    review.idleMinutes,
+    () => {
+      idleLock = closeEngagement(opened, "idle").finally(() => locked.abort());
+    },
+    deps.timer,
+  );
   const { reviewTerminal: terminal } = deps;
   await terminal.show({
     title: opened.store.engagementId,
     items: items.value,
     color: shouldUseColor(deps.env, terminal.interactive),
+    onActivity: () => idle.touch(),
+    locked: locked.signal,
     onDecide: async (request) => {
-      const recorded = await recordDecision(context, { ...request, assessor });
+      idle.touch();
+      const recorded = await recordDecision(context, { ...request, assessor: review.assessor });
       if (recorded.ok) decisions += 1;
       return map(recorded, (value) => value.decision);
     },
   });
-  return ok({ engagementId: opened.store.engagementId, controls: items.value.length, decisions });
+  idle.stop();
+  await idleLock;
+  return ok({
+    engagementId: opened.store.engagementId,
+    controls: items.value.length,
+    decisions,
+    idleLockedAfter: locked.signal.aborted ? review.idleMinutes : null,
+  });
 }
 
-export const renderReviewText = ({ decisions, controls }: ReviewSummary): string =>
-  `Recorded ${decisions} decision${decisions === 1 ? "" : "s"} on ${controls} controls in scope.\n`;
+export function renderReviewText({ decisions, controls, idleLockedAfter }: ReviewSummary): string {
+  const recorded = `Recorded ${decisions} decision${decisions === 1 ? "" : "s"} on ${controls} controls in scope.\n`;
+  if (idleLockedAfter === null) return recorded;
+  return `${recorded}The engagement locked after ${idleLockedAfter} minutes without a key; run aa review again to go on.\n`;
+}

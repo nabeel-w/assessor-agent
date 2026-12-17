@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bundledAssets, createAssetReader } from "@aa/assets";
+import { ENDPOINT_OFFLINE } from "#src/doctor/endpoint-check.ts";
 import { classifyLibc } from "#src/doctor/libc.ts";
 import { checkOcr } from "#src/doctor/ocr-check.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
@@ -24,6 +25,10 @@ const input: DoctorInput = {
   sandbox: { name: "sandbox", status: "ok", detail: "parse worker answered" },
   ocr: { name: "ocr", status: "ok", detail: "self-test image read" },
   bundle: { name: "bundle", status: "skipped", detail: "not run from an offline bundle" },
+  keychain: { name: "keychain", status: "ok", detail: "OS keychain answered" },
+  sqlite: { name: "sqlite", status: "ok", detail: "SQLite 3.51.0" },
+  permissions: { name: "permissions", status: "ok", detail: "no data folder yet" },
+  endpoint: ENDPOINT_OFFLINE,
 };
 
 describe("computeDoctorReport", () => {
@@ -35,19 +40,13 @@ describe("computeDoctorReport", () => {
     expect(report.dataRoot.path).toBe("/home/alex/.local/share/assessor-agent");
   });
 
-  test("marks keychain and SQLite as not yet checked", () => {
-    const names = computeDoctorReport(input)
-      .checks.filter((c) => c.status === "not_checked")
-      .map((c) => c.name);
-    expect(names).toEqual(["keychain", "sqlite"]);
-  });
-
   test("includes the parse sandbox check and flags a failed check", () => {
     const report = computeDoctorReport(input);
     expect(report.checks.map((c) => c.name)).toEqual([
       "bundle",
       "keychain",
       "sqlite",
+      "permissions",
       "sandbox",
       "ocr",
       "endpoint",
@@ -59,13 +58,8 @@ describe("computeDoctorReport", () => {
     expect(hasFailedCheck(computeDoctorReport({ ...input, ocr }))).toBe(true);
     const bundle: DoctorCheck = { name: "bundle", status: "failed", detail: "does not match" };
     expect(hasFailedCheck(computeDoctorReport({ ...input, bundle }))).toBe(true);
-  });
-
-  test("skips the endpoint check offline and defers it online", () => {
-    const endpoint = (offline: boolean) =>
-      computeDoctorReport({ ...input, offline }).checks.find((c) => c.name === "endpoint");
-    expect(endpoint(true)?.status).toBe("skipped");
-    expect(endpoint(false)?.status).toBe("not_checked");
+    const permissions: DoctorCheck = { name: "permissions", status: "failed", detail: "1 path" };
+    expect(hasFailedCheck(computeDoctorReport({ ...input, permissions }))).toBe(true);
   });
 });
 
@@ -99,7 +93,7 @@ describe("terminal output", () => {
     expect(text).not.toContain("\u001b[");
     expect(text).toContain("linux arm64 (musl)");
     expect(text).toContain("skipped (--offline)");
-    expect(text).toContain("not yet checked (P6-T4)");
+    expect(text).toContain("no data folder yet");
   });
 
   test("colour mode adds escape codes", () => {

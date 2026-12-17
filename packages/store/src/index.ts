@@ -16,6 +16,7 @@ export {
   writeManifest,
 } from "#src/engagement-files.ts";
 export type { StoredExport } from "#src/exports.ts";
+export { isWiderThanPrivate, probeSqlite, type SqliteProbe, widePaths } from "#src/host-check.ts";
 export {
   destructionRecordPath,
   type EngagementPaths,

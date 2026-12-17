@@ -164,12 +164,14 @@ aa doctor --offline
 | Check | Expected |
 |---|---|
 | `bundle` | `ok`: the binary matches its line in the bundle's `SHA256SUMS` |
+| `keychain` | `ok` on macOS and Windows; on Linux `skipped` without a Secret Service, when each unlock asks for the passphrase |
+| `sqlite` | `ok`: the settings the engagement database needs and STRICT tables work |
+| `permissions` | `ok`: nothing in the data folder is open to other users (`skipped` on Windows) |
 | `sandbox` | `ok`: the parse worker starts in its sandbox |
 | `ocr` | `ok`: the self-test image is read with the embedded English data |
 | `endpoint` | `skipped (--offline)` |
 
-`keychain` and `sqlite` show `not yet checked` until those checks are added (task P6-T4). Any
-`failed` line makes `aa doctor` exit with code 3; `aa doctor --offline --json` prints the same
+Any `failed` line makes `aa doctor` exit with code 3; `aa doctor --offline --json` prints the same
 report as JSON.
 
 To prove on Linux that nothing needs the network, run the check with no network at all:

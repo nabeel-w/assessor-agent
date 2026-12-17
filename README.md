@@ -37,7 +37,7 @@ Assessor Agent takes on the repetitive, rule-following work deterministically, u
 | `aa rfi` | RFI log and chase list | no |
 | `aa export --out <path>` | Controls matrix (XLSX) and report drafts (DOCX, Markdown) | no |
 | `aa seal` / `aa audit verify` | Sign the engagement and verify it offline | no |
-| `aa doctor` | Check platform, keychain, SQLite and model endpoint | no |
+| `aa doctor` | Check the bundle, platform, keychain, SQLite, folder permissions and model endpoint | no |
 | `aa support` | Prepare an issue report with no client data; nothing is sent | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 

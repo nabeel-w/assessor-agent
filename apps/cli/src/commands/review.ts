@@ -1,6 +1,7 @@
 import { err, type Result } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
+import { idleMinutes } from "#src/engagement/idle.ts";
 import { withEngagement } from "#src/engagement/session.ts";
 import { ENGAGEMENT_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
@@ -27,7 +28,9 @@ async function nameFrom(given: string | undefined, deps: CommandDeps): Promise<R
  * the agent never overwrites one, and a later proposal shows beside it as a suggestion.
  *
  * It needs a terminal for input and output: with stdin or stdout redirected, or with `--json`,
- * it refuses with exit 1 (USER_INVALID_ARGUMENT) before the engagement is unlocked.
+ * it refuses with exit 1 (USER_INVALID_ARGUMENT) before the engagement is unlocked. After 15
+ * minutes with no key (`AA_IDLE_LOCK_MINUTES` changes it) the engagement locks and the screen
+ * closes (P6-T4).
  */
 export function registerReview(program: Command, deps: CommandDeps): void {
   program
@@ -41,9 +44,11 @@ export function registerReview(program: Command, deps: CommandDeps): void {
       const usable = options.json !== true && deps.reviewTerminal.interactive;
       const assessor = usable ? await nameFrom(options.assessor, deps) : err(NEEDS_TERMINAL);
       if (!assessor.ok) return reportError(assessor.error, options);
+      const idle = idleMinutes(deps.env);
+      if (!idle.ok) return reportError(idle.error, options);
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
-        runReview(opened, deps, assessor.value),
+        runReview(opened, deps, { assessor: assessor.value, idleMinutes: idle.value }),
       );
       writeResult(result, options, renderReviewText);
     });

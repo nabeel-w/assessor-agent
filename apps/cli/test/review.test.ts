@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type Decision, MemoryListReport, type Result } from "@aa/core";
+import { type Decision, MemoryListReport, type Result, type TimerPort } from "@aa/core";
 import { type MockModelServer, mockModelServer } from "@aa/llm/testing";
 import type { DecisionRequest, ReviewItem, ReviewScreenProps } from "@aa/ui";
 import type { ReviewTerminal } from "#src/review/run.ts";
@@ -177,5 +177,60 @@ describe("aa review", () => {
 
     const trail = await auditTrail(setup.world, setup.id);
     expect(trail.filter((e) => e.action === "decision.recorded")).toHaveLength(0);
+  }, 60_000);
+
+  test("the idle lock records the lock, drops the keys and closes the screen (P6-T4)", async () => {
+    const setup = await mapped();
+    const armed: { ms: number; run: () => void }[] = [];
+    const timer: TimerPort = {
+      after: (ms, run) => {
+        const entry = { ms, run };
+        armed.push(entry);
+        return () => void armed.splice(armed.indexOf(entry), 1);
+      },
+    };
+    const { terminal } = scriptedTerminal(async (props) => {
+      const proposal = item(props, "ISM-9001")?.proposal;
+      await props.onDecide({ ismId: "ISM-9001", proposalId: proposal?.id, action: "accept" });
+      props.onActivity?.();
+      // One timer is armed at a time; the decision and the key each started the wait again.
+      expect(armed.map((a) => a.ms)).toEqual([15 * 60_000]);
+      armed[0]?.run();
+      await new Promise((closed) => props.locked?.addEventListener("abort", closed));
+      const after = await props.onDecide({
+        ismId: "ISM-9002",
+        action: "edit",
+        outcome: "Effective",
+      });
+      expect(after.ok).toBe(false);
+    });
+    const run = await setup.world.run(
+      ["review", "--engagement", setup.id, "--assessor", "Synthetic Assessor"],
+      { reviewTerminal: terminal, timer },
+    );
+    expect(run.code).toBe(0);
+    expect(run.stdout).toContain("locked after 15 minutes without a key");
+    const trail = await auditTrail(setup.world, setup.id);
+    expect(trail.filter((e) => e.action === "decision.recorded")).toHaveLength(1);
+    // The review session's lock is the idle one: the exit after it recorded nothing more, and the
+    // refused decision after the lock recorded nothing at all.
+    expect(trail.slice(-4).map((e) => [e.action, e.payload])).toEqual([
+      ["decision.recorded", expect.objectContaining({ ismId: "ISM-9001" })],
+      ["memory.added", expect.objectContaining({ kind: "decision" })],
+      ["engagement.locked", { reason: "idle" }],
+      ["engagement.unlocked", { via: "keychain" }],
+    ]);
+  }, 60_000);
+
+  test("a bad AA_IDLE_LOCK_MINUTES is refused before the engagement is unlocked", async () => {
+    const setup = await mapped();
+    const { terminal, shown } = scriptedTerminal();
+    const run = await setup.world.run(
+      ["review", "--engagement", setup.id, "--assessor", "Synthetic Assessor"],
+      { reviewTerminal: terminal, env: { ...setup.world.env, AA_IDLE_LOCK_MINUTES: "0" } },
+    );
+    expect(run.code).toBe(1);
+    expect(run.stderr).toContain("AA_IDLE_LOCK_MINUTES");
+    expect(shown).toHaveLength(0);
   }, 60_000);
 });

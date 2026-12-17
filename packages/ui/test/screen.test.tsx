@@ -157,3 +157,28 @@ test("showReviewScreen returns when the assessor presses q", async () => {
   await done;
   expect(terminal.output()).toContain("ISM-0001");
 });
+
+test("each key reports activity, and the screen closes when the engagement locks", async () => {
+  const terminal = fakeTerminal();
+  const locked = new AbortController();
+  let keys = 0;
+  const done = showReviewScreen(
+    {
+      title: "ENG-1",
+      items: [itemFor(1), itemFor(2)],
+      color: false,
+      onDecide: async () => ok(decisionFor(itemFor(1))),
+      onActivity: () => {
+        keys += 1;
+      },
+      locked: locked.signal,
+    },
+    terminal,
+  );
+  await Bun.sleep(20);
+  terminal.stdin.write("j");
+  await Bun.sleep(20);
+  expect(keys).toBe(1);
+  locked.abort();
+  await done;
+});
