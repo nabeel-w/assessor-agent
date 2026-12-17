@@ -4,6 +4,21 @@
 import engTrainedData from "@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz" with {
   type: "file",
 };
+import ismCatalog from "#src/ism/2026.09.4/ISM_catalog.json" with { type: "file" };
+import ismNonClassified from "#src/ism/2026.09.4/ISM_NON_CLASSIFIED-baseline_profile.json" with {
+  type: "file",
+};
+import ismOfficialSensitive from "#src/ism/2026.09.4/ISM_OFFICIAL_SENSITIVE-baseline_profile.json" with {
+  type: "file",
+};
+import ismProtected from "#src/ism/2026.09.4/ISM_PROTECTED-baseline_profile.json" with {
+  type: "file",
+};
+import ismSecret from "#src/ism/2026.09.4/ISM_SECRET-baseline_profile.json" with { type: "file" };
+import ismTopSecret from "#src/ism/2026.09.4/ISM_TOP_SECRET-baseline_profile.json" with {
+  type: "file",
+};
+import ismManifest from "#src/ism/2026.09.4/snapshot.json" with { type: "file" };
 import ocrSelfTest from "#src/ocr/self-test.png" with { type: "file" };
 import type { AssetTable } from "#src/reader.ts";
 
@@ -22,19 +37,37 @@ export const OCR_ASSETS = {
 export const OCR_SELF_TEST_TEXT = ["ACCESS CONTROL POLICY", "SECURITY REVIEW"] as const;
 
 /**
+ * Bun gives a `with { type: "file" }` import as the file's path (in `/$bunfs/` when compiled),
+ * while TypeScript types a `.json` import as the file's content, so each such import is cast.
+ */
+const path = (imported: unknown): string => imported as string;
+
+/**
+ * The ISM releases bundled, each in `src/ism/<version>/` (BUILD-SPEC, Package decisions): ASD's
+ * OSCAL catalogue and five baseline profiles (NC, OS, P, S, TS), byte for byte as ASD published
+ * them, and our `snapshot.json` manifest (schema `IsmSnapshotManifest` in `@aa/core`), which pins
+ * each file's SHA-256 and records its source, licence and attribution. `@aa/controls` checks
+ * every file against its pinned hash before it parses it. Adding a release needs no change to
+ * `@aa/controls`: put its files in `src/ism/<version>/` and list each one here under its key.
+ * The embedded-files test fails until every file under `src/ism/` is listed.
+ */
+const ISM_2026_09_4 = "ism/2026.09.4";
+const ISM_FILES: AssetTable = {
+  [`${ISM_2026_09_4}/snapshot.json`]: path(ismManifest),
+  [`${ISM_2026_09_4}/ISM_catalog.json`]: path(ismCatalog),
+  [`${ISM_2026_09_4}/ISM_NON_CLASSIFIED-baseline_profile.json`]: path(ismNonClassified),
+  [`${ISM_2026_09_4}/ISM_OFFICIAL_SENSITIVE-baseline_profile.json`]: path(ismOfficialSensitive),
+  [`${ISM_2026_09_4}/ISM_PROTECTED-baseline_profile.json`]: path(ismProtected),
+  [`${ISM_2026_09_4}/ISM_SECRET-baseline_profile.json`]: path(ismSecret),
+  [`${ISM_2026_09_4}/ISM_TOP_SECRET-baseline_profile.json`]: path(ismTopSecret),
+};
+
+/**
  * Every file embedded in the `aa` binary, by asset key (BUILD-SPEC, Build rules: embedded assets
  * are added with `with { type: "file" }` imports and read through this package).
- *
- * No ISM OSCAL snapshot is bundled yet: the release, its source and its licence are open items
- * for a human (issue #21). Adding an ISM release needs no change to `@aa/controls`:
- * 1. put its OSCAL catalogue, its five baseline profiles (NC, OS, P, S, TS) and a `snapshot.json`
- *    manifest (schema `IsmSnapshotManifest` in `@aa/core`) in `src/ism/<version>/`;
- * 2. import each of those files here with `with { type: "file" }` and list it under its key,
- *    for example `"ism/2026.12/snapshot.json"`. Bun gives such an import as a path string, while
- *    TypeScript types a `.json` import as the file's content, so the import needs a cast.
- * The embedded-files test fails until every file under `src/ism/` is listed here.
  */
 export const EMBEDDED_FILES: AssetTable = {
   [OCR_ASSETS.languageData]: engTrainedData,
   [OCR_ASSETS.selfTestImage]: ocrSelfTest,
+  ...ISM_FILES,
 };

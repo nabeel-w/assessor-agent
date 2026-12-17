@@ -6,6 +6,7 @@ import {
   EvidenceFile,
   IngestAttempt,
   type RecordSchema,
+  ScopeMark,
 } from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
 
@@ -28,12 +29,16 @@ export const AUDIT_TABLE = defineTable("audit_log", 1, AuditEntry);
 /** Schema version 4: runs of ingest that left a file for the next run (`MAX_INGEST_ATTEMPTS`). */
 export const INGEST_ATTEMPTS_TABLE = defineTable("ingest_attempts", 1, IngestAttempt);
 
+/** Schema version 7: the assessor's scope marks on the pinned ISM release (FR-4). */
+export const SCOPE_MARKS_TABLE = defineTable("scope_marks", 1, ScopeMark);
+
 export const TABLES = [
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   CHUNKS_TABLE,
   AUDIT_TABLE,
   INGEST_ATTEMPTS_TABLE,
+  SCOPE_MARKS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { bundledVersions, listControls, selectVersion } from "#src/index.ts";
-import { fixtureAssets, fixtureTexts, memoryAssets } from "./support.ts";
+import { fixtureAssets, fixtureSource, memoryAssets } from "./support.ts";
 
 describe("selectVersion (pinning per engagement)", () => {
   const available = ["2000.01", "2000.06"];
@@ -56,16 +56,16 @@ describe("a newer snapshot can be added without code changes", () => {
     result.ok ? [result.value.ismVersion, result.value.controls.length] : result.error.code;
 
   test("adding the 2000.06 files to the bundle makes it the default release", () => {
-    expect(count(listControls(fixtureAssets("2000.01"), { classification: "P" }))).toEqual([
+    expect(count(listControls(fixtureSource("2000.01"), { classification: "P" }))).toEqual([
       "2000.01",
       5,
     ]);
-    const both = fixtureAssets("2000.01", "2000.06");
+    const both = fixtureSource("2000.01", "2000.06");
     expect(count(listControls(both, { classification: "P" }))).toEqual(["2000.06", 6]);
   });
 
   test("an engagement pinned to the older release keeps it after the newer one is added", () => {
-    const both = memoryAssets(fixtureTexts("2000.01", "2000.06"));
+    const both = fixtureSource("2000.01", "2000.06");
     expect(count(listControls(both, { classification: "P", pinned: "2000.01" }))).toEqual([
       "2000.01",
       5,
@@ -73,7 +73,7 @@ describe("a newer snapshot can be added without code changes", () => {
   });
 
   test("the newer release's changes come through as data", () => {
-    const result = listControls(fixtureAssets("2000.06"), { classification: "NC" });
+    const result = listControls(fixtureSource("2000.06"), { classification: "NC" });
     if (!result.ok) throw new Error(result.error.message);
     const ids = result.value.controls.map((c) => c.ismId);
     expect(ids).toEqual(["ISM-9001", "ISM-9002", "ISM-9007", "ISM-9009"]);

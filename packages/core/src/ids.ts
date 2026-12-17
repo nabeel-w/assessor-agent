@@ -45,3 +45,5 @@ export const RuleResultId = defineId("RuleResultId");
 export type RuleResultId = z.infer<typeof RuleResultId>;
 export const AuditEntryId = defineId("AuditEntryId");
 export type AuditEntryId = z.infer<typeof AuditEntryId>;
+export const ScopeMarkId = defineId("ScopeMarkId");
+export type ScopeMarkId = z.infer<typeof ScopeMarkId>;

@@ -31,6 +31,7 @@ export * from "#src/schemas/export-checks.ts";
 export * from "#src/schemas/fieldwork.ts";
 export * from "#src/schemas/ingest.ts";
 export * from "#src/schemas/ism.ts";
+export * from "#src/schemas/ism-release.ts";
 export * from "#src/schemas/matrix-lint.ts";
 export * from "#src/schemas/model-provider.ts";
 export * from "#src/schemas/model-report.ts";

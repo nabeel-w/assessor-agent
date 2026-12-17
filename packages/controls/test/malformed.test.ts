@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AaErrorCode } from "@aa/core";
 import { loadSnapshot } from "#src/index.ts";
-import { fixtureTexts, memoryAssets } from "./support.ts";
+import { fixtureTexts, sourceOf } from "./support.ts";
 
 const V = "2000.01";
 const CATALOG = `ism/${V}/ISM_catalog.json`;
@@ -12,14 +12,14 @@ const MANIFEST = `ism/${V}/snapshot.json`;
 function loadWith(key: string, change: (text: string) => string): AaErrorCode | "ok" {
   const files = fixtureTexts(V);
   files[key] = change(files[key] ?? "");
-  const result = loadSnapshot(memoryAssets(files), V);
+  const result = loadSnapshot(sourceOf(files), V);
   return result.ok ? "ok" : result.error.code;
 }
 
 const without = (key: string): AaErrorCode | "ok" => {
   const files = fixtureTexts(V);
   delete files[key];
-  const result = loadSnapshot(memoryAssets(files), V);
+  const result = loadSnapshot(sourceOf(files), V);
   return result.ok ? "ok" : result.error.code;
 };
 
@@ -96,5 +96,25 @@ describe("loadSnapshot refuses a snapshot it cannot trust", () => {
 
   test("a release with no manifest", () => {
     expect(without(MANIFEST)).toBe("INTERNAL_IO");
+  });
+});
+
+describe("the catalogue is read as ASD writes it", () => {
+  test("ASD's cyber security principles are left out of the controls and the baselines", () => {
+    const result = loadSnapshot(sourceOf(fixtureTexts(V)), V);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.value.controls.some((control) => control.ismId.includes("PRINCIPLE"))).toBe(
+      false,
+    );
+    expect(result.value.controls).toHaveLength(8);
+  });
+
+  test("a prop outside ASD's namespace is not read: a revision there is no revision", () => {
+    const otherNs = (t: string) =>
+      t.replace(
+        '"name": "revision",\n                        "ns": "https://cyber.gov.au/ns/ism/oscal/3.0"',
+        '"name": "revision",\n                        "ns": "https://synthetic.invalid/other"',
+      );
+    expect(loadWith(CATALOG, otherNs)).toBe("INTERNAL_PARSE_FAILED");
   });
 });

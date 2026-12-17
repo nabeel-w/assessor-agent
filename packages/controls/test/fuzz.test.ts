@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { listControls, loadSnapshot } from "#src/index.ts";
-import { fixtureTexts, memoryAssets } from "./support.ts";
+import { fixtureTexts, sourceOf } from "./support.ts";
 
 const V = "2000.01";
 const TEXTS = fixtureTexts(V);
@@ -9,9 +9,9 @@ const KEYS = Object.keys(TEXTS);
 
 /** Loads the fixture with `files` replacing some of its texts; fails the test if anything throws. */
 function loadsWithoutThrowing(files: Readonly<Record<string, string>>): boolean {
-  const assets = memoryAssets({ ...TEXTS, ...files });
-  const loaded = loadSnapshot(assets, V);
-  const listed = listControls(assets, { classification: "P" });
+  const source = sourceOf({ ...TEXTS, ...files });
+  const loaded = loadSnapshot(source, V);
+  const listed = listControls(source, { classification: "P" });
   return typeof loaded.ok === "boolean" && typeof listed.ok === "boolean";
 }
 
@@ -56,6 +56,6 @@ describe("loadSnapshot never throws (fast-check)", () => {
   });
 
   test("the unchanged fixture still loads", () => {
-    expect(loadSnapshot(memoryAssets(TEXTS), V).ok).toBe(true);
+    expect(loadSnapshot(sourceOf(TEXTS), V).ok).toBe(true);
   });
 });

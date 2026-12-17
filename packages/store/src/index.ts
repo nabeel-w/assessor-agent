@@ -45,6 +45,7 @@ export {
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   INGEST_ATTEMPTS_TABLE,
+  SCOPE_MARKS_TABLE,
 } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";
 export type {

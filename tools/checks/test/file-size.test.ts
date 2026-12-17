@@ -63,4 +63,19 @@ describe("check:file-size", () => {
     );
     expect(report.violations).toEqual([]);
   });
+
+  test("skips only the vendored ISM release folder of packages/assets (#84)", () => {
+    const long = lines(MAX_LINES + 1);
+    const report = checkFileSize(
+      memoryRepo({
+        "packages/assets/src/ism/2026.09.4/ISM_catalog.json": long,
+        "packages/assets/src/other/big.json": long,
+        "packages/controls/src/ism/big.json": long,
+      }),
+    );
+    expect(report.violations.map((v) => v.file)).toEqual([
+      "packages/assets/src/other/big.json",
+      "packages/controls/src/ism/big.json",
+    ]);
+  });
 });

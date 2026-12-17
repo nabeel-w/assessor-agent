@@ -10,6 +10,7 @@ import {
   BlobId,
   EngagementId,
   type RecordSchema,
+  ScopeMarkId,
 } from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
 import { defineTable } from "#src/codec.ts";
@@ -75,6 +76,14 @@ describe("the audit table", () => {
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
       "index.rebuilt": { embedded: 2 },
+      "ism.change_report": {
+        from: "2026.06.18",
+        to: "2026.09.4",
+        added: 3,
+        removed: 1,
+        revised: 9,
+      },
+      "control.scope_marked": { markId: ScopeMarkId.generate(), ismId: "ISM-1234", inScope: false },
       "model.configured": {
         config: {
           chat: {

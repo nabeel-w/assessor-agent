@@ -14,9 +14,18 @@ export function countLines(text: string): number {
   return text.split("\n").length - (text.endsWith("\n") ? 1 : 0);
 }
 
-/** Owner specs under docs/ and bun.lock are exempt; tests and fixtures are measured (A1). */
+/**
+ * ASD's ISM OSCAL release, vendored byte for byte so the SHA-256s its manifest pins match the
+ * published files (#84): third-party data like bun.lock, so not measured (guardrail 9).
+ */
+export const VENDORED_ISM_DIR = "packages/assets/src/ism/";
+
+/** Owner specs under docs/, bun.lock and the vendored ISM release are exempt; tests and fixtures are measured (A1). */
 const isSized = (path: string) =>
-  SIZED_FILE.test(path) && !path.startsWith("docs/") && !path.endsWith(LOCKFILE);
+  SIZED_FILE.test(path) &&
+  !path.startsWith("docs/") &&
+  !path.startsWith(VENDORED_ISM_DIR) &&
+  !path.endsWith(LOCKFILE);
 
 /**
  * check:file-size — no source file under packages, apps or tools over 500 lines, tests and

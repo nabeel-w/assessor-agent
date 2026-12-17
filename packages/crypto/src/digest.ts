@@ -1,3 +1,5 @@
+import type { DigestPort } from "@aa/core";
+
 /** SHA-256 digests, through `Bun.CryptoHasher` (BUILD-SPEC, Package decisions). */
 export const SHA256_BYTES = 32;
 
@@ -21,3 +23,6 @@ export function sha256Of(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   hasher.update(bytes);
   return hasher.digest();
 }
+
+/** The `DigestPort` of `@aa/core`, for packages that check a digest without crypto of their own. */
+export const sha256Digest: DigestPort = { sha256: (bytes) => sha256Of(bytes).toHex() };

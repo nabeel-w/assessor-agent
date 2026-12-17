@@ -52,16 +52,17 @@ export type ParseStatus = z.infer<typeof ParseStatus>;
  */
 const LINE_CONTROLS = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
 
-/**
- * Who supplied evidence, as the assessor typed it (FR-12): the client's words, so encrypted; one
- * line of text with no controls, as it will be shown.
- */
-export const SuppliedBy = z
-  .string()
-  .trim()
-  .min(1)
-  .max(200)
-  .refine((text) => !LINE_CONTROLS.test(text), "must hold no control characters");
+/** One line of text as a person typed it, trimmed, with no controls, as it will be shown. */
+export const oneLineText = (maxLength: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(maxLength)
+    .refine((text) => !LINE_CONTROLS.test(text), "must hold no control characters");
+
+/** Who supplied evidence, as the assessor typed it (FR-12): the client's words, so encrypted. */
+export const SuppliedBy = oneLineText(200);
 
 /**
  * One ingested evidence file. Its encrypted copy is `evidence/<blobId>.enc`; the blob id is random,

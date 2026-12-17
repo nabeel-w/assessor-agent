@@ -2,10 +2,15 @@ import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { ChunkId, EvidenceFileId } from "@aa/core";
+import { ChunkId, EvidenceFileId, ScopeMarkId } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
-import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE } from "#src/index.ts";
+import {
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  SCOPE_MARKS_TABLE,
+} from "#src/index.ts";
 import { TABLES } from "#src/tables.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
 import { auditRecord, chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
@@ -45,11 +50,15 @@ const CANARY = {
   entryPath: "CANARY-chunk-entry-path-19fe.txt",
   /** A file's label is one of five two-letter codes: too short to scan for, so not scanned. */
   label: "TS",
+  /** A scope mark's control, reason and whether it is in scope (a boolean: not scanned). */
+  ismId: "ISM-8642",
+  reason: "CANARY-scope-reason-no-wireless-5b17",
+  inScope: false,
   evidence: EVIDENCE_LINE,
   temp: "CANARY-temp-file-91c3 ",
 } as const;
 const CANARIES = Object.entries(CANARY)
-  .filter(([field]) => field !== "label")
+  .filter(([field]) => field !== "label" && field !== "inScope")
   .map(([, value]) => String(value));
 
 async function plantedStore() {
@@ -78,10 +87,13 @@ async function plantedStore() {
   const { at, actor, action } = CANARY;
   const audit = { ...auditRecord(CANARY.payload), at, actor, action };
   unwrap(await store.insert(AUDIT_TABLE, audit));
+  const { ismId, inScope, reason } = CANARY;
+  const scope = { id: ScopeMarkId.generate(), ismId, inScope, reason };
+  unwrap(await store.insert(SCOPE_MARKS_TABLE, scope));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
-  return { store, temp, rows: { engagement, evidence, chunk, audit } };
+  return { store, temp, rows: { engagement, evidence, chunk, audit, scope } };
 }
 
 describe("canary scan of the engagement folder", () => {
@@ -101,6 +113,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
     expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
     expect(unwrap(await store.get(AUDIT_TABLE, rows.audit.id))).toEqual(rows.audit);
+    expect(unwrap(await store.get(SCOPE_MARKS_TABLE, rows.scope.id))).toEqual(rows.scope);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

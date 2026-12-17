@@ -2,19 +2,8 @@ import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import * as fsp from "node:fs/promises";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
-import {
-  aaError,
-  DestroyReport,
-  err,
-  type KeyStorePort,
-  systemClock,
-  UnlockReport,
-} from "@aa/core";
+import { aaError, DestroyReport, err, type KeyStorePort, UnlockReport } from "@aa/core";
 import { auditKeyPinEntryName, kekEntryName } from "@aa/crypto";
-import { AUDIT_TABLE } from "@aa/store/audit";
-import { unwrap } from "@aa/store/testing";
-import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
-import { nonInteractivePrompter } from "#src/prompt/prompter.ts";
 import {
   type Created,
   created,
@@ -23,7 +12,7 @@ import {
   SET_ASIDE,
   stoppedAfterOverwrite,
 } from "./destroy-support.ts";
-import { engagementFolders, jsonErrorCode } from "./engagement-support.ts";
+import { auditTrail, engagementFolders, jsonErrorCode } from "./engagement-support.ts";
 
 /**
  * Whom a passphrase-less `aa destroy` re-run trusts (review of #108, B3 and note 1): only a
@@ -58,19 +47,8 @@ const pinUnreadable = ({ world, id }: Created): KeyStorePort => ({
 });
 
 /** The engagement's audit actions, in order, read with the data key. */
-async function auditActions({ world, id }: Created): Promise<string[]> {
-  const deps = { ...world, clock: systemClock, prompter: nonInteractivePrompter, warn: () => {} };
-  const opened = await openEngagement(world.dataRoot, id, "any", deps);
-  if (!opened.ok) throw new Error(opened.error.message);
-  const { store } = opened.value;
-  const actions: string[] = [];
-  for (const row of unwrap(store.sealedRows(AUDIT_TABLE, "seq"))) {
-    const entry = unwrap(await store.get(AUDIT_TABLE, String(row.id)));
-    actions.push(entry?.action ?? "missing");
-  }
-  unwrap(await closeEngagement(opened.value, "exit"));
-  return actions;
-}
+const auditActions = async ({ world, id }: Created): Promise<string[]> =>
+  (await auditTrail(world, id)).map((entry) => entry.action);
 
 describe("a passphrase-less aa destroy re-run", () => {
   test("a self-signed record next to a live headless engagement erases nothing", async () => {

@@ -31,7 +31,7 @@ export const runAa = (args: string[], env: Record<string, string> = {}): Promise
 
 /**
  * Runs the `aa` command tree in this process with injected dependencies, from argument parsing
- * to printed output and exit code, for paths the bundled assets cannot reach yet.
+ * to printed output and exit code, with fixtures or fakes in place of the real adapters.
  */
 export async function runProgram(deps: Partial<ProgramDeps>, args: string[]): Promise<AaRun> {
   const out: string[] = [];
@@ -47,6 +47,7 @@ export async function runProgram(deps: Partial<ProgramDeps>, args: string[]): Pr
   } finally {
     stdout.mockRestore();
     stderr.mockRestore();
-    process.exitCode = saved;
+    // Bun keeps the last exit code when it is set to undefined, so an unset one is put back as 0.
+    process.exitCode = saved ?? 0;
   }
 }

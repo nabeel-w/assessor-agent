@@ -1,4 +1,3 @@
-import type { AssetReader } from "@aa/assets";
 import {
   andThen,
   type Classification,
@@ -9,6 +8,7 @@ import {
 } from "@aa/core";
 import { bundledVersions, selectVersion } from "#src/registry.ts";
 import { controlsFor, loadSnapshot } from "#src/snapshot.ts";
+import type { IsmSource } from "#src/source.ts";
 
 export interface ListControlsOptions {
   readonly classification: Classification;
@@ -18,12 +18,14 @@ export interface ListControlsOptions {
 
 /** `aa controls list`: the controls in scope for one classification of one ISM release. */
 export function listControls(
-  assets: AssetReader,
+  source: IsmSource,
   { classification, pinned }: ListControlsOptions,
 ): Result<ControlsListJson> {
-  const version = andThen(bundledVersions(assets), (available) => selectVersion(available, pinned));
+  const version = andThen(bundledVersions(source.assets), (available) =>
+    selectVersion(available, pinned),
+  );
   return andThen(version, (ismVersion) =>
-    map(loadSnapshot(assets, ismVersion), (snapshot) => ({
+    map(loadSnapshot(source, ismVersion), (snapshot) => ({
       ismVersion,
       classification,
       controls: controlsFor(snapshot, classification),

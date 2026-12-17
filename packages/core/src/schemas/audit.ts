@@ -3,11 +3,11 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
 import { aaError } from "#src/errors.ts";
-import { AuditEntryId, BlobId, ChunkId, EngagementId } from "#src/ids.ts";
+import { AuditEntryId, BlobId, ChunkId, EngagementId, ScopeMarkId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
-import { Classification, IsmVersion } from "#src/schemas/ism.ts";
+import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import {
   ModelEndpointUrl,
   ModelName,
@@ -187,6 +187,28 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * sealed and signed into the chain like the endpoint `engagement.created` records.
    */
   event("model.configured", z.strictObject({ config: ProviderConfig })),
+  /**
+   * `aa controls diff --engagement` (FR-3): the assessor was shown what changed from the
+   * engagement's pinned ISM release to another one. Counts only; the pin is not changed.
+   */
+  event(
+    "ism.change_report",
+    z.strictObject({
+      from: IsmVersion,
+      to: IsmVersion,
+      added: Count,
+      removed: Count,
+      revised: Count,
+    }),
+  ),
+  /**
+   * `aa controls scope set` (FR-4): a control of the pinned release marked in or out of scope.
+   * The reason is in the mark the id names, which is written just after this entry.
+   */
+  event(
+    "control.scope_marked",
+    z.strictObject({ markId: ScopeMarkId, ismId: IsmId, inScope: z.boolean() }),
+  ),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

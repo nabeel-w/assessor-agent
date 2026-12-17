@@ -10,14 +10,16 @@ import {
   ok,
   parseJson,
   type Result,
+  type SnapshotFile,
 } from "@aa/core";
 import type { z } from "zod";
 import { type Baselines, checkBaselines } from "#src/baselines.ts";
-import { malformed } from "#src/errors.ts";
+import { malformed, tampered } from "#src/errors.ts";
 import { controlsFromCatalog } from "#src/oscal/catalog.ts";
 import { baselineIds } from "#src/oscal/profile.ts";
 import { OscalCatalogDocument, OscalProfileDocument } from "#src/oscal/schema.ts";
 import { manifestKey, snapshotKey } from "#src/registry.ts";
+import type { IsmSource } from "#src/source.ts";
 
 /** One ISM release: its manifest, every control sorted by id, and each classification's baseline. */
 export interface IsmSnapshot {
@@ -26,30 +28,48 @@ export interface IsmSnapshot {
   readonly baselines: Baselines;
 }
 
-function readJson<S extends z.ZodType>(
-  assets: AssetReader,
-  key: string,
-  schema: S,
-): Result<z.output<S>> {
-  return andThen(assets.read(key), (text) =>
-    parseJson(schema, text, (cause) => malformed("Bundled ISM file is not valid OSCAL", cause)),
-  );
-}
+const notOscal = (cause: unknown) => malformed("Bundled ISM file is not valid OSCAL", cause);
 
 function readManifest(assets: AssetReader, version: IsmVersion): Result<IsmSnapshotManifest> {
-  return andThen(readJson(assets, manifestKey(version), IsmSnapshotManifest), (manifest) =>
-    manifest.version === version
-      ? ok(manifest)
+  const manifest = andThen(assets.read(manifestKey(version)), (text) =>
+    parseJson(IsmSnapshotManifest, text, notOscal),
+  );
+  return andThen(manifest, (value) =>
+    value.version === version
+      ? ok(value)
       : err(malformed("ISM snapshot manifest names another release")),
   );
 }
 
-function readBaselines(assets: AssetReader, manifest: IsmSnapshotManifest): Result<Baselines> {
+/**
+ * One OSCAL file of the release, parsed only once its bytes hash to the SHA-256 the manifest pins
+ * (FR-2): a file that differs is SECURITY_TAMPER_DETECTED and is never parsed.
+ */
+function readPinned<S extends z.ZodType>(
+  source: IsmSource,
+  version: IsmVersion,
+  pinned: SnapshotFile,
+  schema: S,
+): Result<z.output<S>> {
+  const bytes = source.assets.readBytes(snapshotKey(version, pinned.file));
+  if (!bytes.ok) return bytes;
+  if (source.digest.sha256(bytes.value) !== pinned.sha256) return err(tampered());
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.value);
+  } catch (cause) {
+    return err(notOscal(cause));
+  }
+  return parseJson(schema, text, notOscal);
+}
+
+function readBaselines(source: IsmSource, manifest: IsmSnapshotManifest): Result<Baselines> {
   const baselines: Partial<Record<Classification, IsmId[]>> = {};
   for (const classification of Classification.options) {
-    const key = snapshotKey(manifest.version, manifest.baselines[classification]);
-    const ids = andThen(readJson(assets, key, OscalProfileDocument), (doc) =>
-      baselineIds(doc.profile),
+    const profile = manifest.baselines[classification];
+    const ids = andThen(
+      readPinned(source, manifest.version, profile, OscalProfileDocument),
+      (doc) => baselineIds(doc.profile),
     );
     if (!ids.ok) return ids;
     baselines[classification] = ids.value;
@@ -57,15 +77,24 @@ function readBaselines(assets: AssetReader, manifest: IsmSnapshotManifest): Resu
   return ok(baselines as Baselines);
 }
 
-/** Loads and cross-checks one bundled ISM release. Reads only through `assets`; no network, no disk writes. */
-export function loadSnapshot(assets: AssetReader, version: IsmVersion): Result<IsmSnapshot> {
-  return andThen(readManifest(assets, version), (manifest) => {
-    const key = snapshotKey(version, manifest.catalog);
-    const controls = andThen(readJson(assets, key, OscalCatalogDocument), (doc) =>
-      controlsFromCatalog(doc.catalog.groups),
-    );
+function readControls(source: IsmSource, manifest: IsmSnapshotManifest): Result<Control[]> {
+  const doc = readPinned(source, manifest.version, manifest.catalog, OscalCatalogDocument);
+  return andThen(doc, ({ catalog }) =>
+    catalog.metadata.version === manifest.version
+      ? controlsFromCatalog(catalog.groups)
+      : err(malformed("ISM catalogue is another release than its manifest names")),
+  );
+}
+
+/**
+ * Loads and cross-checks one bundled ISM release: every file against its pinned SHA-256 first,
+ * then its OSCAL. Reads only through `source`; no network, no disk writes.
+ */
+export function loadSnapshot(source: IsmSource, version: IsmVersion): Result<IsmSnapshot> {
+  return andThen(readManifest(source.assets, version), (manifest) => {
+    const controls = readControls(source, manifest);
     if (!controls.ok) return controls;
-    const baselines = readBaselines(assets, manifest);
+    const baselines = readBaselines(source, manifest);
     if (!baselines.ok) return baselines;
     const checked = checkBaselines(controls.value, baselines.value);
     if (!checked.ok) return checked;
