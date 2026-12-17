@@ -7,6 +7,7 @@ import {
   IngestAttempt,
   MemoryItem,
   MemoryVector,
+  Proposal,
   type RecordSchema,
   Rfi,
   RuleSettings,
@@ -42,6 +43,8 @@ export const RULE_SETTINGS_TABLE = defineTable("rule_settings", 1, RuleSettings)
 export const RFIS_TABLE = defineTable("rfis", 1, Rfi);
 /** Schema version 9: the assessor's scope marks on the pinned ISM release (FR-4). */
 export const SCOPE_MARKS_TABLE = defineTable("scope_marks", 1, ScopeMark);
+/** Schema version 10: the agent loop's proposals (P5-T3). Only the id is in clear. */
+export const PROPOSALS_TABLE = defineTable("proposals", 1, Proposal);
 
 export const TABLES = [
   ENGAGEMENT_TABLE,
@@ -54,6 +57,7 @@ export const TABLES = [
   RULE_SETTINGS_TABLE,
   RFIS_TABLE,
   SCOPE_MARKS_TABLE,
+  PROPOSALS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

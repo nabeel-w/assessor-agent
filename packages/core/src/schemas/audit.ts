@@ -9,12 +9,15 @@ import {
   ChunkId,
   EngagementId,
   MemoryItemId,
+  ProposalId,
   RfiId,
   ScopeMarkId,
 } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
+import { AgentToolName, ProposalStatus } from "#src/schemas/agent.ts";
+import { AssessmentOutcome } from "#src/schemas/assessment.ts";
 import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import { MemoryKind } from "#src/schemas/memory.ts";
@@ -24,6 +27,7 @@ import {
   ModelRole,
   ProviderConfig,
 } from "#src/schemas/model-provider.ts";
+import { GuardName, MAX_CITATIONS } from "#src/schemas/proposal.ts";
 import {
   Count,
   Engagement,
@@ -240,6 +244,25 @@ export const AuditEvent = z.discriminatedUnion("action", [
     "rules.exported",
     z.strictObject({ task: RulesTask, format: RulesExportFormat, outputs: Count }),
   ),
+  /**
+   * `aa audit export` (FR-36): the decrypted trail was written in clear where the assessor
+   * pointed `--out` (BUILD-SPEC, Runtime rules). How many entries; never the path.
+   */
+  event("audit.exported", z.strictObject({ entries: Count.positive() })),
+  /**
+   * `aa seal` (FR-36): a sealed pack was written where the assessor pointed `--out`. How many
+   * evidence files and pack files its signed manifest lists, the audit entries it covers, and
+   * the manifest's SHA-256, which ties the pack to this trail. Never the path.
+   */
+  event(
+    "engagement.sealed",
+    z.strictObject({
+      evidence: Count,
+      files: Count.positive(),
+      auditEntries: Count.positive(),
+      manifestSha256: Sha256Hex,
+    }),
+  ),
   /** `aa rfi add` (FR-45): how many requests were raised, and whether drafted from the gaps. */
   event("rfi.raised", z.strictObject({ rfis: Count.positive(), fromGaps: z.boolean() })),
   /** `aa rfi answer` or `aa rfi close` (FR-45): which request, and its status now. */
@@ -265,6 +288,47 @@ export const AuditEvent = z.discriminatedUnion("action", [
   event(
     "control.scope_marked",
     z.strictObject({ markId: ScopeMarkId, ismId: IsmId, inScope: z.boolean() }),
+  ),
+  /**
+   * The agent loop (P5-T3, FR-31): every step for one control, by counts, names and ids only;
+   * never the control text, evidence, memory, prompts or the model's words. `agent.gathered`: the
+   * rule findings, evidence spans and memory items put in the prompt. `agent.tool_called`: one
+   * read-only tool call and how many results it gave the model (`refused`: unknown tool, bad input
+   * or the budget of `MAX_TOOL_CALLS` used up; nothing ran). `agent.verified`: the guards on one
+   * attempt and those that failed. `agent.proposed`: the record step, written just before the
+   * `Proposal` is stored; it records a proposal, never an outcome.
+   */
+  event(
+    "agent.gathered",
+    z.strictObject({ ismId: IsmId, ruleFindings: Count, spans: Count, memoryItems: Count }),
+  ),
+  event(
+    "agent.tool_called",
+    z.strictObject({
+      ismId: IsmId,
+      tool: z.union([AgentToolName, z.literal("unknown")]),
+      outcome: z.enum(["ok", "refused", "failed"]),
+      results: Count,
+    }),
+  ),
+  event(
+    "agent.verified",
+    z.strictObject({
+      ismId: IsmId,
+      attempt: z.int().min(1).max(2),
+      passed: z.boolean(),
+      failed: z.array(GuardName),
+    }),
+  ),
+  event(
+    "agent.proposed",
+    z.strictObject({
+      proposalId: ProposalId,
+      ismId: IsmId,
+      status: ProposalStatus,
+      outcome: AssessmentOutcome.optional(),
+      citations: Count.max(MAX_CITATIONS),
+    }),
   ),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was

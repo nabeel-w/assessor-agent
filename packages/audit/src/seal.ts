@@ -8,8 +8,9 @@ import {
   parseJson,
   type Result,
 } from "@aa/core";
-import { type AuditSigner, importVerifyKey, sign, verify } from "@aa/crypto";
+import { type AuditSigner, sign } from "@aa/crypto";
 import { encodeFields } from "#src/canonical.ts";
+import { checkSignature, documentText } from "#src/signed.ts";
 
 /**
  * `audit/seal.json`: the chain head signed with the engagement's audit key (Ed25519). The signed
@@ -49,7 +50,7 @@ export async function signSeal(
 }
 
 /** The seal file's text, one JSON document. */
-export const sealText = (seal: AuditSeal): string => `${JSON.stringify(seal, null, 2)}\n`;
+export const sealText = (seal: AuditSeal): string => documentText(seal);
 
 /** A seal whose signature verified, or why it did not. */
 export type SealCheck =
@@ -71,15 +72,6 @@ export async function checkSeal(
   if (!parsed.ok) return { ok: false, kind: "seal_malformed" };
   const { signature, ...body } = parsed.value;
   if (body.engagementId !== engagementId) return { ok: false, kind: "seal_other_engagement" };
-  const publicKey = Uint8Array.fromBase64(body.publicKey);
-  if (pinned !== undefined && publicKey.toHex() !== pinned.toHex()) {
-    return { ok: false, kind: "public_key_mismatch" };
-  }
-  const key = await importVerifyKey(publicKey);
-  const verified = key.ok
-    ? await verify(key.value, message(body), Uint8Array.fromBase64(signature))
-    : key;
-  return verified.ok
-    ? { ok: true, seal: parsed.value, publicKey }
-    : { ok: false, kind: "signature_invalid" };
+  const checked = await checkSignature(body.publicKey, message(body), signature, pinned);
+  return checked.ok ? { ok: true, seal: parsed.value, publicKey: checked.publicKey } : checked;
 }

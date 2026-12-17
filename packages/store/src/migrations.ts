@@ -262,6 +262,30 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
     down: ["DROP TABLE scope_marks"],
   },
+  {
+    version: 10,
+    // The agent loop's records (P5-T3): one proposal per control and run, never an outcome.
+    // Only the id is in clear: the control, the model's words, the cited spans, the guards'
+    // verdicts and even the status are sealed.
+    up: [
+      `CREATE TABLE proposals (
+        id TEXT PRIMARY KEY,
+        ism_id BLOB NOT NULL,
+        status BLOB NOT NULL,
+        outcome BLOB NOT NULL,
+        evidence_quality BLOB NOT NULL,
+        rationale BLOB NOT NULL,
+        citations BLOB NOT NULL,
+        guards BLOB NOT NULL,
+        tools BLOB NOT NULL,
+        memory_item_ids BLOB NOT NULL,
+        model BLOB NOT NULL,
+        prompt_version BLOB NOT NULL,
+        created_at BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE proposals"],
+  },
 ];
 
 /** Schema version 5's keyword index tables, which hold no record of a core schema. */

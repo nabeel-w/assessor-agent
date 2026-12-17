@@ -1,6 +1,6 @@
 import { type IsmId, type MemoryItem, ok, type Result } from "@aa/core";
-import { type KeywordQuery, tokenise } from "@aa/search";
-import { type EngagementStore, MAX_QUERY_TOKENS } from "@aa/store";
+import { anyWordQuery } from "@aa/search";
+import type { EngagementStore } from "@aa/store";
 import { listMemory } from "#src/items.ts";
 import { type MemoryEmbedding, searchMemory } from "#src/search.ts";
 
@@ -12,12 +12,6 @@ export interface ControlInQuestion {
 
 /** Items the agent reads per control by default (BUILD-SPEC, model-facing context budget). */
 export const MEMORY_PER_CONTROL = 5;
-
-/** The statement's distinct words as an any-word query, at most `MAX_QUERY_TOKENS` of them. */
-function statementQuery(statement: string): KeywordQuery {
-  const terms = [...new Set(tokenise(statement).map((token) => token.text))];
-  return { terms: terms.slice(0, MAX_QUERY_TOKENS), phrases: [] };
-}
 
 /**
  * The memory items the agent retrieves before proposing for a control (BUILD-SPEC, Engagement
@@ -36,7 +30,7 @@ export async function memoryForControl(
   const chosen = linked.value
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
     .slice(0, limit);
-  const query = statementQuery(control.statement);
+  const query = anyWordQuery(control.statement);
   if (chosen.length === limit || query.terms.length === 0) return ok(chosen);
   const found = await searchMemory(store, embedding, {
     query,

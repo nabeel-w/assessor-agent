@@ -97,6 +97,7 @@ docs/                build spec, PRD, implementation plan, decision records
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md): why TypeScript on Bun, and the milestones.
 - [Model providers](docs/providers.md): pointing `aa` at a local model server, or at a hosted provider by API key (NC engagements only).
 - [Model server setup](docs/model-setup.md): installing a local model server offline.
+- [Security notes for assessors](docs/security-notes.md), the [threat model](docs/threat-model.md) and a [template AI usage policy and AI impact note](docs/ai-usage-policy-template.md).
 - [Getting help during the pilot](docs/pilot-support.md) and the [pilot checklist](docs/pilot-checklist.md).
 - [Decision records](docs/decisions/).
 

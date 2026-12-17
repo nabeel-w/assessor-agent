@@ -72,6 +72,7 @@
         "@aa/memory": "workspace:*",
         "@aa/rules": "workspace:*",
         "@aa/search": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/assets": {

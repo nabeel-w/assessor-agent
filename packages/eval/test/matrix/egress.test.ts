@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { PROPOSE_PROMPT } from "@aa/agent";
 import {
   type Classification,
   type EvalLabels,
@@ -16,7 +17,7 @@ import { readLabels } from "#src/labels.ts";
 import { withPackEngagement } from "#src/matrix/engagement.ts";
 import { runEntry } from "#src/matrix/entry.ts";
 import { checkEntry, entryModels } from "#src/matrix/models.ts";
-import { PROPOSE_PROMPT_VERSION } from "#src/matrix/prompt.ts";
+
 import { runMatrix } from "#src/matrix/run.ts";
 import { LABELS_DIR } from "../support/pack/fixtures.ts";
 import { always, citingFirstSpan, entry, matrixOf, scriptedModel, shownIn } from "./support.ts";
@@ -115,7 +116,7 @@ describe("hosted providers on the NC evaluation engagement", () => {
       const made = {
         provider: chat.provider,
         model: chat.model,
-        promptVersions: { propose: PROPOSE_PROMPT_VERSION },
+        promptVersions: { propose: PROPOSE_PROMPT.version },
       };
       expect(run.run).toMatchObject(made);
       expect(output.result.entries[at]?.report.run).toMatchObject(made);

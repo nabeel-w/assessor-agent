@@ -1,3 +1,4 @@
+import { PROPOSE_PROMPT } from "@aa/agent";
 import {
   type ControlLabel,
   type ControlRunResult,
@@ -14,17 +15,9 @@ import {
   type Result,
 } from "@aa/core";
 import { storeEvidence } from "@aa/guards";
-import {
-  hybridSearch,
-  type KeywordHit,
-  type KeywordIndex,
-  openKeywordIndex,
-  parseQuery,
-  prepareVectorLeg,
-} from "@aa/search";
+import { evidenceSearch, openKeywordIndex } from "@aa/search";
 import { EVIDENCE_FILES_TABLE } from "@aa/store";
 import type { PackEngagement } from "#src/matrix/engagement.ts";
-import { PROPOSE_PROMPT_VERSION } from "#src/matrix/prompt.ts";
 import { type ProposeContext, proposeControl } from "#src/matrix/propose.ts";
 import { packPath } from "#src/pack.ts";
 
@@ -49,26 +42,6 @@ export interface EntryRun {
 
 /** Evidence spans shown to the model per control. */
 const SPANS_PER_CONTROL = 8;
-
-/** The best spans for a control's requirement: hybrid search, or keyword alone. */
-async function spansFor(
-  engagement: PackEngagement,
-  keyword: KeywordIndex,
-  models: EntryModels,
-  control: ControlLabel,
-): Promise<Result<KeywordHit[]>> {
-  const query = parseQuery(control.topic);
-  if (!query.ok) return query;
-  const options = { limit: SPANS_PER_CONTROL, match: "any" } as const;
-  if (models.embeddings === null) return keyword.search(query.value, options);
-  const { store, session } = engagement;
-  const { port, model } = models.embeddings;
-  const leg = await prepareVectorLeg(store, session, port, model, control.topic);
-  if (!leg.ok) return leg;
-  return leg.value.ready
-    ? hybridSearch(store, keyword, leg.value, query.value, options)
-    : keyword.search(query.value, options);
-}
 
 /** Each evidence file's pack path, and its kind as the labels file it (for the quality caps). */
 async function packFiles(engagement: PackEngagement, labels: EvalLabels) {
@@ -108,9 +81,14 @@ export async function runEntry(
     evidence: storeEvidence(engagement.store, files.value.kinds),
     paths: files.value.paths,
   };
+  const embedding = models.embeddings && {
+    embedder: models.embeddings.port,
+    model: models.embeddings.model,
+  };
+  const search = evidenceSearch(engagement.store, engagement.session, keyword.value, embedding);
   const results: ControlRunResult[] = [];
   for (const control of run.controls) {
-    const hits = await spansFor(engagement, keyword.value, models, control);
+    const hits = await search(control.topic, SPANS_PER_CONTROL);
     if (!hits.ok) return hits;
     const result = await proposeControl(context, control, hits.value);
     if (!result.ok) return result;
@@ -123,7 +101,7 @@ export async function runEntry(
       provider: models.provider,
       model: models.model,
       serverVersion: models.serverVersion(),
-      promptVersions: { propose: PROPOSE_PROMPT_VERSION },
+      promptVersions: { propose: PROPOSE_PROMPT.version },
       startedAt: run.startedAt,
     },
     ...(run.scope !== undefined && { controlScope: [...run.scope] }),
