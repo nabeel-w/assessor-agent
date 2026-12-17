@@ -278,7 +278,7 @@ Job Object) are a later, separately approved step (BUILD-SPEC, Parser isolation)
   models are called live only by manual workflows in the `runner` environment, with the bundled
   synthetic pack: Gemini by the evaluation workflow on `main` (owner decision on #110), and
   GLM-5.4 through a Modal endpoint by `.github/workflows/eval-modal-glm.yml` (#163), whose base
-  URL must be a `*.modal.direct` or `*.modal.run` host.
+  URL must be a `*.modal.direct` host (Modal's endpoint proxy, not a user's `modal.run` app).
 - CI-only network access for GPU tuning (`.github/workflows/gpu-tune.yml`, #163; not product code,
   never run by a pull request). The GitHub runner installs the Modal client from
   `.github/gpu-tune/requirements.txt`, every package pinned by version and wheel hash, and calls

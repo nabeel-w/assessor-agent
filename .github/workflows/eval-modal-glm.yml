@@ -77,8 +77,8 @@ jobs:
           set -euo pipefail
           base="${BASE_URL%/}"
           base="${base%/v1}"
-          if [[ ! "$base" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.modal\.(direct|run)$ ]]; then
-            echo "::error title=Bad base URL::Give the endpoint's https base URL on modal.direct or modal.run."
+          if [[ ! "$base" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.modal\.direct$ ]]; then
+            echo "::error title=Bad base URL::Give the endpoint's https base URL on modal.direct."
             exit 1
           fi
           jq --arg base "$base/v1" --arg model "$MODEL" \
