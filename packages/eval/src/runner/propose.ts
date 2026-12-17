@@ -1,6 +1,7 @@
 import { type Proposed, proposeAndVerify } from "@aa/agent";
 import {
   AssessmentOutcome,
+  aaError,
   type EvalCitation,
   EvidenceQuality,
   type IsmId,
@@ -10,7 +11,7 @@ import {
   type PackPath,
 } from "@aa/core";
 import type { GuardEvidence } from "@aa/guards";
-import type { ControlAssessment } from "#src/runner/run-eval.ts";
+import { type ControlAssessment, failedControl } from "#src/runner/run-eval.ts";
 
 /**
  * The Propose and Verify steps of the agent loop (`proposeAndVerify` of `@aa/agent`, without its
@@ -26,12 +27,18 @@ export interface ProposalStep {
   readonly context?: LlmCallContext;
 }
 
+const NO_DRAFT = aaError("INTERNAL_MODEL_REPLY_INVALID", "The model gave no proposal");
+const NOT_AN_OUTCOME = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The proposal's outcome is not one of the IRAP outcomes",
+);
+
 /**
  * The control's result from how proposing ended, as the metrics read it: the last draft's
  * citations by pack path (a citation of a chunk with no path failed `citation-exists`, which the
  * guard rate counts). A draft whose outcome is outside the IRAP vocabulary gives no outcome, so
  * the control failed, as a run result has no other place for it; a quality outside the scale is
- * left out.
+ * left out. A failed control carries why, as an error code and its fixed message.
  */
 export function assessmentOf(
   ismId: IsmId,
@@ -41,7 +48,8 @@ export function assessmentOf(
   const { draft, guards } = proposed;
   const outcome = AssessmentOutcome.safeParse(draft?.outcome);
   if (draft === undefined || !outcome.success) {
-    return { ismId, status: "failed", citations: [], guards: [...guards] };
+    const why = draft === undefined ? (proposed.error ?? NO_DRAFT) : NOT_AN_OUTCOME;
+    return failedControl(ismId, why, guards);
   }
   const quality = EvidenceQuality.safeParse(draft.evidenceQuality);
   const citations: EvalCitation[] = draft.citations.flatMap(({ chunkId, quote }) => {
@@ -74,5 +82,5 @@ export async function proposeControl(
   );
   return proposed.ok
     ? assessmentOf(ismId, proposed.value, step.pathOf)
-    : { ismId, status: "failed", citations: [], guards: [] };
+    : failedControl(ismId, proposed.error);
 }

@@ -31,9 +31,16 @@ export function withInstruction(
 }
 
 const FENCED = /^\s*```[a-zA-Z]*[ \t]*\r?\n([\s\S]*?)\r?\n[ \t]*```\s*$/;
+/** A reasoning model's thinking, when its server leaves it in the reply text. */
+const THINKING = /^\s*<think>[\s\S]*?<\/think>/;
 
 /**
- * The reply's text with one surrounding Markdown code fence removed, as a model asked for JSON in
- * the prompt often wraps it; any other text is returned as it is. The zod schema still decides.
+ * The reply's text with a leading `<think>...</think>` block (a reasoning model's thinking, which
+ * some servers leave in the text) and one surrounding Markdown code fence removed, as a model
+ * asked for JSON in the prompt often wraps it; any other text is returned as it is. The zod
+ * schema still decides.
  */
-export const unfenced = (content: string): string => FENCED.exec(content)?.[1] ?? content;
+export const unfenced = (content: string): string => {
+  const answer = content.replace(THINKING, "");
+  return FENCED.exec(answer)?.[1] ?? answer;
+};

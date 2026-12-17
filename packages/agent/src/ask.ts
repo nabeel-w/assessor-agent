@@ -4,6 +4,7 @@ import {
   type AskCitation,
   type AskStatus,
   type EvidenceFileId,
+  errorJson,
   type LlmMessage,
   type LlmPort,
   MIN_QUOTE_CHARS,
@@ -66,7 +67,8 @@ async function checkAnswer(
 
 /**
  * Answers `question` from the evidence. Errors on a security refusal or when the evidence cannot
- * be read; a model that gives no usable answer is a `failed` or `unsupported` answer.
+ * be read; a model that gives no usable answer is a `failed` answer, carrying the model call's
+ * error, or an `unsupported` one.
  */
 export async function answerQuestion(input: AskInput, question: string): Promise<Result<Answer>> {
   const { llm, sources } = input;
@@ -97,7 +99,14 @@ export async function answerQuestion(input: AskInput, question: string): Promise
       maxTokens: MAX_ANSWER_TOKENS,
       context: sent.context(),
     });
-    if (!reply.ok) return isSecurity(reply.error) ? reply : ok({ ...fields, status });
+    if (!reply.ok) {
+      if (isSecurity(reply.error)) return reply;
+      return ok({
+        ...fields,
+        status,
+        ...(status === "failed" && { error: errorJson(reply.error) }),
+      });
+    }
     const draft = reply.value.output;
     const checked = await checkAnswer(draft, sources.evidence, paths);
     if (!checked.ok) return checked;

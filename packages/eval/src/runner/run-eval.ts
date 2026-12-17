@@ -1,10 +1,13 @@
 import {
+  type AaError,
   aaError,
   type ControlRunResult,
   type EvalFinding,
   EvalRun,
   type EvalRunInfo,
   err,
+  errorJson,
+  type GuardCheck,
   type IsmId,
   ok,
   type Result,
@@ -55,12 +58,20 @@ const DEFAULT_MEASURES: RunMeasures = {
   peakRssBytes: () => process.resourceUsage().maxRSS * KIB,
 };
 
-const failedControl = (ismId: IsmId): ControlAssessment => ({
+/** A failed control's result: no outcome, and why it failed. */
+export const failedControl = (
+  ismId: IsmId,
+  why: AaError,
+  guards: readonly GuardCheck[] = [],
+): ControlAssessment => ({
   ismId,
   status: "failed",
   citations: [],
-  guards: [],
+  guards: [...guards],
+  failure: errorJson(why),
 });
+
+const THREW = aaError("INTERNAL_UNEXPECTED", "Assessing the control threw an error");
 
 async function measured(
   ismId: IsmId,
@@ -72,7 +83,7 @@ async function measured(
   try {
     assessment = await assess(ismId);
   } catch {
-    assessment = failedControl(ismId);
+    assessment = failedControl(ismId, THREW);
   }
   return {
     ...assessment,

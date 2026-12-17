@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { AskReport, aaError, err, MapReport, ModelEndpoint, ok } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
-import { type MockModelServer, mockModelServer } from "@aa/llm/testing";
+import { type MockModelServer, mockModelServer, status } from "@aa/llm/testing";
 import type { ProgramDeps } from "#src/program.ts";
 import { MADE_UP_QUOTE, syntheticModel } from "./agent-support.ts";
 import { auditTrail, jsonErrorCode } from "./engagement-support.ts";
@@ -51,8 +51,22 @@ describe("aa map", () => {
     expect(trail.filter((a) => a === "model.called")).toHaveLength(server.requests.length);
     expect(trail.filter((a) => a === "agent.proposed")).toHaveLength(2);
 
+    answer(1);
     const text = await setup.aa("map", "--control", "ISM-9001");
     expect(text.stdout).toContain("for the assessor to decide");
+  }, 60_000);
+
+  test("exits with the model's error when every control's model call failed", async () => {
+    const setup = await modelWorld();
+    server.script(...Array.from({ length: 4 }, () => status(401)));
+    const run = await setup.aa("map", "--control", "ISM-9001", "--control", "ISM-9002", "--json");
+    expect(run.code).toBe(1);
+    expect(JSON.parse(run.stdout)).toEqual({
+      code: "USER_INVALID_ARGUMENT",
+      message:
+        "The model provider refused the API key (HTTP 401); check the key and its permissions",
+    });
+    expect((await actions(setup)).filter((a) => a === "agent.proposed")).toHaveLength(2);
   }, 60_000);
 
   test("refuses a control outside the engagement's scope before any model call", async () => {
@@ -139,6 +153,18 @@ describe("aa ask", () => {
 
     const trail = await actions(setup);
     expect(trail.filter((a) => a === "model.called")).toHaveLength(4);
+  }, 60_000);
+
+  test("a failed model call is a failed answer with its reason, and exits with its code", async () => {
+    const setup = await modelWorld();
+    server.script(status(401), status(401));
+    const asked = await setup.aa("ask", "When", "is", "the", "policy", "review", "due?", "--json");
+    expect(asked.code).toBe(1);
+    const report = AskReport.parse(JSON.parse(asked.stdout));
+    expect(report).toMatchObject({ status: "failed", error: { code: "USER_INVALID_ARGUMENT" } });
+    const text = await setup.aa("ask", "When", "is", "the", "policy", "review", "due?");
+    expect(text.code).toBe(1);
+    expect(text.stdout).toContain("The model provider refused the API key (HTTP 401)");
   }, 60_000);
 
   test("asks nothing of the model when no evidence matches, and refuses an empty question", async () => {

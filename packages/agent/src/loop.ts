@@ -1,5 +1,6 @@
 import type { AuditLog } from "@aa/audit";
 import {
+  type AaError,
   AssessmentOutcome,
   type AuditEvent,
   aaError,
@@ -83,12 +84,23 @@ function proposalOf(loop: AgentLoop, ismId: IsmId, proposed: Proposed, extra: ob
   });
 }
 
+/** What the loop recorded for one control, and the model's error when it gave no draft. */
+interface Assessed {
+  readonly proposal: Proposal;
+  readonly modelError?: AaError;
+}
+
 /**
  * Runs the loop for one control and returns what it recorded. Errors when the control is not in
  * the release, on a security refusal, or when the sources, the audit log or the store fail; a
  * model that gives no usable draft is a recorded `failed` or `needs-assessor` proposal.
  */
 export async function assessControl(loop: AgentLoop, ismId: IsmId): Promise<Result<Proposal>> {
+  const assessed = await assessOne(loop, ismId);
+  return assessed.ok ? ok(assessed.value.proposal) : assessed;
+}
+
+async function assessOne(loop: AgentLoop, ismId: IsmId): Promise<Result<Assessed>> {
   const audit = (event: AuditEvent) => loop.log.append("agent", event);
   const { sources } = loop;
   const control = sources.control(ismId);
@@ -164,19 +176,29 @@ export async function assessControl(loop: AgentLoop, ismId: IsmId): Promise<Resu
   });
   if (!recorded.ok) return recorded;
   const stored = await loop.record(proposal);
-  return stored.ok ? ok(proposal) : stored;
+  if (!stored.ok) return stored;
+  const { error } = proposed.value;
+  return ok({ proposal, ...(error !== undefined && { modelError: error }) });
 }
 
-/** Runs the loop for each control in order, one model request at a time; stops at an error. */
+/**
+ * Runs the loop for each control in order, one model request at a time; stops at an error. When
+ * the model call failed for every control, the failed proposals stay recorded and the first
+ * model error is returned, so the command says why and exits as that error does.
+ */
 export async function assessControls(
   loop: AgentLoop,
   ismIds: readonly IsmId[],
 ): Promise<Result<Proposal[]>> {
   const proposals: Proposal[] = [];
+  const modelErrors: AaError[] = [];
   for (const ismId of ismIds) {
-    const proposal = await assessControl(loop, ismId);
-    if (!proposal.ok) return proposal;
-    proposals.push(proposal.value);
+    const assessed = await assessOne(loop, ismId);
+    if (!assessed.ok) return assessed;
+    proposals.push(assessed.value.proposal);
+    if (assessed.value.modelError !== undefined) modelErrors.push(assessed.value.modelError);
   }
+  const [first] = modelErrors;
+  if (first !== undefined && modelErrors.length === ismIds.length) return err(first);
   return ok(proposals);
 }

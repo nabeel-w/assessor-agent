@@ -12,6 +12,7 @@ import {
   type TuningResult,
 } from "@aa/core";
 import { HEADLINE_METRICS } from "#src/headline.ts";
+import { everyControlFailed } from "#src/matrix/failures.ts";
 import { type MatrixOptions, runMatrix } from "#src/matrix/run.ts";
 import { pickDefaults } from "#src/tuning/pick.ts";
 
@@ -46,7 +47,8 @@ function cellOf(entry: MatrixEntryResult, prompt: VersionedPrompt): TuningCell {
 /**
  * The tuning loop (P5-T6): the model matrix on the synthetic pack once per prompt version, every
  * entry's ratio metrics kept as one cell, then the default picked per hardware tier. The result
- * holds no timestamps or timings, so the same models give the same file.
+ * holds no timestamps or timings, so the same models give the same file. Errors when an entry's
+ * every control failed, as that run measured nothing to pick from.
  */
 export async function runTuning(options: TuningOptions): Promise<Result<TuningResult>> {
   if (options.prompts.length === 0) return err(NO_PROMPTS);
@@ -55,6 +57,8 @@ export async function runTuning(options: TuningOptions): Promise<Result<TuningRe
   for (const prompt of options.prompts) {
     const output = await runMatrix({ ...options, prompt });
     if (!output.ok) return output;
+    const failed = everyControlFailed(output.value);
+    if (failed !== undefined) return err(failed);
     controls = output.value.result.controls;
     for (const entry of output.value.result.entries) cells.push(cellOf(entry, prompt));
   }

@@ -45,6 +45,8 @@ export interface Proposed {
   /** The spans of the draft's citations that the guards verified as support. */
   readonly spans: readonly Span[];
   readonly guards: readonly GuardCheck[];
+  /** Why proposing ended with no draft: the model call's error (`failed` only). */
+  readonly error?: AaError;
 }
 
 /** The longest reply asked for: a proposal with a few citations. */
@@ -52,6 +54,11 @@ const MAX_REPLY_TOKENS = 2048;
 
 /** A security refusal (a hosted provider refused, say) ends the run; other model errors do not. */
 export const isSecurity = (error: AaError) => error.code.startsWith("SECURITY_");
+
+/** A model call that failed without ending the run. */
+interface ModelFailure {
+  readonly modelError: AaError;
+}
 
 const NOT_A_DRAFT = aaError("INTERNAL_MODEL_REPLY_INVALID", "The reply is not a proposal");
 
@@ -61,15 +68,16 @@ const draftIn = (content: string | null) =>
 
 /**
  * One draft: tool turns (added to `messages`) while the model asks for tools and the budget
- * lasts, then the structured call. Null when the model failed; a security refusal is an error,
- * as is a tool whose sources failed.
+ * lasts, then the structured call. The model's error when it failed; a security refusal is an
+ * error of the result, as is a tool whose sources failed.
  */
 async function draftOf(
   step: ProposeStep,
   messages: LlmMessage[],
-): Promise<Result<ProposalDraft | null>> {
+): Promise<Result<ProposalDraft | ModelFailure>> {
   const maxTokens = step.maxTokens ?? MAX_REPLY_TOKENS;
-  const failed = (error: AaError) => (isSecurity(error) ? { ok: false as const, error } : ok(null));
+  const failed = (error: AaError) =>
+    isSecurity(error) ? { ok: false as const, error } : ok({ modelError: error });
   while (step.tools !== undefined && step.tools.remaining() > 0) {
     const reply = await step.llm.chat({
       messages,
@@ -123,10 +131,14 @@ export async function proposeAndVerify(
   const messages = [...prompt];
   const guards: GuardCheck[] = [];
   let last: { draft: ProposalDraft; report: GuardReport } | undefined;
+  let modelError: AaError | undefined;
   for (const attempt of PROPOSAL_ATTEMPTS) {
     const draft = await draftOf(step, messages);
     if (!draft.ok) return draft;
-    if (draft.value === null) break;
+    if ("modelError" in draft.value) {
+      modelError = draft.value.modelError;
+      break;
+    }
     const report = await runGuards(draft.value, step.evidence);
     if (!report.ok) return report;
     guards.push(...report.value.results.map((result) => ({ ...result, attempt })));
@@ -136,7 +148,9 @@ export async function proposeAndVerify(
     if (report.value.passed) break;
     messages.push(...retryTurn(draft.value, report.value));
   }
-  if (last === undefined) return ok({ status: "failed", spans: [], guards });
+  if (last === undefined) {
+    return ok({ status: "failed", spans: [], guards, ...(modelError && { error: modelError }) });
+  }
   const { draft, report } = last;
   const status = report.passed ? "proposed" : "needs-assessor";
   return ok({ status, draft, spans: report.spans, guards });

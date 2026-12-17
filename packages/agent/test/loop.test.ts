@@ -132,6 +132,21 @@ describe("assessControl: gather, propose, verify, record", () => {
     expect(audit.entries).toEqual([]);
   });
 
+  test("assessControls gives the model's error when every control's call failed", async () => {
+    const down = aaError("INTERNAL_MODEL_UNAVAILABLE", "down");
+    const { loop, recorded } = fixtureLoop([{ error: down }, { error: down }], { tools: false });
+    const result = await assessControls(loop, [ISM, ISM]);
+    expect(result).toEqual({ ok: false, error: down });
+    expect(recorded.map((proposal) => proposal.status)).toEqual(["failed", "failed"]);
+  });
+
+  test("assessControls is not an error when the model answered for some control", async () => {
+    const down = aaError("INTERNAL_MODEL_UNAVAILABLE", "down");
+    const { loop } = fixtureLoop([{ error: down }, { draft: GOOD }], { tools: false });
+    const result = await assessControls(loop, [ISM, ISM]);
+    expect(result.ok && result.value.map((p) => p.status)).toEqual(["failed", "proposed"]);
+  });
+
   test("assessControls runs each control in turn", async () => {
     const { loop, recorded } = fixtureLoop([{ draft: GOOD }, { draft: GOOD }], { tools: false });
     const result = await assessControls(loop, [ISM, ISM]);

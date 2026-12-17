@@ -49,6 +49,12 @@ export interface AaError {
 export const AaErrorJson = z.strictObject({ code: AaErrorCode, message: z.string() });
 export type AaErrorJson = z.infer<typeof AaErrorJson>;
 
+/** An error as it is printed or stored: its code and fixed message, never its cause. */
+export const errorJson = (error: AaError): AaErrorJson => ({
+  code: error.code,
+  message: error.message,
+});
+
 export function aaError(code: AaErrorCode, message: string, cause?: unknown): AaError {
   const error = { code, message };
   if (cause !== undefined) {

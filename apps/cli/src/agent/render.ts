@@ -43,7 +43,9 @@ const ASK_STATUS: Readonly<Record<Exclude<AskReport["status"], "answered">, stri
 export function renderAskText(report: AskReport): string {
   const by = `${report.model}, prompt ${report.promptVersion}, from ${report.spans} spans`;
   if (report.status !== "answered" || report.answer === undefined) {
-    return `${ASK_STATUS[report.status === "answered" ? "failed" : report.status]} (${by})\n`;
+    const why =
+      report.error === undefined ? "" : `\n  ${report.error.message} (${report.error.code})`;
+    return `${ASK_STATUS[report.status === "answered" ? "failed" : report.status]} (${by})${why}\n`;
   }
   const cited = report.citations.map(({ span, file }) => quoteLine(span, shown(file)));
   return [`${shown(report.answer)}\n`, `  Cited (${by}):\n`, ...cited].join("");
