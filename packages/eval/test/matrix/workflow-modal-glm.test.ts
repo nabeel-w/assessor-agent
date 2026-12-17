@@ -5,9 +5,9 @@ import { FIXTURES_DIR } from "#src/pack.ts";
 
 /**
  * The GLM-5.4 evaluation workflow's safety properties, checked statically as eval.yml's are: the
- * Modal proxy token is in the `runner` environment, the workflow starts only by hand (the endpoint
- * bills per token), reads the repo and nothing more, gives the token to one step only and pastes
- * no input into a script. Its matrix is one hosted `openai-compatible` entry keyed by
+ * Modal token is in the `runner` environment, the workflow starts only by hand (the endpoint
+ * bills per token), reads the repo and nothing more, gives the token to one step only, reads the
+ * endpoint's URL from a secret and masks it, and pastes no input into a script. Its matrix is one hosted `openai-compatible` entry keyed by
  * MODAL_PROXY_TOKEN.
  */
 
@@ -40,16 +40,31 @@ describe("eval-modal-glm.yml", () => {
     for (const job of jobs) expect(job.environment).toBe("runner");
   });
 
-  test("gives the proxy token to the one step that calls the model, as MODAL_PROXY_TOKEN", () => {
-    const keyed = steps.filter((step) => JSON.stringify(step).includes("secrets."));
+  test("gives the Modal token to the one step that calls the model, as MODAL_PROXY_TOKEN", () => {
+    const keyed = steps.filter((step) => JSON.stringify(step).includes("secrets.MODAL_TOKEN_"));
     expect(keyed).toHaveLength(1);
     expect(keyed[0]?.env).toEqual({
       // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expressions, not a template
-      MODAL_PROXY_TOKEN:
-        "${{ secrets.MODAL_PROXY_TOKEN_ID }}.${{ secrets.MODAL_PROXY_TOKEN_SECRET }}",
+      MODAL_PROXY_TOKEN: "${{ secrets.MODAL_TOKEN_ID }}.${{ secrets.MODAL_TOKEN_SECRET }}",
     });
     expect(keyed[0]?.run).not.toContain("--dry-run");
     expect(JSON.stringify(jobs.map((job) => job.env))).not.toContain("secrets.");
+  });
+
+  test("reads the endpoint from a runner secret and masks it before any use", () => {
+    const named = steps.filter((step) => JSON.stringify(step).includes("MODAL_GLM_BASE_URL"));
+    expect(named).toHaveLength(1);
+    expect(named[0]?.env).toEqual({
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expressions, not a template
+      BASE_URL_INPUT: "${{ inputs.base_url }}",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: GitHub expressions, not a template
+      BASE_URL_SECRET: "${{ secrets.MODAL_GLM_BASE_URL }}",
+    });
+    const run = named[0]?.run ?? "";
+    expect(run.indexOf("::add-mask::$base")).toBeGreaterThan(-1);
+    expect(run.indexOf("::add-mask::$base")).toBeLessThan(run.indexOf("jq "));
+    const secretSteps = steps.filter((step) => JSON.stringify(step).includes("secrets."));
+    expect(secretSteps).toHaveLength(2);
   });
 
   test("runs dry first, then the matrix or tuning loop the dispatch names", () => {

@@ -9,12 +9,15 @@
 # - The runner (`bun run eval:matrix`) refuses any pack but the bundled synthetic one, and the
 #   pack's engagement is NC, so the hosted gate lets the endpoint read it only because the matrix
 #   sets allowHosted. The provider is `openai-compatible`, so the key goes only to the base URL.
-# - The Modal proxy token (MODAL_PROXY_TOKEN_ID and MODAL_PROXY_TOKEN_SECRET in the `runner`
-#   environment) is given only to the step that calls the model, as MODAL_PROXY_TOKEN in the
-#   ID.SECRET form Modal's endpoints take as a bearer token; GitHub masks both parts in the log.
-# - The base URL, model and controls come in as inputs through environment variables, never
-#   pasted into a script; the base URL must be a Modal endpoint host, and the runner's schemas
-#   check the rest.
+# - The Modal token (MODAL_TOKEN_ID and MODAL_TOKEN_SECRET in the `runner` environment, owner's
+#   choice) is given only to the step that calls the model, as MODAL_PROXY_TOKEN in the ID.SECRET
+#   form Modal's endpoints take as a bearer token; GitHub masks both parts in the log.
+# - The endpoint's base URL is not in the repo: it comes from the MODAL_GLM_BASE_URL secret in the
+#   `runner` environment, unless the dispatch gives one. A secret, not a variable, because the repo
+#   is public and a step's log lists variables in plain text; the URL and its host are also masked
+#   before use, and no step prints them.
+# - The base URL, model and controls come in through environment variables, never pasted into a
+#   script; the base URL must be a modal.direct host, and the runner's schemas check the rest.
 name: Evaluation (GLM-5.4 on Modal)
 
 on:
@@ -26,9 +29,9 @@ on:
         options: [matrix, tune]
         default: matrix
       base_url:
-        description: "The endpoint's base URL from `modal endpoint info`, such as https://<name>.us-west.modal.direct"
+        description: "Optional: another endpoint's base URL (a modal.direct host). Empty uses the MODAL_GLM_BASE_URL secret"
         type: string
-        required: true
+        default: ""
       model:
         description: The model name shown in the endpoint's request examples
         type: string
@@ -55,7 +58,6 @@ jobs:
     timeout-minutes: 60
     env:
       KIND: ${{ inputs.kind }}
-      BASE_URL: ${{ inputs.base_url }}
       MODEL: ${{ inputs.model }}
       CONTROLS: ${{ inputs.controls }}
     steps:
@@ -73,10 +75,20 @@ jobs:
       - run: bun install --frozen-lockfile
       # The committed matrix with the endpoint and model; the runner checks it against EvalMatrix.
       - name: write the matrix
+        env:
+          BASE_URL_INPUT: ${{ inputs.base_url }}
+          BASE_URL_SECRET: ${{ secrets.MODAL_GLM_BASE_URL }}
         run: |
           set -euo pipefail
-          base="${BASE_URL%/}"
+          base="${BASE_URL_INPUT:-$BASE_URL_SECRET}"
+          if [[ -z "$base" ]]; then
+            echo "::error title=No endpoint::Add the MODAL_GLM_BASE_URL secret to the runner environment."
+            exit 1
+          fi
+          base="${base%/}"
           base="${base%/v1}"
+          echo "::add-mask::$base"
+          echo "::add-mask::${base#https://}"
           if [[ ! "$base" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)*\.modal\.direct$ ]]; then
             echo "::error title=Bad base URL::Give the endpoint's https base URL on modal.direct."
             exit 1
@@ -89,7 +101,7 @@ jobs:
         run: bun run "eval:$KIND" --matrix "$RUNNER_TEMP/matrix.json" --out "$RUNNER_TEMP/dry-run" --controls "$CONTROLS" --dry-run
       - name: run the matrix against the Modal endpoint
         env:
-          MODAL_PROXY_TOKEN: ${{ secrets.MODAL_PROXY_TOKEN_ID }}.${{ secrets.MODAL_PROXY_TOKEN_SECRET }}
+          MODAL_PROXY_TOKEN: ${{ secrets.MODAL_TOKEN_ID }}.${{ secrets.MODAL_TOKEN_SECRET }}
         run: bun run "eval:$KIND" --matrix "$RUNNER_TEMP/matrix.json" --out eval-results --controls "$CONTROLS"
       # The reports hold only the synthetic pack's paths, quotes and the metrics.
       - name: upload the reports
