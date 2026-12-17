@@ -1,0 +1,21 @@
+From: Sam Okonkwo-Vale <sam.okonkwovale@qss.example>
+To: Riley Tanaka-Brooks <riley.tanakabrooks@qss.example>
+Subject: Restore test summary for May 2026
+Date: Fri, 29 May 2026 16:20:00 +1100
+Message-ID: <msg-0016@qss.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="msg-0016"
+
+--msg-0016
+Content-Type: text/plain; charset=us-ascii
+
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+
+The disaster recovery exercise is complete. The summary is attached.
+--msg-0016
+Content-Type: text/plain; charset=us-ascii; name="restore-test-summary.txt"
+Content-Disposition: attachment; filename="restore-test-summary.txt"
+Content-Transfer-Encoding: base64
+
+UmVzdG9yZSB0ZXN0IDIwMjYtMDU6IGNhc2UgZGF0YWJhc2UgcmVzdG9yZWQgdG8gdGhlIHNlY29uZCBzaXRlIGluIDMgaG91cnMgNDAgbWludXRlcy4gUmVzdWx0OiBwYXNzLgo=
+--msg-0016--

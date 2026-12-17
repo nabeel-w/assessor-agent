@@ -1,0 +1,29 @@
+{
+  "mediaType": "text/csv",
+  "segments": [
+    {
+      "text": "Asset\tOwner\tPatched\tNotes",
+      "cellRange": "A1:D1",
+      "lineStart": 1,
+      "lineEnd": 1
+    },
+    {
+      "text": "srv-app-01\tPlatform team\t2025-03-01\tRebooted after \"critical\" update",
+      "cellRange": "A2:D2",
+      "lineStart": 2,
+      "lineEnd": 2
+    },
+    {
+      "text": "srv-db-02\tData team\t\tPending change window,\nsecond line of the note",
+      "cellRange": "A3:D3",
+      "lineStart": 3,
+      "lineEnd": 4
+    },
+    {
+      "text": "fw-edge-01\tNetwork team\t2025-02-20",
+      "cellRange": "A6:C6",
+      "lineStart": 7,
+      "lineEnd": 7
+    }
+  ]
+}

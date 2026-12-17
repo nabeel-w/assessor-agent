@@ -1,0 +1,19 @@
+{
+  "name": "@aa/store",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "the only SQL in the repo; migrations; encrypted row codecs; engagement folder layout",
+  "exports": {
+    ".": "./src/index.ts",
+    "./audit": "./src/audit.ts",
+    "./testing": "./test/support/testing.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/crypto": "workspace:*"
+  }
+}

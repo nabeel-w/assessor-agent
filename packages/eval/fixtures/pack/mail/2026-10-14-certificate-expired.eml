@@ -1,0 +1,11 @@
+From: Certificate monitor <cert-monitor@qss.example>
+To: Drew Moreau-Patel <drew.moreaupatel@qss.example>
+Subject: Certificate expired: reports.qss.example
+Date: Wed, 14 Oct 2026 07:00:00 +1100
+Message-ID: <msg-0017@qss.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=us-ascii
+
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+
+The TLS certificate for reports.qss.example expired today and has not been renewed.

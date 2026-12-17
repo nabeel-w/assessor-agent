@@ -1,0 +1,140 @@
+# Contract tests of @aa/llm against a real llama.cpp llama-server (issue #110; P5-T1 acceptance
+# criterion "contract tests ... against llama-server in CI"). Owner decision on #110 (2026-12-16):
+# CI may download a pinned llama.cpp build and a small model and cache both; they are used only
+# for these contract tests, never for evaluation.
+#
+# Not part of `verify` and not required on every pull request: it runs on pushes to staging, on
+# pull requests that touch packages/llm or this file, nightly and by hand. The tests skip when
+# AA_LLAMA_SERVER_URL is not set, so `bun run verify` stays offline.
+#
+# Pinned downloads (the only place they are recorded). Both are checked against these SHA-256
+# values on every run, from the cache too, before anything is unpacked or started:
+# - llama.cpp build b12939 (2 December 2026), CPU build for Ubuntu x64, MIT licence, from the
+#   project's GitHub releases. The value is the SHA-256 of the file at LLAMA_CPP_URL.
+# - Qwen2.5-0.5B-Instruct, GGUF Q4_K_M (about 491 MB), Apache-2.0 licence, from the Qwen
+#   organisation's own Hugging Face repository at a fixed commit. The value is the file's Git LFS
+#   SHA-256 shown by Hugging Face.
+# To move to a newer build or model, change the URL and its SHA-256 together; the cache key
+# follows the values, so a stale cache is never reused.
+name: LLM contract (llama-server)
+
+on:
+  push:
+    branches: [staging]
+  pull_request:
+    branches: [staging, main]
+    paths:
+      - packages/llm/**
+      - .github/workflows/llm-contract.yml
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: llm-contract-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege (principle P3): the job only reads the repo.
+permissions:
+  contents: read
+
+env:
+  LLAMA_CPP_URL: https://github.com/ggml-org/llama.cpp/releases/download/b12939/llama-b12939-bin-ubuntu-x64.tar.gz
+  LLAMA_CPP_SHA256: eebe8be35ecdb31d4c34ee1c80bcc3e8b197c5373874a37818e170d60679cdd6
+  MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/df5bf01389a39c743ab467d734bf501681e041c5/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+  # The port llama-server listens on, on 127.0.0.1 only.
+  LLAMA_PORT: "8080"
+  # A second llama-server on the same model for embeddings (P3-T2): a server started with
+  # --embeddings serves no chat, so the two run side by side.
+  LLAMA_EMBED_PORT: "8081"
+
+jobs:
+  contract:
+    name: contract (llama-server)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # Where the downloads are kept and cached (the runner context is not available in env).
+      - name: paths
+        run: echo "DOWNLOADS=$HOME/.cache/aa-llm-contract" >> "$GITHUB_ENV"
+      # Keyed on the pinned values only: a changed URL or hash never restores an old download.
+      - name: cache the llama.cpp build and the model
+        id: downloads
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.DOWNLOADS }}
+          key: llm-contract-${{ runner.os }}-${{ runner.arch }}-${{ env.LLAMA_CPP_SHA256 }}-${{ env.MODEL_SHA256 }}
+      - name: download the pinned llama.cpp build and model
+        if: steps.downloads.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$DOWNLOADS"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$DOWNLOADS/llama.tar.gz" "$LLAMA_CPP_URL"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$DOWNLOADS/model.gguf" "$MODEL_URL"
+      - name: check the SHA-256 of both downloads
+        run: |
+          set -euo pipefail
+          cd "$DOWNLOADS"
+          printf '%s  %s\n' "$LLAMA_CPP_SHA256" llama.tar.gz "$MODEL_SHA256" model.gguf \
+            | sha256sum --check --strict
+      - name: start llama-server on 127.0.0.1
+        run: |
+          set -euo pipefail
+          server_dir="$RUNNER_TEMP/llama"
+          mkdir -p "$server_dir"
+          tar -xzf "$DOWNLOADS/llama.tar.gz" -C "$server_dir" --strip-components=1
+          "$server_dir/llama-server" --version
+          nohup "$server_dir/llama-server" --model "$DOWNLOADS/model.gguf" --alias aa-contract \
+            --host 127.0.0.1 --port "$LLAMA_PORT" --ctx-size 4096 --parallel 1 --jinja --offline --no-webui \
+            > "$RUNNER_TEMP/llama-server.log" 2>&1 &
+          echo "LLAMA_PID=$!" >> "$GITHUB_ENV"
+          # The pinned chat model has no pooling of its own; mean pooling makes it an embedder,
+          # which is all a contract test of the wire format needs.
+          nohup "$server_dir/llama-server" --model "$DOWNLOADS/model.gguf" --alias aa-contract \
+            --host 127.0.0.1 --port "$LLAMA_EMBED_PORT" --ctx-size 2048 --parallel 1 \
+            --embeddings --pooling mean --offline --no-webui \
+            > "$RUNNER_TEMP/llama-embed.log" 2>&1 &
+          echo "LLAMA_EMBED_PID=$!" >> "$GITHUB_ENV"
+          for port in "$LLAMA_PORT" "$LLAMA_EMBED_PORT"; do
+            ready=false
+            for _ in $(seq 1 120); do
+              if curl --silent --fail "http://127.0.0.1:$port/health" > /dev/null; then
+                echo "llama-server on port $port is ready"
+                ready=true
+                break
+              fi
+              sleep 1
+            done
+            if [ "$ready" != true ]; then
+              echo "::error title=llama-server did not start::No healthy /health on port $port within 120 s."
+              tail -n 100 "$RUNNER_TEMP/llama-server.log" "$RUNNER_TEMP/llama-embed.log"
+              exit 1
+            fi
+          done
+      - name: contract tests
+        run: |
+          AA_LLAMA_SERVER_URL="http://127.0.0.1:$LLAMA_PORT/v1" \
+          AA_LLAMA_EMBED_URL="http://127.0.0.1:$LLAMA_EMBED_PORT/v1" \
+            bun test ./packages/llm/test/llama-server.contract.test.ts
+      # The log holds only the synthetic prompts of the tests.
+      - name: llama-server log
+        if: always() && env.LLAMA_PID != ''
+        run: |
+          kill "$LLAMA_PID" "${LLAMA_EMBED_PID:-}" || true
+          tail -n 200 "$RUNNER_TEMP/llama-server.log"
+          tail -n 50 "$RUNNER_TEMP/llama-embed.log" || true

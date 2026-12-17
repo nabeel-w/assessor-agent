@@ -1,0 +1,24 @@
+{
+  "name": "@aa/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "tool registry (read-only), agent loop, prompts (versioned files), proposal creation",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/llm": "workspace:*",
+    "@aa/search": "workspace:*",
+    "@aa/memory": "workspace:*",
+    "@aa/rules": "workspace:*",
+    "@aa/guards": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/audit": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

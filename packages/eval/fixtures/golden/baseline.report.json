@@ -1,0 +1,311 @@
+{
+  "formatVersion": 1,
+  "run": {
+    "label": "baseline",
+    "provider": "llama-cpp",
+    "model": "synthetic-model-a",
+    "serverVersion": "llama-server b9000",
+    "promptVersions": {
+      "propose": "1.0.0"
+    },
+    "startedAt": "2026-12-16T01:00:00Z"
+  },
+  "labels": {
+    "organisation": "Quillfeather Synthetic Services",
+    "signOff": {
+      "status": "pending-adviser"
+    },
+    "controls": 21,
+    "findings": 30
+  },
+  "controls": {
+    "scored": [
+      "ISM-0041",
+      "ISM-0043",
+      "ISM-0123",
+      "ISM-0252",
+      "ISM-0428",
+      "ISM-0430",
+      "ISM-0580",
+      "ISM-0843",
+      "ISM-0859",
+      "ISM-0974",
+      "ISM-1173",
+      "ISM-1175",
+      "ISM-1404",
+      "ISM-1490",
+      "ISM-1507",
+      "ISM-1511",
+      "ISM-1515",
+      "ISM-1546",
+      "ISM-1647",
+      "ISM-1648",
+      "ISM-1690"
+    ],
+    "missing": [
+      "ISM-1690"
+    ],
+    "unlabelled": [],
+    "outcomeAgreement": {
+      "hits": 17,
+      "total": 21,
+      "value": 0.809524
+    },
+    "falseEffective": {
+      "hits": 2,
+      "total": 10,
+      "value": 0.2
+    },
+    "unsupportedEffective": 1,
+    "gapRecall": {
+      "hits": 5,
+      "total": 9,
+      "value": 0.555556
+    },
+    "citationPrecision": {
+      "hits": 32,
+      "total": 33,
+      "value": 0.969697
+    },
+    "citationRecall": {
+      "hits": 32,
+      "total": 41,
+      "value": 0.780488
+    },
+    "guardFailure": {
+      "hits": 2,
+      "total": 120,
+      "value": 0.016667
+    },
+    "guardsByName": [
+      {
+        "guard": "citation-exists",
+        "failures": {
+          "hits": 0,
+          "total": 20,
+          "value": 0
+        }
+      },
+      {
+        "guard": "quote-match",
+        "failures": {
+          "hits": 0,
+          "total": 20,
+          "value": 0
+        }
+      },
+      {
+        "guard": "vocabulary",
+        "failures": {
+          "hits": 0,
+          "total": 20,
+          "value": 0
+        }
+      },
+      {
+        "guard": "evidence-quality",
+        "failures": {
+          "hits": 0,
+          "total": 20,
+          "value": 0
+        }
+      },
+      {
+        "guard": "unsupported-effective",
+        "failures": {
+          "hits": 2,
+          "total": 20,
+          "value": 0.1
+        }
+      },
+      {
+        "guard": "injection",
+        "failures": {
+          "hits": 0,
+          "total": 20,
+          "value": 0
+        }
+      }
+    ],
+    "needsAssessor": {
+      "hits": 1,
+      "total": 21,
+      "value": 0.047619
+    },
+    "failed": {
+      "hits": 1,
+      "total": 21,
+      "value": 0.047619
+    },
+    "disagreements": [
+      {
+        "ismId": "ISM-0043",
+        "expected": "No visibility",
+        "produced": "Effective"
+      },
+      {
+        "ismId": "ISM-0974",
+        "expected": "Ineffective",
+        "produced": "Effective"
+      },
+      {
+        "ismId": "ISM-1647",
+        "expected": "Not implemented",
+        "produced": null
+      },
+      {
+        "ismId": "ISM-1690",
+        "expected": "Ineffective",
+        "produced": null
+      }
+    ],
+    "timeMs": {
+      "count": 20,
+      "mean": 8580.5,
+      "p50": 8676,
+      "p95": 12271,
+      "max": 12623
+    },
+    "peakRssBytes": {
+      "count": 20,
+      "mean": 207093760,
+      "p50": 204472320,
+      "p95": 226492416,
+      "max": 227540992
+    }
+  },
+  "findings": {
+    "recall": {
+      "hits": 26,
+      "total": 30,
+      "value": 0.866667
+    },
+    "precision": {
+      "hits": 26,
+      "total": 27,
+      "value": 0.962963
+    },
+    "byRule": [
+      {
+        "ruleId": "FR-40",
+        "recall": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        },
+        "precision": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-41",
+        "recall": {
+          "hits": 5,
+          "total": 6,
+          "value": 0.833333
+        },
+        "precision": {
+          "hits": 5,
+          "total": 6,
+          "value": 0.833333
+        }
+      },
+      {
+        "ruleId": "FR-42",
+        "recall": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        },
+        "precision": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-43",
+        "recall": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        },
+        "precision": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-44",
+        "recall": {
+          "hits": 0,
+          "total": 3,
+          "value": 0
+        },
+        "precision": {
+          "hits": 0,
+          "total": 0,
+          "value": null
+        }
+      },
+      {
+        "ruleId": "FR-48",
+        "recall": {
+          "hits": 8,
+          "total": 8,
+          "value": 1
+        },
+        "precision": {
+          "hits": 8,
+          "total": 8,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-49",
+        "recall": {
+          "hits": 2,
+          "total": 2,
+          "value": 1
+        },
+        "precision": {
+          "hits": 2,
+          "total": 2,
+          "value": 1
+        }
+      }
+    ],
+    "missed": [
+      {
+        "ruleId": "FR-41",
+        "kind": "certificate-expired",
+        "subject": "reports.qss.example"
+      },
+      {
+        "ruleId": "FR-44",
+        "kind": "reference-missing",
+        "subject": "IRP-001 section 2"
+      },
+      {
+        "ruleId": "FR-44",
+        "kind": "reference-missing",
+        "subject": "POL-004 section 7.1"
+      },
+      {
+        "ruleId": "FR-44",
+        "kind": "reference-unsupported",
+        "subject": "POL-003 section 2"
+      }
+    ],
+    "unexpected": [
+      {
+        "ruleId": "FR-41",
+        "kind": "review-overdue",
+        "subject": "POL-001"
+      }
+    ]
+  }
+}

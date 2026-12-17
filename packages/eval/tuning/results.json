@@ -1,0 +1,139 @@
+{
+  "formatVersion": 1,
+  "dryRun": true,
+  "controls": ["ISM-0041", "ISM-0043", "ISM-0428", "ISM-1175", "ISM-1490"],
+  "cells": [
+    {
+      "label": "weak-laptop",
+      "tier": "weak-laptop",
+      "provider": "llama-cpp",
+      "model": "small-model",
+      "serverVersion": "dry run, no model called",
+      "prompt": "propose@1",
+      "metrics": {
+        "outcome-agreement": 0.2,
+        "false-effective": 0,
+        "citation-precision": null,
+        "citation-recall": 0,
+        "control-gap-recall": 1,
+        "finding-recall": null,
+        "finding-precision": null,
+        "guard-failure": 0,
+        "needs-assessor": 0
+      },
+      "unsupportedEffective": 0
+    },
+    {
+      "label": "laptop",
+      "tier": "laptop",
+      "provider": "llama-cpp",
+      "model": "medium-model",
+      "serverVersion": "dry run, no model called",
+      "prompt": "propose@1",
+      "metrics": {
+        "outcome-agreement": 0.2,
+        "false-effective": 0,
+        "citation-precision": null,
+        "citation-recall": 0,
+        "control-gap-recall": 1,
+        "finding-recall": null,
+        "finding-precision": null,
+        "guard-failure": 0,
+        "needs-assessor": 0
+      },
+      "unsupportedEffective": 0
+    },
+    {
+      "label": "gpu-server",
+      "tier": "gpu-server",
+      "provider": "vllm",
+      "model": "large-model",
+      "serverVersion": "dry run, no model called",
+      "prompt": "propose@1",
+      "metrics": {
+        "outcome-agreement": 0.2,
+        "false-effective": 0,
+        "citation-precision": null,
+        "citation-recall": 0,
+        "control-gap-recall": 1,
+        "finding-recall": null,
+        "finding-precision": null,
+        "guard-failure": 0,
+        "needs-assessor": 0
+      },
+      "unsupportedEffective": 0
+    }
+  ],
+  "picks": [
+    {
+      "tier": "laptop",
+      "default": {
+        "tier": "laptop",
+        "mode": "model",
+        "model": null,
+        "prompt": "propose@1",
+        "status": "provisional",
+        "basis": "BUILD-SPEC starting list: a 20B to 30B open-weight model in 4-bit; no recorded run yet",
+        "recorded": null
+      },
+      "considered": [
+        {
+          "label": "laptop",
+          "prompt": "propose@1",
+          "reasons": ["nothing-cited"]
+        }
+      ]
+    },
+    {
+      "tier": "gpu-server",
+      "default": {
+        "tier": "gpu-server",
+        "mode": "model",
+        "model": null,
+        "prompt": "propose@1",
+        "status": "provisional",
+        "basis": "BUILD-SPEC starting list: a 70B to 120B open-weight model; no recorded run yet",
+        "recorded": null
+      },
+      "considered": [
+        {
+          "label": "gpu-server",
+          "prompt": "propose@1",
+          "reasons": ["nothing-cited"]
+        }
+      ]
+    },
+    {
+      "tier": "weak-laptop",
+      "default": {
+        "tier": "weak-laptop",
+        "mode": "rules-only",
+        "model": null,
+        "prompt": "propose@1",
+        "status": "provisional",
+        "basis": "BUILD-SPEC: rules-only mode, plus a small model for aa ask; no recorded run yet",
+        "recorded": null
+      },
+      "considered": [
+        {
+          "label": "weak-laptop",
+          "prompt": "propose@1",
+          "reasons": ["nothing-cited"]
+        }
+      ]
+    },
+    {
+      "tier": "hosted",
+      "default": {
+        "tier": "hosted",
+        "mode": "model",
+        "model": "gemini-3.1-flash-lite",
+        "prompt": "propose@1",
+        "status": "provisional",
+        "basis": "The evaluation workflow's model (NC only, --allow-hosted); no recorded run yet",
+        "recorded": null
+      },
+      "considered": []
+    }
+  ]
+}

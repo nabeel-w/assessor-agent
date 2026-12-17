@@ -1,0 +1,17 @@
+{
+  "name": "@aa/sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "spawns aa __parse, framing over stdio, timeouts, memory watchdog, result validation",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

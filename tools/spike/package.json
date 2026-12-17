@@ -1,0 +1,13 @@
+{
+  "name": "@aa/tools-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Platform spike (P0-T5): checks the verify items from BUILD-SPEC Package decisions on each runner",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/tools-build": "workspace:*"
+  }
+}

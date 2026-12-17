@@ -1,0 +1,18 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Configuration export: web-04
+Generated: 2026-11-02
+Role: Internet-facing web server
+Address: 203.0.113.14
+
+[sshd]
+PermitRootLogin no
+PasswordAuthentication no
+[pwquality]
+minlen = 14
+[auditd]
+active = yes
+remote_server = 198.51.100.50
+[session]
+TMOUT = 900
+[application_control]
+fapolicyd = not installed

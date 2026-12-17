@@ -1,0 +1,14 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Quillfeather Synthetic Services
+Security Awareness Training Procedure
+Document ID: PRO-019
+Version: 1.0
+Status: Approved
+Approved: 2026-03-16
+Next review due: 2027-03-16
+Owner: Jordan Whitlock, People and Culture Manager
+1 Purpose
+How awareness training is assigned and tracked.
+2 Steps
+Step 1. New starters are enrolled in the training course in their first week.
+Step 2. Completion is tracked in the training completion workbook.

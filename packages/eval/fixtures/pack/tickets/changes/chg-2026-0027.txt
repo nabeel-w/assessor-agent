@@ -1,0 +1,12 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Change ticket: CHG-2026-0027
+Title: Apply vendor security update VSU-2026-027
+Type: Security patch
+Severity: Critical
+Systems: ws-001 to ws-020
+Vendor release date: 2026-04-23
+Requested by: Casey Lindqvist
+Approved by: Sam Okonkwo-Vale, change board, 2026-04-24
+Implemented: 2026-05-05
+Result: Successful
+Notes: Patched 12 days after the vendor released the update.

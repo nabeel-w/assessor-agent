@@ -1,0 +1,33 @@
+# Review gates from docs/BUILD-SPEC.md ("Review gates").
+# The assessor adviser and the security owner (spec Appendix F) are both @nabeel-w, as named
+# by the product owner on 17 December 2026.
+# Later rules win, so the general rule comes first. CODEOWNERS names owners; the
+# number of required approvals is set by branch protection on staging and main.
+
+# Any package: one reviewer who could have written it.
+*                               @nabeel-w
+
+# Security gate: two reviewers, one of them the security owner.
+/packages/crypto/               @nabeel-w
+/packages/store/                @nabeel-w
+/packages/audit/                @nabeel-w
+/packages/sandbox/              @nabeel-w
+/packages/parse/                @nabeel-w
+/packages/llm/                  @nabeel-w
+/packages/guards/               @nabeel-w
+
+# Prompts, agent loop, model defaults: one reviewer plus the assessor adviser; evaluation run attached.
+/packages/agent/                @nabeel-w
+
+# Dependencies, build and release: two reviewers.
+package.json                    @nabeel-w
+/bunfig.toml                    @nabeel-w
+/tsconfig*.json                 @nabeel-w
+/biome.json                     @nabeel-w
+/bun.lock                       @nabeel-w
+/.bun-version                   @nabeel-w
+/tools/                         @nabeel-w
+/.github/                       @nabeel-w
+/AGENTS.md                      @nabeel-w
+/docs/                          @nabeel-w
+/CLAUDE.md                      @nabeel-w

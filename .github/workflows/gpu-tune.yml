@@ -1,0 +1,98 @@
+# Tuning of the local model tiers on a GPU (issue #163; roadmap #61, "decide on a GPU runner").
+# Owner decision (2026-12-17): the GPU is rented per run from Modal on its free monthly credit, not
+# a self-hosted runner, which GitHub advises against on a public repository. The candidate models
+# are pinned in .github/gpu-tune/candidates.json; docs/gpu-tuning.md says how to run it.
+#
+# What keeps it safe and small:
+# - workflow_dispatch only: no pull_request, pull_request_target or schedule trigger, so code from
+#   a fork never runs with the Modal token, and nothing spends credit unless the owner starts it.
+# - The Modal token lives in the `runner` environment and is given only to the step that calls
+#   Modal; GitHub masks it in the log. The job only reads the repo.
+# - Inputs reach the script as environment variables, never pasted into a shell line, and the
+#   script checks them. Model files come only from Hugging Face links at a fixed commit, each
+#   checked against its SHA-256 before llama-server starts. llama-server binds to 127.0.0.1.
+# - eval:tune runs offline first (dry run) on this runner, so a bad matrix costs no GPU time, and
+#   it refuses any pack but the bundled synthetic one, the only evidence sent to Modal.
+# - Modal's free Starter credit stops work when it is used up rather than charging a card.
+#
+# The Modal client is CI tooling only, installed here from .github/gpu-tune/requirements.txt with
+# every package pinned by version and wheel hash; it is not a dependency of any package or of the
+# shipped binary.
+name: GPU tuning (Modal)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: Local tier to tune; its candidates come from .github/gpu-tune/candidates.json
+        type: choice
+        options: [laptop, gpu-server, weak-laptop]
+        default: laptop
+      gpu:
+        description: "Modal GPU: auto picks L4 (weak-laptop), L40S (laptop) or A100-80GB (gpu-server)"
+        type: choice
+        options: [auto, L4, A10, L40S, A100-40GB, A100-80GB, H100, H200]
+        default: auto
+      controls:
+        description: "Controls to assess: subset (5 controls), all (21), or a list such as ISM-0041,ISM-0123"
+        type: string
+        default: subset
+
+# One GPU run at a time, so two runs never spend the credit at once.
+concurrency:
+  group: gpu-tune
+  cancel-in-progress: false
+
+# Least privilege (principle P3): the job only reads the repo.
+permissions:
+  contents: read
+
+jobs:
+  tune:
+    name: tune ${{ inputs.tier }} on Modal
+    runs-on: ubuntu-24.04
+    environment: runner
+    timeout-minutes: 360
+    env:
+      TIER: ${{ inputs.tier }}
+      GPU: ${{ inputs.gpu }}
+      CONTROLS: ${{ inputs.controls }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # Exact versions and wheel hashes only; nothing built from source.
+      - name: install the Modal client
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: \
+            -r .github/gpu-tune/requirements.txt
+      # Dry run here, then the download on a CPU container, then the GPU run (see the script).
+      - name: tune on Modal
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          modal run .github/gpu-tune/modal_tune.py \
+            --tier "$TIER" --gpu "$GPU" --controls "$CONTROLS" --out eval-results
+      # The reports hold only the synthetic pack's metrics, the model names and their checksums.
+      - name: upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gpu-tune-${{ inputs.tier }}-${{ github.run_id }}
+          path: eval-results/
+          if-no-files-found: warn
+          retention-days: 30

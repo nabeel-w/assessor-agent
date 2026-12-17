@@ -1,0 +1,7 @@
+SYNTHETIC EVALUATION DATA - fictional organisation, not real client information
+Central log platform: retention settings
+Generated: 2026-11-02
+Hot storage retention: 30 days
+Archive retention: 60 days
+Total retention: 90 days
+Sources reporting: 46 of 46 hosts

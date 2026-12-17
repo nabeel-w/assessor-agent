@@ -1,0 +1,18 @@
+{
+  "formatVersion": 1,
+  "allowHosted": true,
+  "entries": [
+    {
+      "label": "modal-glm",
+      "tier": "hosted",
+      "chat": {
+        "provider": "openai-compatible",
+        "baseUrl": "https://endpoint-set-by-the-workflow.modal.direct/v1",
+        "model": "zai-org/GLM-5.4",
+        "apiKey": { "from": "env", "variable": "MODAL_PROXY_TOKEN" }
+      },
+      "embeddings": null,
+      "minCallIntervalMs": 1000
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+"SYNTHETIC EVALUATION DATA - fictional organisation, not real client information"
+Account,Owner,Role,Last sign-in,State
+adm-jfairweather,Jamie Fairweather,Domain administrator,2026-11-27,Enabled
+adm-clindqvist,Casey Lindqvist,Server administrator,2026-11-28,Enabled
+adm-dmoreaupatel,Drew Moreau-Patel,Network administrator,2026-11-20,Enabled
+adm-acalloway,Avery Calloway,Server administrator,2026-08-30,Disabled (inactive 45 days)
+adm-tbrandvold,Taylor Brandvold,Log platform administrator,2026-11-25,Enabled
+bg-admin-01,Break-glass,Domain administrator,2026-02-14,Enabled

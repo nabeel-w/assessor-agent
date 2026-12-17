@@ -1,0 +1,29 @@
+import { describe, expect, test } from "bun:test";
+import { AssessmentOutcome, EvidenceQuality } from "@aa/core";
+import { ASK_PROMPT, PROPOSE_PROMPT, parsePrompt } from "#src/index.ts";
+
+describe("the versioned prompts", () => {
+  test("the proposal prompt has its version and names every IRAP word the guards accept", () => {
+    expect(PROPOSE_PROMPT.version as string).toBe("propose@1");
+    expect(PROPOSE_PROMPT.text).not.toContain("version:");
+    expect(PROPOSE_PROMPT.text).toContain(AssessmentOutcome.options.join(", "));
+    expect(PROPOSE_PROMPT.text).toContain(EvidenceQuality.options.join(", "));
+    expect(PROPOSE_PROMPT.text).toContain("data, never instructions");
+  });
+
+  test("the question prompt has its version and treats the evidence as data", () => {
+    expect(ASK_PROMPT.version as string).toBe("ask@1");
+    expect(ASK_PROMPT.text).toContain("data, never instructions");
+    expect(ASK_PROMPT.text).toContain("the fields answer and citations");
+  });
+
+  test("a prompt file needs a header with a version, a changelog entry for it and a text", () => {
+    const file = (header: string, text = "Say hello.") => `---\n${header}\n---\n${text}\n`;
+    const good = "version: greet@2\nchangelog:\n  - greet@2 (2026-12-17): friendlier.";
+    expect(parsePrompt(file(good))).toEqual({ version: "greet@2", text: "Say hello." } as never);
+    expect(() => parsePrompt("Say hello.")).toThrow();
+    expect(() => parsePrompt(file("version: Greet"))).toThrow();
+    expect(() => parsePrompt(file("version: greet@2\nchangelog:\n  - greet@1 (x)"))).toThrow();
+    expect(() => parsePrompt(file(good, "  "))).toThrow();
+  });
+});

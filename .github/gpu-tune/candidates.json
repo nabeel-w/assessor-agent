@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "embeddings": null,
+  "tiers": {
+    "weak-laptop": [],
+    "laptop": [],
+    "gpu-server": []
+  }
+}

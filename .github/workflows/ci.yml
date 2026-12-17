@@ -1,0 +1,282 @@
+# CI for Assessor Agent (BUILD-SPEC: Platform matrix, Testing, evaluation and release; task P0-T4).
+#
+#   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5); the
+#               nightly run keeps the full evaluation suite's report as the eval-report artefact
+#   build       cross-compiles every target on one Linux host (Platform matrix, build rules)
+#   smoke       runs each binary on its native runner (Testing: "Platform smoke")
+#   smoke-musl  runs the -musl binaries in Alpine, the servers they are shipped for
+#
+# Smoke runners need no Bun and no checkout: they only run the downloaded binary, which is the
+# point of "one executable per platform" (principle P6).
+name: CI
+
+on:
+  pull_request:
+    branches: [staging, main]
+  push:
+    branches: [staging, main]
+  workflow_dispatch:
+  # Nightly, with the slow checks (BUILD-SPEC Testing: memory budget, nightly). GitHub runs a
+  # schedule on the default branch only.
+  schedule:
+    - cron: "17 16 * * *"
+
+# One run per ref; a newer push to a pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege (principle P3): CI only reads the repo.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # All actions use majors that run on Node 24 (Node 20 is deprecated on runners).
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Bun is pinned in .bun-version (Platform matrix, build rules).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      # Package decisions: install only what the committed lockfile pins.
+      - run: bun install --frozen-lockfile
+      # The nightly and manual runs also run the slow checks (AA_SLOW_TESTS): the 500-file ingest
+      # memory budget (BUILD-SPEC Testing: memory budget, nightly) and the full evaluation suite
+      # with the stub model (P4-T4), which writes its run and report to AA_EVAL_REPORT_DIR. Pull
+      # requests and pushes skip them; every run has the evaluation smoke subset.
+      - run: bun run verify
+        env:
+          AA_SLOW_TESTS: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
+          AA_EVAL_REPORT_DIR: ${{ runner.temp }}/eval-report
+      # P4-T4: the nightly posts the full suite's results as a build artefact. Synthetic pack only.
+      - if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-report
+          path: ${{ runner.temp }}/eval-report/
+          if-no-files-found: error
+          retention-days: 30
+
+  build:
+    name: build (all targets)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      # Bun keeps the per-target runtimes it downloads for --compile in the same cache folder, so
+      # this key also covers them; a Bun upgrade (.bun-version) starts a fresh cache.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+          restore-keys: bun-build-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      # tools/build runs the exact build command from the spec for each target.
+      - run: bun run build:all
+      # One artefact per target: the binary and its linked source map.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-linux-x64
+          path: dist/bun-linux-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-linux-arm64
+          path: dist/bun-linux-arm64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-linux-x64-musl
+          path: dist/bun-linux-x64-musl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-linux-arm64-musl
+          path: dist/bun-linux-arm64-musl/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-darwin-x64
+          path: dist/bun-darwin-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-darwin-arm64
+          path: dist/bun-darwin-arm64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-windows-x64
+          path: dist/bun-windows-x64/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: aa-bun-windows-arm64
+          path: dist/bun-windows-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Acceptance criterion (P0-T4): six binaries print a version and pass `aa doctor --offline` on
+  # their runners. Runner labels are the "CI runner (smoke tests)" column of the platform matrix.
+  smoke:
+    name: smoke (${{ matrix.target }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64, binary: aa }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64, binary: aa }
+          - { runner: macos-15-intel, target: bun-darwin-x64, binary: aa }
+          - { runner: macos-15, target: bun-darwin-arm64, binary: aa }
+          - { runner: windows-latest, target: bun-windows-x64, binary: aa.exe }
+          - { runner: windows-11-arm, target: bun-windows-arm64, binary: aa.exe }
+    defaults:
+      run:
+        shell: bash
+    env:
+      AA: bin/${{ matrix.binary }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aa-${{ matrix.target }}
+          path: bin
+      # Artefacts do not keep the executable bit.
+      - if: runner.os != 'Windows'
+        run: chmod +x "$AA"
+      # #77 item 4: a darwin-x64 binary cross-compiled on Linux keeps Bun's own Developer ID
+      # signature, which no longer matches, so the keychain refuses it (errSecAuthFailed). It is
+      # re-signed ad hoc, as tools/build does for a dev build on a Mac (adhoc-sign.ts); darwin-arm64
+      # binaries are already ad-hoc signed by the linker. Shipped binaries get their Developer ID
+      # signature in the release workflow (release-sign.yml), which this does not touch.
+      - name: ad-hoc re-sign (darwin-x64)
+        if: matrix.target == 'bun-darwin-x64'
+        run: |
+          codesign --force --sign - "$AA"
+          codesign --display --verbose=2 "$AA" 2>&1 | grep -E '^Signature=adhoc$'
+      - name: aa --version
+        run: |
+          version="$("$AA" --version)"
+          echo "$version"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
+      - name: aa doctor --offline
+        run: |
+          out="$("$AA" doctor --offline)"
+          echo "$out"
+          # Piped output must be plain text (Platform matrix: NO_COLOR and non-TTY).
+          if grep -q $'\e\[' <<<"$out"; then echo "colour codes in piped output"; exit 1; fi
+      - name: aa doctor --offline --json
+        run: |
+          out="$("$AA" doctor --offline --json)"
+          echo "$out"
+          grep -q '"offline": true' <<<"$out"
+          # The OCR pack (P2-T5) reads its self-test image with the embedded language data.
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      # #84: the bundled ISM release is read from the embedded files, each checked against the
+      # SHA-256 its manifest pins, on every target.
+      - name: aa controls list --class NC --json
+        run: |
+          out="$("$AA" controls list --class NC --json)"
+          head -c 400 <<<"$out"; echo
+          grep -Eq '"ismVersion": "[0-9]{4}\.[0-9]{2}' <<<"$out"
+          grep -q '"ismId": "ISM-' <<<"$out"
+      # The keychain accepts the binary's signature: a Bun.secrets round trip through the binary's
+      # embedded Bun, under a test-only service, with a random synthetic value it never prints; the
+      # entry is deleted on every path, a failed write or read included.
+      - name: keychain round trip (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          BUN_BE_BUN=1 "$AA" -e '
+            const entry = { service: "com.assessor-agent.ci-smoke", name: `smoke-${Bun.randomUUIDv7()}` };
+            const value = Bun.randomUUIDv7();
+            let readBack = false;
+            let deleted = false;
+            try {
+              await Bun.secrets.set({ ...entry, value });
+              readBack = (await Bun.secrets.get(entry)) === value;
+            } finally {
+              deleted = await Bun.secrets.delete(entry);
+            }
+            console.log(`keychain: read back ${readBack}, deleted ${deleted}`);
+            process.exit(readBack && deleted ? 0 : 1);
+          '
+      # P2-T5: OCR must start and read with networking blocked (it never downloads).
+      - name: aa doctor --offline with networking blocked
+        if: runner.os == 'Linux'
+        run: |
+          out="$(sudo unshare --net "$AA" doctor --offline --json)"
+          echo "$out"
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+
+  # The -musl variants are shipped for Alpine-style servers (platform matrix, Linux arm64 notes).
+  # Bun's musl binaries link libstdc++, which Alpine does not install by default.
+  smoke-musl:
+    name: smoke (${{ matrix.target }}, alpine:3)
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, target: bun-linux-x64-musl }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64-musl }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: aa-${{ matrix.target }}
+          path: bin
+      - run: chmod +x bin/aa
+      # The runtime libraries go into an image first, so aa itself runs with networking off.
+      - name: alpine:3 with libstdc++
+        run: |
+          docker run --name aa-musl-base alpine:3 apk add --no-cache libstdc++ libgcc >/dev/null
+          docker commit aa-musl-base aa-musl-base >/dev/null
+          docker rm aa-musl-base >/dev/null
+      - name: aa --version and aa doctor --offline in alpine:3, networking blocked
+        run: |
+          docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base sh -euc '
+            /opt/aa/aa --version
+            /opt/aa/aa doctor --offline
+          '
+          out="$(docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base \
+            /opt/aa/aa doctor --offline --json)"
+          echo "$out"
+          grep -q '"libc": "musl"' <<<"$out"
+          grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
+      - name: aa controls list --class NC --json in alpine:3, networking blocked
+        run: |
+          out="$(docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base \
+            /opt/aa/aa controls list --class NC --json)"
+          head -c 400 <<<"$out"; echo
+          grep -Eq '"ismVersion": "[0-9]{4}\.[0-9]{2}' <<<"$out"
+          grep -q '"ismId": "ISM-' <<<"$out"

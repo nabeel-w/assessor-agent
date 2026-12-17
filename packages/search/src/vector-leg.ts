@@ -1,0 +1,116 @@
+import {
+  type AaError,
+  type AaErrorCode,
+  type Embedder,
+  type KeywordOnlyReason,
+  type ModelName,
+  ok,
+  type Result,
+  type VectorIndexHeader,
+} from "@aa/core";
+import type { EngagementSession } from "@aa/crypto";
+import type { EngagementStore } from "@aa/store";
+import { headerFor, INDEX_MISMATCH, openVectorIndex, type VectorIndex } from "@aa/vector";
+
+/**
+ * The instruction Qwen3-Embedding (the spec's embedding model) expects before a query; documents
+ * are embedded as they are (BUILD-SPEC search pipeline step 3).
+ */
+export const QUERY_INSTRUCTION =
+  "Instruct: Given a question about an IRAP assessment, retrieve the evidence passages that answer it\nQuery: ";
+
+/** The vector leg, ready: the synced index and the query's embedding. */
+export interface ReadyVectorLeg {
+  readonly ready: true;
+  readonly index: VectorIndex;
+  readonly embedding: Float32Array;
+  /** Chunks embedded before the search. */
+  readonly embedded: number;
+}
+
+/** No vector leg this time, and why (said in the output, as the spec asks). */
+export interface NoVectorLeg {
+  readonly ready: false;
+  readonly reason: KeywordOnlyReason;
+  readonly embedded: number;
+}
+
+export type VectorLeg = ReadyVectorLeg | NoVectorLeg;
+
+/**
+ * Errors that mean the embedding model is not there to use (a server that is down, slow, rate
+ * limited, or serves no embeddings or no such model): the search runs the keyword leg alone.
+ * Every other error, a security refusal above all, fails the search.
+ */
+const UNAVAILABLE: ReadonlySet<AaErrorCode> = new Set([
+  "INTERNAL_MODEL_UNAVAILABLE",
+  "USER_NOT_FOUND",
+]);
+
+/** True for an error that means the embedding model is not there to use (see above). */
+export const modelUnavailable = (error: AaError): boolean => UNAVAILABLE.has(error.code);
+
+const keywordOnly = (reason: KeywordOnlyReason, embedded = 0): Result<VectorLeg> =>
+  ok({ ready: false, reason, embedded });
+
+/** `text` embedded as a query, and the index header that this model's reply gives. */
+export async function embedQuery(
+  embedder: Embedder,
+  model: ModelName,
+  text: string,
+): Promise<Result<{ embedding: Float32Array; expected: VectorIndexHeader }>> {
+  const reply = await embedder.embed({ texts: [`${QUERY_INSTRUCTION}${text}`] });
+  if (!reply.ok) return reply;
+  const embedding = reply.value.vectors[0] ?? new Float32Array(0);
+  return ok({ embedding, expected: headerFor(model, reply.value.serverModel, embedding.length) });
+}
+
+/**
+ * Gets the vector leg ready for `query`: embeds the query (with the instruction prefix), checks
+ * the index was built with this model (`model` as configured, and the model name and size the
+ * server reports now), then embeds every chunk not yet in the index. The query is embedded first,
+ * so an unreachable model costs one call, and an index of another model none of its chunks.
+ */
+export async function prepareVectorLeg(
+  store: EngagementStore,
+  session: EngagementSession,
+  embedder: Embedder,
+  model: ModelName,
+  query: string,
+): Promise<Result<VectorLeg>> {
+  const index = await openVectorIndex(store, session);
+  if (!index.ok) return index;
+  const embedded = await embedQuery(embedder, model, query);
+  if (!embedded.ok) {
+    return modelUnavailable(embedded.error) ? keywordOnly("model_unavailable") : embedded;
+  }
+  const { embedding, expected } = embedded.value;
+  const synced = await index.value.sync(embedder, expected);
+  if (!synced.ok) {
+    if (synced.error === INDEX_MISMATCH) return keywordOnly("index_mismatch");
+    return modelUnavailable(synced.error) ? keywordOnly("model_unavailable") : synced;
+  }
+  return ok({ ready: true, index: index.value, embedding, embedded: synced.value });
+}
+
+/** A fixed, synthetic query that tells the model's reply shape for a rebuild; no client text. */
+const PROBE = "rebuild";
+
+/**
+ * `aa index rebuild`: empties the vector index and embeds every chunk again with the configured
+ * model. The model is asked first, so an unreachable model leaves the index as it was. Returns
+ * how many chunks it embedded.
+ */
+export async function rebuildVectorIndex(
+  store: EngagementStore,
+  session: EngagementSession,
+  embedder: Embedder,
+  model: ModelName,
+): Promise<Result<number>> {
+  const index = await openVectorIndex(store, session);
+  if (!index.ok) return index;
+  const probed = await embedQuery(embedder, model, PROBE);
+  if (!probed.ok) return probed;
+  const cleared = index.value.clear();
+  return cleared.ok ? index.value.sync(embedder, probed.value.expected) : cleared;
+}

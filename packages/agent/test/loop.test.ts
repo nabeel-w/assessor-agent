@@ -1,0 +1,194 @@
+import { describe, expect, test } from "bun:test";
+import { aaError, MAX_TOOL_CALLS, Proposal } from "@aa/core";
+import { assessControl, assessControls, PROPOSE_PROMPT } from "#src/index.ts";
+import {
+  CONFIG,
+  FINDING,
+  fixtureLoop,
+  GOOD,
+  ISM,
+  MADE_UP,
+  NOTE,
+  POLICY,
+  toolCall,
+} from "./support.ts";
+
+const run = async (...args: Parameters<typeof fixtureLoop>) => {
+  const world = fixtureLoop(...args);
+  const result = await assessControl(world.loop, ISM);
+  return { ...world, result };
+};
+
+describe("assessControl: gather, propose, verify, record", () => {
+  test("a draft that passes every guard is recorded as a proposal with its verified spans", async () => {
+    const { result, recorded, audit, model } = await run([{ draft: GOOD }], { tools: false });
+    expect(result.ok).toBe(true);
+    expect(recorded).toHaveLength(1);
+    const [proposal] = recorded;
+    expect(Proposal.safeParse(proposal).success).toBe(true);
+    expect(proposal).toMatchObject({
+      ismId: ISM,
+      status: "proposed",
+      outcome: "Effective",
+      evidenceQuality: "Good",
+      rationale: GOOD.rationale,
+      citations: [{ chunkId: CONFIG.id, quote: GOOD.citations[0]?.quote }],
+      tools: [],
+      memoryItemIds: [NOTE.id],
+      model: "synthetic-model",
+      promptVersion: PROPOSE_PROMPT.version,
+      createdAt: "2026-12-17T02:00:00Z",
+    });
+    expect(proposal?.guards.every((g) => g.attempt === 1 && g.passed)).toBe(true);
+    expect(audit.actions()).toEqual(["agent.gathered", "agent.verified", "agent.proposed"]);
+    expect(audit.entries.every((entry) => entry.actor === "agent")).toBe(true);
+    expect(model.requests).toHaveLength(1);
+  });
+
+  test("the prompt is the versioned prompt, then the gathered material as quoted data", async () => {
+    const { model, searches } = await run([{ draft: GOOD }], { tools: false });
+    const [request] = model.requests;
+    expect(request?.messages[0]).toEqual({ role: "system", content: PROPOSE_PROMPT.text });
+    const user = request?.messages[1];
+    const data = JSON.parse(user?.role === "user" ? user.content : "{}");
+    expect(data.control).toEqual({
+      ismId: ISM,
+      topic: "Session lock",
+      statement: expect.any(String),
+    });
+    expect(data.ruleFindings).toEqual([
+      { ruleId: "FR-43", kind: FINDING.kind, subject: ISM, detail: FINDING.detail },
+    ]);
+    expect(data.memory).toEqual([{ kind: "note", text: NOTE.text, ismIds: [ISM] }]);
+    expect(data.evidence.map((span: { spanId: string }) => span.spanId)).toEqual([
+      CONFIG.id,
+      POLICY.id,
+    ]);
+    expect(searches).toEqual([expect.stringContaining("Session lock")]);
+    expect(request?.context).toEqual({
+      promptVersion: PROPOSE_PROMPT.version,
+      chunkIds: [CONFIG.id, POLICY.id],
+      memoryItemIds: [NOTE.id],
+    });
+  });
+
+  test("a guard failure is retried once with the guards' messages", async () => {
+    const { recorded, audit, model } = await run([{ draft: MADE_UP }, { draft: GOOD }], {
+      tools: false,
+    });
+    expect(recorded[0]?.status).toBe("proposed");
+    expect(model.requests).toHaveLength(2);
+    const feedback = model.requests[1]?.messages.at(-1);
+    expect(feedback?.role).toBe("user");
+    expect(feedback?.content).toContain("citation-exists: Citation 1");
+    const failed = recorded[0]?.guards.filter((g) => !g.passed) ?? [];
+    expect(failed.map((g) => g.guard)).toEqual([
+      "citation-exists",
+      "evidence-quality",
+      "unsupported-effective",
+    ]);
+    expect(failed.every((g) => g.attempt === 1 && g.message !== undefined)).toBe(true);
+    expect(audit.actions()).toEqual([
+      "agent.gathered",
+      "agent.verified",
+      "agent.verified",
+      "agent.proposed",
+    ]);
+  });
+
+  test("a draft that fails twice is left for the assessor, with no third try", async () => {
+    const { recorded, model } = await run(
+      [{ draft: MADE_UP }, { draft: MADE_UP }, { draft: GOOD }],
+      {
+        tools: false,
+      },
+    );
+    expect(model.requests).toHaveLength(2);
+    expect(recorded[0]).toMatchObject({
+      status: "needs-assessor",
+      outcome: "Effective",
+      citations: [],
+    });
+  });
+
+  test("a model error with no draft is recorded as failed; a security refusal records nothing", async () => {
+    const failed = await run([{ error: aaError("INTERNAL_MODEL_UNAVAILABLE", "down") }], {
+      tools: false,
+    });
+    expect(failed.recorded[0]).toMatchObject({ status: "failed", guards: [], citations: [] });
+    expect(failed.recorded[0]?.outcome).toBeUndefined();
+
+    const refused = await run([{ error: aaError("SECURITY_HOSTED_PROVIDER_REFUSED", "no") }]);
+    expect(refused.result.ok).toBe(false);
+    expect(refused.recorded).toEqual([]);
+    expect(refused.audit.actions()).toEqual(["agent.gathered"]);
+  });
+
+  test("a control outside the release is refused before anything is read", async () => {
+    const { loop, searches, audit } = fixtureLoop([]);
+    const result = await assessControl(loop, "ISM-9999");
+    expect(result.ok ? null : result.error.code).toBe("USER_NOT_FOUND");
+    expect(searches).toEqual([]);
+    expect(audit.entries).toEqual([]);
+  });
+
+  test("assessControls runs each control in turn", async () => {
+    const { loop, recorded } = fixtureLoop([{ draft: GOOD }, { draft: GOOD }], { tools: false });
+    const result = await assessControls(loop, [ISM, ISM]);
+    expect(result.ok && result.value.map((p) => p.status)).toEqual(["proposed", "proposed"]);
+    expect(recorded).toHaveLength(2);
+  });
+});
+
+describe("the read-only tools in the loop", () => {
+  test("tool results go back as tool messages and their chunks are named in the next call", async () => {
+    const turns = [
+      { tools: [toolCall("read_span", { spanId: POLICY.id }), toolCall("get_rule_results")] },
+      { draft: GOOD },
+    ];
+    const { recorded, audit, model } = await run(turns, {
+      sources: {
+        ...fixtureLoop([]).loop.sources,
+        search: async () => ({ ok: true, value: [{ chunk: CONFIG, score: 1, spans: [] }] }),
+      },
+    });
+    expect(recorded[0]).toMatchObject({
+      status: "proposed",
+      tools: ["read_span", "get_rule_results"],
+    });
+    expect(model.requests[0]?.tools?.length).toBe(6);
+    expect(model.requests[0]?.context?.chunkIds).toEqual([CONFIG.id]);
+    expect(model.requests[1]?.context?.chunkIds).toEqual([CONFIG.id, POLICY.id]);
+    const tools = model.requests[1]?.messages.filter((m) => m.role === "tool") ?? [];
+    expect(tools).toHaveLength(2);
+    expect(JSON.parse(tools[0]?.content ?? "{}").spans[0].text).toBe(POLICY.text);
+    expect(audit.actions()).toEqual([
+      "agent.gathered",
+      "agent.tool_called",
+      "agent.tool_called",
+      "agent.verified",
+      "agent.proposed",
+    ]);
+  });
+
+  test(`the model gets at most ${MAX_TOOL_CALLS} tool calls, then must reply`, async () => {
+    const turns = Array.from({ length: 8 }, () => ({ tools: [toolCall("list_files")] }));
+    const { recorded, model, audit } = await run([
+      ...turns.slice(0, MAX_TOOL_CALLS),
+      { draft: GOOD },
+    ]);
+    expect(recorded[0]?.tools).toHaveLength(MAX_TOOL_CALLS);
+    const last = model.requests.at(-1);
+    expect(last?.tools).toBeUndefined();
+    expect("schema" in (last ?? {})).toBe(true);
+    const calls = audit.entries.filter((e) => e.event.action === "agent.tool_called");
+    expect(calls).toHaveLength(MAX_TOOL_CALLS);
+  });
+
+  test("a plain reply that is a proposal needs no structured call", async () => {
+    const { model, recorded } = await run([{ draft: GOOD }]);
+    expect(model.requests).toHaveLength(1);
+    expect(model.requests[0]?.tools?.length).toBe(6);
+    expect(recorded[0]?.status).toBe("proposed");
+  });
+});

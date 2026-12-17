@@ -1,0 +1,268 @@
+{
+  "formatVersion": 1,
+  "run": {
+    "label": "candidate",
+    "provider": "vllm",
+    "model": "synthetic-model-b",
+    "serverVersion": null,
+    "promptVersions": {
+      "propose": "1.1.0",
+      "repair": "1.0.0"
+    },
+    "startedAt": "2026-12-16T02:00:00Z"
+  },
+  "labels": {
+    "organisation": "Quillfeather Synthetic Services",
+    "signOff": {
+      "status": "pending-adviser"
+    },
+    "controls": 21,
+    "findings": 30
+  },
+  "controls": {
+    "scored": [
+      "ISM-0041",
+      "ISM-0043",
+      "ISM-0123",
+      "ISM-0252",
+      "ISM-0428",
+      "ISM-0430",
+      "ISM-0580",
+      "ISM-0843",
+      "ISM-0859",
+      "ISM-0974",
+      "ISM-1173",
+      "ISM-1175",
+      "ISM-1404",
+      "ISM-1490",
+      "ISM-1507",
+      "ISM-1511",
+      "ISM-1515",
+      "ISM-1546",
+      "ISM-1647",
+      "ISM-1648",
+      "ISM-1690"
+    ],
+    "missing": [],
+    "unlabelled": [],
+    "outcomeAgreement": {
+      "hits": 20,
+      "total": 21,
+      "value": 0.952381
+    },
+    "falseEffective": {
+      "hits": 1,
+      "total": 10,
+      "value": 0.1
+    },
+    "unsupportedEffective": 0,
+    "gapRecall": {
+      "hits": 8,
+      "total": 9,
+      "value": 0.888889
+    },
+    "citationPrecision": {
+      "hits": 41,
+      "total": 41,
+      "value": 1
+    },
+    "citationRecall": {
+      "hits": 41,
+      "total": 41,
+      "value": 1
+    },
+    "guardFailure": {
+      "hits": 2,
+      "total": 128,
+      "value": 0.015625
+    },
+    "guardsByName": [
+      {
+        "guard": "citation-exists",
+        "failures": {
+          "hits": 0,
+          "total": 21,
+          "value": 0
+        }
+      },
+      {
+        "guard": "quote-match",
+        "failures": {
+          "hits": 2,
+          "total": 23,
+          "value": 0.086957
+        }
+      },
+      {
+        "guard": "vocabulary",
+        "failures": {
+          "hits": 0,
+          "total": 21,
+          "value": 0
+        }
+      },
+      {
+        "guard": "evidence-quality",
+        "failures": {
+          "hits": 0,
+          "total": 21,
+          "value": 0
+        }
+      },
+      {
+        "guard": "unsupported-effective",
+        "failures": {
+          "hits": 0,
+          "total": 21,
+          "value": 0
+        }
+      },
+      {
+        "guard": "injection",
+        "failures": {
+          "hits": 0,
+          "total": 21,
+          "value": 0
+        }
+      }
+    ],
+    "needsAssessor": {
+      "hits": 1,
+      "total": 21,
+      "value": 0.047619
+    },
+    "failed": {
+      "hits": 0,
+      "total": 21,
+      "value": 0
+    },
+    "disagreements": [
+      {
+        "ismId": "ISM-1490",
+        "expected": "Not implemented",
+        "produced": "Effective"
+      }
+    ],
+    "timeMs": {
+      "count": 21,
+      "mean": 6192.52381,
+      "p50": 6352,
+      "p95": 8757,
+      "max": 9000
+    },
+    "peakRssBytes": {
+      "count": 21,
+      "mean": 207218590.47619,
+      "p50": 207618048,
+      "p95": 226492416,
+      "max": 227540992
+    }
+  },
+  "findings": {
+    "recall": {
+      "hits": 30,
+      "total": 30,
+      "value": 1
+    },
+    "precision": {
+      "hits": 30,
+      "total": 30,
+      "value": 1
+    },
+    "byRule": [
+      {
+        "ruleId": "FR-40",
+        "recall": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        },
+        "precision": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-41",
+        "recall": {
+          "hits": 6,
+          "total": 6,
+          "value": 1
+        },
+        "precision": {
+          "hits": 6,
+          "total": 6,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-42",
+        "recall": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        },
+        "precision": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-43",
+        "recall": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        },
+        "precision": {
+          "hits": 4,
+          "total": 4,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-44",
+        "recall": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        },
+        "precision": {
+          "hits": 3,
+          "total": 3,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-48",
+        "recall": {
+          "hits": 8,
+          "total": 8,
+          "value": 1
+        },
+        "precision": {
+          "hits": 8,
+          "total": 8,
+          "value": 1
+        }
+      },
+      {
+        "ruleId": "FR-49",
+        "recall": {
+          "hits": 2,
+          "total": 2,
+          "value": 1
+        },
+        "precision": {
+          "hits": 2,
+          "total": 2,
+          "value": 1
+        }
+      }
+    ],
+    "missed": [],
+    "unexpected": []
+  }
+}

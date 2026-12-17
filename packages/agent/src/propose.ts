@@ -1,0 +1,143 @@
+import {
+  type AaError,
+  aaError,
+  type GuardCheck,
+  type LlmCallContext,
+  type LlmMessage,
+  type LlmPort,
+  ok,
+  PROPOSAL_ATTEMPTS,
+  ProposalDraft,
+  type ProposalStatus,
+  parseJson,
+  type Result,
+  type Span,
+} from "@aa/core";
+import { type GuardEvidence, type GuardReport, guardFeedback, runGuards } from "@aa/guards";
+import { unfenced } from "@aa/llm";
+import type { ToolBox } from "#src/tools.ts";
+
+/**
+ * The Propose and Verify steps of the agent loop (BUILD-SPEC, Agent loop): the model drafts a
+ * proposal, calling read-only tools first if it wants and the budget allows; the guards check the
+ * draft; a draft that fails is retried once with the guards' messages, then left for the
+ * assessor. Nothing here writes: the caller records the result. The evaluation suite runs the
+ * same steps without tools.
+ */
+
+export interface ProposeStep {
+  readonly llm: LlmPort;
+  readonly evidence: GuardEvidence;
+  /** Each model call's audit context: the prompt version and the chunks and memory sent. */
+  readonly context: () => LlmCallContext;
+  readonly maxTokens?: number;
+  /** The read-only tools; without them each attempt is one structured call. */
+  readonly tools?: ToolBox;
+  /** Records the guards' verdict on each attempt (the loop audits it). */
+  readonly verified?: (attempt: number, report: GuardReport) => Promise<Result<unknown>>;
+}
+
+/** How proposing ended: the last draft the guards checked, its verified spans and every verdict. */
+export interface Proposed {
+  readonly status: ProposalStatus;
+  /** Absent only when the model gave no draft (`failed`). */
+  readonly draft?: ProposalDraft;
+  /** The spans of the draft's citations that the guards verified as support. */
+  readonly spans: readonly Span[];
+  readonly guards: readonly GuardCheck[];
+}
+
+/** The longest reply asked for: a proposal with a few citations. */
+const MAX_REPLY_TOKENS = 2048;
+
+/** A security refusal (a hosted provider refused, say) ends the run; other model errors do not. */
+export const isSecurity = (error: AaError) => error.code.startsWith("SECURITY_");
+
+const NOT_A_DRAFT = aaError("INTERNAL_MODEL_REPLY_INVALID", "The reply is not a proposal");
+
+/** A plain reply that already is a proposal saves the structured call. */
+const draftIn = (content: string | null) =>
+  parseJson(ProposalDraft, unfenced(content ?? ""), () => NOT_A_DRAFT);
+
+/**
+ * One draft: tool turns (added to `messages`) while the model asks for tools and the budget
+ * lasts, then the structured call. Null when the model failed; a security refusal is an error,
+ * as is a tool whose sources failed.
+ */
+async function draftOf(
+  step: ProposeStep,
+  messages: LlmMessage[],
+): Promise<Result<ProposalDraft | null>> {
+  const maxTokens = step.maxTokens ?? MAX_REPLY_TOKENS;
+  const failed = (error: AaError) => (isSecurity(error) ? { ok: false as const, error } : ok(null));
+  while (step.tools !== undefined && step.tools.remaining() > 0) {
+    const reply = await step.llm.chat({
+      messages,
+      tools: step.tools.tools,
+      maxTokens,
+      context: step.context(),
+    });
+    if (!reply.ok) return failed(reply.error);
+    if (reply.value.toolCalls.length === 0) {
+      const draft = draftIn(reply.value.content);
+      if (draft.ok) return draft;
+      break;
+    }
+    messages.push({
+      role: "assistant",
+      content: reply.value.content,
+      toolCalls: reply.value.toolCalls,
+    });
+    for (const call of reply.value.toolCalls) {
+      const answer = await step.tools.call(call);
+      if (!answer.ok) return answer;
+      messages.push({ role: "tool", toolCallId: call.id, content: answer.value });
+    }
+  }
+  const reply = await step.llm.chat({
+    messages,
+    schema: ProposalDraft,
+    maxTokens,
+    context: step.context(),
+  });
+  return reply.ok ? ok(reply.value.output) : failed(reply.error);
+}
+
+const retryTurn = (draft: ProposalDraft, report: GuardReport): LlmMessage[] => [
+  { role: "assistant", content: JSON.stringify(draft) },
+  {
+    role: "user",
+    content: `The proposal failed these checks:\n${guardFeedback(report)}\nReply again with a corrected proposal.`,
+  },
+];
+
+/**
+ * Proposes from the conversation `prompt` and verifies the draft, retrying once on a guard
+ * failure. A model error ends proposing: `failed` with no draft, else `needs-assessor` with the
+ * last one. Errors on a security refusal or when the evidence cannot be read.
+ */
+export async function proposeAndVerify(
+  step: ProposeStep,
+  prompt: readonly LlmMessage[],
+): Promise<Result<Proposed>> {
+  const messages = [...prompt];
+  const guards: GuardCheck[] = [];
+  let last: { draft: ProposalDraft; report: GuardReport } | undefined;
+  for (const attempt of PROPOSAL_ATTEMPTS) {
+    const draft = await draftOf(step, messages);
+    if (!draft.ok) return draft;
+    if (draft.value === null) break;
+    const report = await runGuards(draft.value, step.evidence);
+    if (!report.ok) return report;
+    guards.push(...report.value.results.map((result) => ({ ...result, attempt })));
+    const recorded = await step.verified?.(attempt, report.value);
+    if (recorded !== undefined && !recorded.ok) return recorded;
+    last = { draft: draft.value, report: report.value };
+    if (report.value.passed) break;
+    messages.push(...retryTurn(draft.value, report.value));
+  }
+  if (last === undefined) return ok({ status: "failed", spans: [], guards });
+  const { draft, report } = last;
+  const status = report.passed ? "proposed" : "needs-assessor";
+  return ok({ status, draft, spans: report.spans, guards });
+}

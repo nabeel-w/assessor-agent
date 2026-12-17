@@ -1,0 +1,27 @@
+{
+  "name": "@aa/parse",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "file-type detection, parsers (PDF, DOCX, XLSX, email, text, images, zip), positions",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./test/support/testing.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@kenjiuno/msgreader": "1.29.0",
+    "fflate": "0.8.4",
+    "hucre": "1.4.0",
+    "mammoth": "1.13.1",
+    "postal-mime": "4.2.1",
+    "tesseract.js": "7.0.0",
+    "unpdf": "3.1.0"
+  },
+  "devDependencies": {
+    "@tesseract.js-data/eng": "1.0.0"
+  }
+}

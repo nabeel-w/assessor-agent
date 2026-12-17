@@ -1,0 +1,25 @@
+{
+  "name": "@aa/export",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "controls matrix XLSX, report drafts DOCX, Markdown, sealed package",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "dependencies": {
+    "@aa/core": "workspace:*",
+    "@aa/store": "workspace:*",
+    "@aa/controls": "workspace:*",
+    "@aa/audit": "workspace:*",
+    "@aa/crypto": "workspace:*",
+    "hucre": "1.4.0",
+    "docx": "9.16.2"
+  },
+  "devDependencies": {
+    "fflate": "0.8.4"
+  }
+}
