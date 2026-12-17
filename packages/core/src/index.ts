@@ -54,4 +54,5 @@ export * from "#src/schemas/vector.ts";
 export * from "#src/search-index.ts";
 export * from "#src/secrets.ts";
 export * from "#src/sha256sums.ts";
+export * from "#src/terminal-text.ts";
 export * from "#src/units.ts";

@@ -25,8 +25,11 @@ import type { OpenEngagement } from "#src/engagement/session.ts";
 import type { ModelClientDeps } from "#src/model/client.ts";
 import { searchEmbedding } from "#src/model/embeddings.ts";
 
-/** Memory changes made at the command line are the assessor's, in the engagement's log. */
-const contextOf = (opened: OpenEngagement, clock: ClockPort): MemoryContext => ({
+/**
+ * Memory changes made at the command line, and decisions made on the review screen, are the
+ * assessor's, in the engagement's log.
+ */
+export const contextOf = (opened: OpenEngagement, clock: ClockPort): MemoryContext => ({
   store: opened.store,
   clock,
   audit: (event) => opened.log.append("assessor", event),

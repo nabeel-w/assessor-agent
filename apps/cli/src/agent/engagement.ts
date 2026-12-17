@@ -1,5 +1,4 @@
 import { type AgentSources, assessControls, engagementSources, PROPOSE_PROMPT } from "@aa/agent";
-import { inScope, listControls } from "@aa/controls";
 import {
   type Control,
   type EvidenceFile,
@@ -13,7 +12,8 @@ import {
 } from "@aa/core";
 import { evidenceRegister, type ModelStep, type RuleOutput } from "@aa/rules";
 import { evidenceSearch, openKeywordIndex } from "@aa/search";
-import { EVIDENCE_FILES_TABLE, PROPOSALS_TABLE, SCOPE_MARKS_TABLE } from "@aa/store";
+import { EVIDENCE_FILES_TABLE, PROPOSALS_TABLE } from "@aa/store";
+import { scopedControls } from "#src/controls/engagement.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 import type { ModelClient } from "#src/model/client.ts";
 import { searchEmbedding } from "#src/model/embeddings.ts";
@@ -34,18 +34,6 @@ export interface EngagementAgent {
   sources(rules: readonly RuleOutput[]): AgentSources;
   /** A model step that runs the loop for the controls `pick` takes from the rule outputs. */
   step(name: string, pick: (rules: readonly RuleOutput[]) => IsmId[]): ModelStep<Proposal[]>;
-}
-
-async function scopedControls(
-  opened: OpenEngagement,
-  deps: CommandDeps,
-): Promise<Result<Control[]>> {
-  const { classification, ismVersion } = opened.manifest;
-  const baseline = listControls(deps, { classification, pinned: ismVersion });
-  if (!baseline.ok) return baseline;
-  const marks = await opened.store.list(SCOPE_MARKS_TABLE);
-  if (!marks.ok) return marks;
-  return ok(inScope(baseline.value.controls, marks.value));
 }
 
 /** Each file's kind of evidence, from the evidence register (FR-40), for the quality caps. */
