@@ -13,7 +13,7 @@ import {
 
 /**
  * The stub model of the smoke run: no network, no weights, an answer key. It reads which control
- * it is asked about from the prompt (`stubPrompt`) and answers with that control's draft as JSON,
+ * it is asked about from the prompt (`stubPrompt`, or the agent loop's `control`) and answers with that control's draft as JSON,
  * parsed with the request's schema as a structured-output server's reply would be. A control can
  * carry a faulty first draft, so the guards and the one retry run as they would on a real model.
  */
@@ -34,7 +34,8 @@ function askedControl(request: ChatRequest): string | undefined {
   const first = request.messages.find((message) => message.role === "user");
   if (first?.role !== "user") return undefined;
   try {
-    return (JSON.parse(first.content) as { ismId?: string }).ismId;
+    const asked = JSON.parse(first.content) as { ismId?: string; control?: { ismId?: string } };
+    return asked.ismId ?? asked.control?.ismId;
   } catch {
     return undefined;
   }

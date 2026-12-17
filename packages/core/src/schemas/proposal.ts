@@ -22,6 +22,9 @@ export const GuardName = z.enum([
 ]);
 export type GuardName = z.infer<typeof GuardName>;
 
+/** The most citations one proposal may carry. */
+export const MAX_CITATIONS = 20;
+
 /** The longest quote one citation may carry. */
 export const MAX_QUOTE_CHARS = 4000;
 
@@ -50,7 +53,7 @@ export const ProposalDraft = z.strictObject({
   outcome: z.string().min(1).max(100),
   evidenceQuality: z.string().min(1).max(100),
   rationale: z.string().min(1).max(8000),
-  citations: z.array(CitationClaim).max(20),
+  citations: z.array(CitationClaim).max(MAX_CITATIONS),
 });
 export type ProposalDraft = z.infer<typeof ProposalDraft>;
 

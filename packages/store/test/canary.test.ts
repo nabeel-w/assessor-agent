@@ -8,6 +8,9 @@ import {
   type MemoryItem,
   MemoryItemId,
   type MemoryVector,
+  PromptVersion,
+  type Proposal,
+  ProposalId,
   RfiId,
   RuleSettingsId,
   ScopeMarkId,
@@ -20,6 +23,7 @@ import {
   EVIDENCE_FILES_TABLE,
   MEMORY_ITEMS_TABLE,
   MEMORY_VECTORS_TABLE,
+  PROPOSALS_TABLE,
   RFIS_TABLE,
   RULE_SETTINGS_TABLE,
   SCOPE_MARKS_TABLE,
@@ -99,8 +103,27 @@ const CANARY = {
   raisedAt: "2043-02-27",
   due: "2043-05-19",
   closedAt: "2044-11-06",
+  /** An agent proposal (P5-T3): its outcome, quality and tools are closed sets, not scanned. */
+  outcome: "Alternate control",
+  evidenceQuality: "Fair",
+  rationale: "CANARY-proposal-rationale-3f6a",
+  citations: "CANARY-proposal-cited-quote-9b2e",
+  guards: "CANARY-guard-message-c47d",
+  tools: "read_span",
+  memoryItemIds: MemoryItemId.generate(),
+  model: "CANARY-model-name-6d2f",
+  promptVersion: "canary-prompt-8e1a@7",
 } as const;
-const UNSCANNED: ReadonlySet<string> = new Set(["label", "inScope", "kind", "decision", "status"]);
+const UNSCANNED: ReadonlySet<string> = new Set([
+  "label",
+  "inScope",
+  "kind",
+  "decision",
+  "status",
+  "outcome",
+  "evidenceQuality",
+  "tools",
+]);
 const CANARIES = Object.entries(CANARY)
   .filter(([field]) => !UNSCANNED.has(field))
   .map(([, value]) => String(value));
@@ -115,6 +138,22 @@ const memoryRecord = (chunkId: ChunkId): MemoryItem => ({
   createdAt: CANARY.createdAt,
   updatedAt: CANARY.updatedAt,
   revision: CANARY.revision,
+});
+
+const proposalRecord = (chunkId: ChunkId): Proposal => ({
+  id: ProposalId.generate(),
+  ismId: CANARY.ismId,
+  status: "needs-assessor",
+  outcome: CANARY.outcome,
+  evidenceQuality: CANARY.evidenceQuality,
+  rationale: CANARY.rationale,
+  citations: [{ chunkId, start: 0, end: 9, quote: CANARY.citations }],
+  guards: [{ guard: "quote-match", attempt: 2, passed: false, message: CANARY.guards }],
+  tools: [CANARY.tools],
+  memoryItemIds: [CANARY.memoryItemIds],
+  model: CANARY.model,
+  promptVersion: PromptVersion.parse(CANARY.promptVersion),
+  createdAt: CANARY.createdAt,
 });
 
 const memoryVectorRecord = (id: MemoryItemId): MemoryVector => ({
@@ -188,6 +227,8 @@ async function plantedStore() {
   const memory = memoryRecord(chunk.id);
   unwrap(await store.insert(MEMORY_ITEMS_TABLE, memory));
   unwrap(await store.insert(MEMORY_VECTORS_TABLE, memoryVectorRecord(memory.id)));
+  const proposal = proposalRecord(chunk.id);
+  unwrap(await store.insert(PROPOSALS_TABLE, proposal));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
@@ -200,7 +241,7 @@ async function plantedStore() {
   );
   const rfi = { ...before, status: CANARY.status, answer: CANARY.answer, closedAt };
   expect(unwrap(await store.update(RFIS_TABLE, rfi))).toBe(true);
-  const rows = { engagement, evidence, chunk, audit, scope, memory, settings, rfi };
+  const rows = { engagement, evidence, chunk, audit, scope, memory, settings, rfi, proposal };
   return { store, temp, rows };
 }
 
@@ -225,6 +266,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(RULE_SETTINGS_TABLE, rows.settings.id))).toEqual(rows.settings);
     expect(unwrap(await store.get(RFIS_TABLE, rows.rfi.id))).toEqual(rows.rfi);
     expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);
+    expect(unwrap(await store.get(PROPOSALS_TABLE, rows.proposal.id))).toEqual(rows.proposal);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

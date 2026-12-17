@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { PROPOSE_PROMPT } from "@aa/agent";
 import { localEndpoint, type MockModelServer, mockModelServer, status } from "@aa/llm/testing";
 import { errorCode, unwrap } from "@aa/store/testing";
 import { readLabels } from "#src/labels.ts";
@@ -69,7 +70,7 @@ describe("runMatrix", () => {
     for (const run of output.runs) {
       expect(run.run.model).toBe("synthetic-model");
       expect(run.run.serverVersion).toBe("b4242-synthetic");
-      expect(run.run.promptVersions).toEqual({ propose: "matrix-propose@1" });
+      expect(run.run.promptVersions).toEqual({ propose: PROPOSE_PROMPT.version });
       expect(run.controlScope).toBeUndefined();
       expect(run.controls).toHaveLength(labels.controls.length);
       for (const control of run.controls ?? []) {

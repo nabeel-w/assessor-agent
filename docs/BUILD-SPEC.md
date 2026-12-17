@@ -489,7 +489,7 @@ EvidenceFile { id, blobId, sha256*enc, originalPath*enc, mediaType, sizeBytes, i
 Chunk        { id, fileId, text*enc, page?, lineStart?, lineEnd?, cellRange?, tokens }
 Span         { chunkId, start, end, quote*enc }
 RuleResult   { id, ruleId: 'FR-40'..'FR-50', subject, status, detail*enc, spans[] }
-Proposal     { id, ismId, outcome, evidenceQuality, rationale*enc, citations: Span[], guardResults[], model, promptVersion }
+Proposal     { id, ismId, status, outcome?, evidenceQuality?, rationale*enc?, citations: Span[], guards: GuardCheck[], tools[], memoryItemIds[], model, promptVersion, createdAt }  // the agent loop's record (P5-T3); all but id sealed
 Decision     { id, proposalId?, ismId, action: 'accept'|'edit'|'reject', outcome, rationale*enc, assessor, at }
 MemoryItem   { id, kind: 'note'|'decision'|'style'|'rfi', text*enc, ismIds[], spans[], createdAt }
 Rfi          { id, ismIds[], question*enc, status, answer*enc?, raisedAt, closedAt? }

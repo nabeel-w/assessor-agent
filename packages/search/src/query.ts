@@ -20,6 +20,16 @@ const TOO_MANY = aaError(
   `A search query may have at most ${MAX_QUERY_TOKENS} different words`,
 );
 
+/**
+ * `text`'s distinct words as terms, for an any-word query, at most `MAX_QUERY_TOKENS` of them:
+ * for text that is not what the assessor typed (a control's statement), so quotes mean nothing
+ * and a long text still makes a query. Empty when `text` has no words.
+ */
+export function anyWordQuery(text: string): KeywordQuery {
+  const terms = [...new Set(tokenise(text).map((token) => token.text))];
+  return { terms: terms.slice(0, MAX_QUERY_TOKENS), phrases: [] };
+}
+
 /** Every distinct token the query needs from the index: its terms and its phrases' tokens. */
 export const queryTokens = (query: KeywordQuery): string[] => [
   ...new Set([...query.terms, ...query.phrases.flat()]),

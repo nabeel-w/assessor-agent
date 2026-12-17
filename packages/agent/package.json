@@ -18,6 +18,7 @@
     "@aa/rules": "workspace:*",
     "@aa/guards": "workspace:*",
     "@aa/controls": "workspace:*",
-    "@aa/audit": "workspace:*"
+    "@aa/audit": "workspace:*",
+    "zod": "4.6.7"
   }
 }
