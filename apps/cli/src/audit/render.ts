@@ -15,9 +15,11 @@ const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
   unsigned_entries: "entries follow the signed head (an interrupted write or an older seal)",
 };
 
-const row = (label: string, value: string): string => `  ${label.padEnd(12)}${value}\n`;
+/** One labelled line of a report. */
+export const row = (label: string, value: string): string => `  ${label.padEnd(12)}${value}\n`;
 
-const VERDICT: Record<AuditVerifyReport["status"], string> = {
+/** The verdict of a verify, in words. */
+export const VERDICT: Record<AuditVerifyReport["status"], string> = {
   intact: "intact",
   consistent: "consistent, but NOT verified: no public key was given",
   tampered: "TAMPERED",

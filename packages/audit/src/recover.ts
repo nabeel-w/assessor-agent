@@ -23,7 +23,7 @@ import { inspect, sealTextOf } from "#src/inspect.ts";
  * the engagement counts as created (P1-T6), so a log with no seal was never ours to sign.
  */
 
-const TAMPERED = aaError(
+export const TAMPERED = aaError(
   "SECURITY_TAMPER_DETECTED",
   "The audit log failed verification; run `aa audit verify` for details",
 );
@@ -71,7 +71,7 @@ function resealAddsUp(entry: AuditEntry, hashes: Hashes) {
  * chain link included), so only rows this engagement wrote pass. The unlock has already proven
  * the key, so a cell that does not open was not written by it: tampering, not a wrong passphrase.
  */
-async function openEntries(
+export async function openEntries(
   store: EngagementStore,
   rows: readonly SealedRow[],
 ): Promise<Result<AuditEntry[]>> {

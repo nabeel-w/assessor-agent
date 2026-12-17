@@ -42,6 +42,7 @@ export * from "#src/schemas/records.ts";
 export * from "#src/schemas/rule-settings.ts";
 export * from "#src/schemas/rules.ts";
 export * from "#src/schemas/rules-annex.ts";
+export * from "#src/schemas/seal.ts";
 export * from "#src/schemas/search.ts";
 export * from "#src/schemas/support.ts";
 export * from "#src/schemas/vector.ts";

@@ -14,6 +14,7 @@ import { registerModel } from "#src/commands/model.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
 import { registerRfi } from "#src/commands/rfi.ts";
 import { registerRules } from "#src/commands/rules.ts";
+import { registerSeal } from "#src/commands/seal.ts";
 import { registerSearch } from "#src/commands/search.ts";
 import { registerSupport } from "#src/commands/support.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
@@ -65,6 +66,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerRfi(program, deps);
   registerMemory(program, deps);
   registerAudit(program, deps);
+  registerSeal(program, deps);
   registerControls(program, deps);
   registerDoctor(program, deps);
   registerSupport(program);

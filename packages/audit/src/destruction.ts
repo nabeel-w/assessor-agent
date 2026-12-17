@@ -10,6 +10,7 @@ import {
 } from "@aa/core";
 import { type AuditSigner, importVerifyKey, sign, verify } from "@aa/crypto";
 import { encodeFields } from "#src/canonical.ts";
+import { documentText } from "#src/signed.ts";
 
 /**
  * The signed record `aa destroy` keeps after it erases an engagement (SR-13). It is signed with the
@@ -60,8 +61,7 @@ export async function signDestructionRecord(
 }
 
 /** A record file's text, as `aa destroy` writes it. */
-export const destructionRecordText = (record: DestructionRecord): string =>
-  `${JSON.stringify(record, null, 2)}\n`;
+export const destructionRecordText = (record: DestructionRecord): string => documentText(record);
 
 /**
  * Checks a destruction record offline: well formed, made with `publicKey` (the audit public key

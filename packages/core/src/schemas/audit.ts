@@ -240,6 +240,25 @@ export const AuditEvent = z.discriminatedUnion("action", [
     "rules.exported",
     z.strictObject({ task: RulesTask, format: RulesExportFormat, outputs: Count }),
   ),
+  /**
+   * `aa audit export` (FR-36): the decrypted trail was written in clear where the assessor
+   * pointed `--out` (BUILD-SPEC, Runtime rules). How many entries; never the path.
+   */
+  event("audit.exported", z.strictObject({ entries: Count.positive() })),
+  /**
+   * `aa seal` (FR-36): a sealed pack was written where the assessor pointed `--out`. How many
+   * evidence files and pack files its signed manifest lists, the audit entries it covers, and
+   * the manifest's SHA-256, which ties the pack to this trail. Never the path.
+   */
+  event(
+    "engagement.sealed",
+    z.strictObject({
+      evidence: Count,
+      files: Count.positive(),
+      auditEntries: Count.positive(),
+      manifestSha256: Sha256Hex,
+    }),
+  ),
   /** `aa rfi add` (FR-45): how many requests were raised, and whether drafted from the gaps. */
   event("rfi.raised", z.strictObject({ rfis: Count.positive(), fromGaps: z.boolean() })),
   /** `aa rfi answer` or `aa rfi close` (FR-45): which request, and its status now. */
