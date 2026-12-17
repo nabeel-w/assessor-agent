@@ -8,9 +8,7 @@ import {
   signSealManifest,
 } from "@aa/audit";
 import {
-  aaError,
   type ClockPort,
-  err,
   ok,
   type Result,
   SEAL_MANIFEST_FILE,
@@ -20,14 +18,7 @@ import {
 } from "@aa/core";
 import { type AuditSigner, sha256Of } from "@aa/crypto";
 import { type EngagementStore, EVIDENCE_FILES_TABLE } from "@aa/store";
-import {
-  listFolder,
-  makeNewFolder,
-  packPath,
-  readFileBytes,
-  writeNewFile,
-  writePackFile,
-} from "#src/files.ts";
+import { makeNewFolder, writeNewFile, writePackFile } from "#src/files.ts";
 
 /**
  * `aa seal` (FR-36; BUILD-SPEC, Runtime rules): freezes what the engagement holds into a sealed
@@ -35,10 +26,10 @@ import {
  *
  *   manifest.json         signed with the audit key: evidence hashes, audit head, every file below
  *   audit/entries.jsonl   the audit trail, decrypted, up to the signed head
- *   exports/<path>        each file of the engagement's `exports/` folder, as it is stored there
+ *   exports/<name>        each export `aa export` stored (P6-T1, P6-T2), decrypted
  *
- * The exports are copied byte for byte: their format belongs to the export tasks (P6-T1, P6-T2),
- * so the seal covers whatever files `exports/` holds. Every evidence copy is decrypted and checked
+ * The exports are the newest of each name the store holds encrypted in `exports/`; a file there
+ * that the store did not write stops the seal. Every evidence copy is decrypted and checked
  * against its recorded SHA-256 first, so the manifest never vouches for a copy that changed.
  */
 
@@ -56,12 +47,6 @@ export interface SealInput {
   /** A new folder for the pack; its parent must exist. */
   readonly out: string;
 }
-
-const NOT_A_FILE = aaError(
-  "SECURITY_REFUSED",
-  "The engagement's exports folder holds something that is not a regular file",
-);
-const NO_EXPORTS = aaError("INTERNAL_IO", "The engagement's exports folder is missing");
 
 /** Every evidence file's id, SHA-256 and size, each encrypted copy verified against its hash. */
 async function sealedEvidence(store: EngagementStore): Promise<Result<SealedEvidence[]>> {
@@ -81,23 +66,20 @@ async function sealedEvidence(store: EngagementStore): Promise<Result<SealedEvid
   );
 }
 
-/** Writes the trail and a copy of each export into the pack; their manifest lines, by path. */
+/** Writes the trail and each export, decrypted, into the pack; their manifest lines, by path. */
 async function writeContents(
   store: EngagementStore,
   out: string,
   trail: string,
 ): Promise<Result<SealedFile[]>> {
-  const exports = await listFolder(store.paths.exports, NO_EXPORTS);
+  const exports = await store.readExports();
   if (!exports.ok) return exports;
-  if (exports.value.other.length > 0) return err(NOT_A_FILE);
   const files: SealedFile[] = [];
   const written = await writePackFile(out, PACK_AUDIT_TRAIL, new TextEncoder().encode(trail));
   if (!written.ok) return written;
   files.push(written.value);
-  for (const path of exports.value.files) {
-    const bytes = await readFileBytes(packPath(store.paths.exports, path));
-    if (!bytes.ok) return bytes;
-    const copied = await writePackFile(out, `${PACK_EXPORTS}/${path}`, bytes.value);
+  for (const { name, bytes } of exports.value) {
+    const copied = await writePackFile(out, `${PACK_EXPORTS}/${name}`, bytes);
     if (!copied.ok) return copied;
     files.push(copied.value);
   }

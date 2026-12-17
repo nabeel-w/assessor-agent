@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChunkId, EngagementId, EvidenceFileId } from "#src/ids.ts";
-import { EntryPath, SegmentFields } from "#src/parse.ts";
+import { EntryPath, quotedName, SegmentFields } from "#src/parse.ts";
 import { Count } from "#src/schemas/records.ts";
 
 /**
@@ -58,20 +58,41 @@ export const TextSpan = z
 export type TextSpan = z.infer<typeof TextSpan>;
 
 /**
- * One hit of `aa search --json`: the chunk, where it came from (the evidence file's stored path,
- * the inner file of an archive or email, page, lines, cells), its score (higher is better; bm25
- * for the keyword leg), the matched spans in the chunk's text, and a short excerpt of that text
- * around the first span. Path and excerpt are client text: shown to the assessor, never logged.
+ * Where a piece of evidence text is: the evidence file's stored path, the inner file of an archive
+ * or email, page, lines and cells. Client text: shown to the assessor and exported, never logged.
  */
-export const SearchHit = z.strictObject({
-  chunkId: ChunkId,
-  fileId: EvidenceFileId,
+export const EvidenceLocation = z.strictObject({
   path: z.string().min(1),
   entryPath: EntryPath.optional(),
   page: SegmentFields.page,
   lineStart: SegmentFields.lineStart,
   lineEnd: SegmentFields.lineEnd,
   cellRange: SegmentFields.cellRange,
+});
+export type EvidenceLocation = z.infer<typeof EvidenceLocation>;
+
+/** A location as one line: the file (quoted and escaped), the inner file, page, lines, cells. */
+export function evidenceLocationText(where: EvidenceLocation): string {
+  const parts = [quotedName(where.path)];
+  if (where.entryPath !== undefined) parts.push(`> ${where.entryPath.map(quotedName).join(" > ")}`);
+  if (where.page !== undefined) parts.push(`page ${where.page}`);
+  if (where.lineStart !== undefined) {
+    const end = where.lineEnd ?? where.lineStart;
+    parts.push(end === where.lineStart ? `line ${end}` : `lines ${where.lineStart}-${end}`);
+  }
+  if (where.cellRange !== undefined) parts.push(`cells ${where.cellRange}`);
+  return parts.join(", ");
+}
+
+/**
+ * One hit of `aa search --json`: the chunk, where it came from (`EvidenceLocation`), its score
+ * (higher is better; bm25 for the keyword leg), the matched spans in the chunk's text, and a short
+ * excerpt of that text around the first span. Path and excerpt are client text: shown to the
+ * assessor, never logged.
+ */
+export const SearchHit = EvidenceLocation.extend({
+  chunkId: ChunkId,
+  fileId: EvidenceFileId,
   score: z.number(),
   spans: z.array(TextSpan),
   excerpt: z.string(),

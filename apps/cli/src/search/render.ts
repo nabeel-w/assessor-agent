@@ -1,4 +1,4 @@
-import { type KeywordOnlyReason, quotedName, type SearchHit, type SearchReport } from "@aa/core";
+import { evidenceLocationText, type KeywordOnlyReason, type SearchReport } from "@aa/core";
 
 const BACKEND = { fts5: "FTS5 index", postings: "postings index" } as const;
 
@@ -11,19 +11,6 @@ export const KEYWORD_ONLY: Readonly<Record<KeywordOnlyReason, string>> = {
   index_mismatch:
     "keyword search only, the vector index was built with another embedding model (aa index rebuild)",
 };
-
-/** Where in its file a hit is: the inner file of an archive or email, page, lines, cells. */
-function location(hit: SearchHit): string {
-  const parts = [quotedName(hit.path)];
-  if (hit.entryPath !== undefined) parts.push(`> ${hit.entryPath.map(quotedName).join(" > ")}`);
-  if (hit.page !== undefined) parts.push(`page ${hit.page}`);
-  if (hit.lineStart !== undefined) {
-    const end = hit.lineEnd ?? hit.lineStart;
-    parts.push(end === hit.lineStart ? `line ${hit.lineStart}` : `lines ${hit.lineStart}-${end}`);
-  }
-  if (hit.cellRange !== undefined) parts.push(`cells ${hit.cellRange}`);
-  return parts.join(", ");
-}
 
 /**
  * `aa search`: which legs ran (and, for keyword only, why: the spec asks the output to say so),
@@ -43,7 +30,7 @@ export function renderSearchText(report: SearchReport): string {
   if (report.embedded > 0) lines.push(`Embedded ${report.embedded} new chunks first.\n`);
   report.hits.forEach((hit, index) => {
     lines.push(
-      `\n${String(index + 1).padStart(3)}. ${location(hit)}  (score ${hit.score.toPrecision(3)})\n`,
+      `\n${String(index + 1).padStart(3)}. ${evidenceLocationText(hit)}  (score ${hit.score.toPrecision(3)})\n`,
     );
     lines.push(`     ${hit.excerpt}\n`);
   });

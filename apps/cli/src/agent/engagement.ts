@@ -1,5 +1,5 @@
 import { type AgentSources, assessControls, engagementSources, PROPOSE_PROMPT } from "@aa/agent";
-import { currentScope, listControls } from "@aa/controls";
+import { inScope, listControls } from "@aa/controls";
 import {
   type Control,
   type EvidenceFile,
@@ -45,8 +45,7 @@ async function scopedControls(
   if (!baseline.ok) return baseline;
   const marks = await opened.store.list(SCOPE_MARKS_TABLE);
   if (!marks.ok) return marks;
-  const out = new Set(currentScope(marks.value).flatMap((m) => (m.inScope ? [] : [m.ismId])));
-  return ok(baseline.value.controls.filter((control) => !out.has(control.ismId)));
+  return ok(inScope(baseline.value.controls, marks.value));
 }
 
 /** Each file's kind of evidence, from the evidence register (FR-40), for the quality caps. */

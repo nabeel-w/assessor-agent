@@ -1,0 +1,76 @@
+[
+  {
+    "name": "Controls matrix",
+    "rows": [
+      ["PROTECTED", null, null, null, null, null, null, null, null, null, null],
+      [
+        "Controls matrix, ISM 2000.01, OS baseline: assessor decisions only (3 controls; 1 control in scope not yet decided left out)",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [null, null, null, null, null, null, null, null, null, null, null],
+      [
+        "Control",
+        "Revision",
+        "Control statement",
+        "Applicability",
+        "Outcome",
+        "Evidence quality",
+        "Justification",
+        "Evidence references",
+        "Assessor decision",
+        "Decided by",
+        "Decided at"
+      ],
+      [
+        "ISM-9001",
+        1,
+        "Synthetic control: a synthetic security officer is appointed.",
+        "NC, OS, P, S, TS",
+        "Effective",
+        "Good",
+        "Canaryp6t1matrix: the model's justification for ISM-9001.",
+        "\"policies/Canaryp6t1matrix-patching.pdf\", page 3, lines 10-12\n\"exports/firewall.xlsx\", page 1, cells A1:C4",
+        "accept",
+        "Synthetic Assessor",
+        "2026-12-17T01:00:00Z"
+      ],
+      [
+        "ISM-9002",
+        2,
+        "Synthetic control: the synthetic security officer reports each quarter.",
+        "NC, OS, P, S, TS",
+        "Not implemented",
+        null,
+        "Canaryp6t1matrix: patches lag the policy by months.",
+        "\"policies/Canaryp6t1matrix-patching.pdf\", page 3, lines 10-12",
+        "edit",
+        "Synthetic Assessor",
+        "2026-12-17T01:10:00Z"
+      ],
+      [
+        "ISM-9007",
+        5,
+        "Synthetic control: synthetic macros are disabled.",
+        "NC, OS, P",
+        "No visibility",
+        null,
+        "Canaryp6t1matrix: the export is not the production firewall.",
+        null,
+        "reject",
+        "Synthetic Assessor",
+        "2026-12-17T01:20:00Z"
+      ],
+      [null, null, null, null, null, null, null, null, null, null, null],
+      ["PROTECTED", null, null, null, null, null, null, null, null, null, null]
+    ]
+  }
+]

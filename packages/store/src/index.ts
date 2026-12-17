@@ -15,6 +15,7 @@ export {
   writeDestructionRecord,
   writeManifest,
 } from "#src/engagement-files.ts";
+export type { StoredExport } from "#src/exports.ts";
 export {
   destructionRecordPath,
   type EngagementPaths,

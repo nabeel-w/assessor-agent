@@ -18,7 +18,7 @@ const FILES = [
   "manifest.json",
   "audit/entries.jsonl",
   "exports/controls-matrix.xlsx",
-  "exports/report/draft.md",
+  "exports/controls-matrix.csv",
 ];
 
 const copy = async (): Promise<string> => {
@@ -81,12 +81,12 @@ describe("checking a sealed pack", () => {
   });
 
   test("a missing, renamed or added file is detected", async () => {
-    const gone = "exports/report/draft.md";
+    const gone = "exports/controls-matrix.csv";
     expect(await problemAfter((pack) => rm(join(pack, gone)))).toEqual(
       expectProblem("file_missing", gone),
     );
     const moved = await problemAfter((pack) =>
-      rename(join(pack, gone), join(pack, "exports/report/final.md")),
+      rename(join(pack, gone), join(pack, "exports/controls-matrix-final.csv")),
     );
     expect(moved).toEqual(expectProblem("file_missing", gone));
     const added = await problemAfter(async (pack) => {
