@@ -1,7 +1,7 @@
 import { aaError, type ChunkId, err, ok, type Result } from "@aa/core";
 import { type AeadKey, openVectorShard, zeroise } from "@aa/crypto";
 import type { EngagementStore } from "@aa/store";
-import { INT8_SCALE } from "#src/quantise.ts";
+import { int8Similarity } from "#src/embed.ts";
 
 /** A candidate of the prefilter: its position, shard, slot and chunk. */
 export interface Candidate {
@@ -47,11 +47,7 @@ async function scoreShard(
       zeroise(new Uint8Array(vectors.buffer));
       return err(SHARD_MISSING);
     }
-    let dot = 0;
-    for (let d = 0, at = slot * dimensions; d < dimensions; d += 1, at += 1) {
-      dot += (unit[d] ?? 0) * (vectors[at] ?? 0);
-    }
-    scored.push({ chunkId, position, score: dot / INT8_SCALE });
+    scored.push({ chunkId, position, score: int8Similarity(unit, vectors, slot * dimensions) });
   }
   zeroise(new Uint8Array(vectors.buffer));
   return ok(scored);

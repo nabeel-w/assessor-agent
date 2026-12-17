@@ -29,7 +29,7 @@ import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
-import { insertSql, run, selectSealedRows } from "#src/rows.ts";
+import { insertSql, run, selectSealedRows, updateSql } from "#src/rows.ts";
 import { readSealFile, writeSealFile } from "#src/seal-file.ts";
 import { prepareSearchIndex } from "#src/search-backend.ts";
 import { type SearchIndexStore, searchIndexStore } from "#src/search-index.ts";
@@ -61,6 +61,14 @@ export interface EngagementStore {
     table: TableCodec<S>,
     record: RecordOf<S>,
   ): Promise<Result<SealedRow>>;
+  /**
+   * Validates and seals a record and writes it over the stored row with its id, in place; false
+   * when there is no such row. The audit log refuses it (append-only).
+   */
+  update<S extends RecordSchema>(
+    table: TableCodec<S>,
+    record: RecordOf<S>,
+  ): Promise<Result<boolean>>;
   /**
    * Validates and seals every record, then inserts them all in one transaction: all are stored
    * or, on any failure, none.
@@ -217,6 +225,11 @@ function engagementStore(
         db.query(insertSql(table)).run(row.value);
         return row.value;
       });
+    },
+    async update(table, record) {
+      const row = await sealRow(table, record);
+      if (!row.ok) return row;
+      return run(() => db.query(updateSql(table)).run(row.value).changes > 0);
     },
     async insertAll(records) {
       const rows: [TableCodec<RecordSchema>, SealedRow][] = [];

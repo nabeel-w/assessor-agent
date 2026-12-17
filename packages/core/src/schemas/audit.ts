@@ -3,11 +3,21 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
 import { aaError } from "#src/errors.ts";
-import { AuditEntryId, BlobId, ChunkId, EngagementId, ScopeMarkId } from "#src/ids.ts";
+import {
+  AuditEntryId,
+  BlobId,
+  ChunkId,
+  EngagementId,
+  MemoryItemId,
+  RfiId,
+  ScopeMarkId,
+} from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
+import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
+import { MemoryKind } from "#src/schemas/memory.ts";
 import {
   ModelEndpointUrl,
   ModelName,
@@ -21,6 +31,7 @@ import {
   IsoInstant,
   Sha256Hex,
 } from "#src/schemas/records.ts";
+import { RuleSettingName, RulesExportFormat, RulesTask } from "#src/schemas/rule-settings.ts";
 import {
   KeywordOnlyReason,
   MAX_SEARCH_HITS,
@@ -73,6 +84,8 @@ const ModelCalledPayload = z.strictObject({
   serverVersion: ModelServerText.nullable(),
   promptVersion: PromptVersion.nullable(),
   chunkIds: z.array(ChunkId).max(10_000),
+  /** The engagement memory items whose text was sent (P3-T3); absent from older entries. */
+  memoryItemIds: z.array(MemoryItemId).max(10_000).optional(),
   repair: z.boolean(),
   attempts: Count.max(MAX_MODEL_CALL_ATTEMPTS),
   requestBytes: Count,
@@ -91,6 +104,7 @@ export const LlmCallContextSnapshot = z
   .object({
     promptVersion: PromptVersion.optional(),
     chunkIds: ModelCalledPayload.shape.chunkIds.readonly().optional(),
+    memoryItemIds: z.array(MemoryItemId).max(10_000).readonly().optional(),
   })
   .readonly();
 export type LlmCallContextSnapshot = z.infer<typeof LlmCallContextSnapshot>;
@@ -181,12 +195,55 @@ export const AuditEvent = z.discriminatedUnion("action", [
    */
   event("index.rebuilt", z.strictObject({ embedded: Count })),
   /**
+   * `aa memory add|edit|delete` and items made from decisions (P3-T3): which item and its kind.
+   * Never its text. A delete is recorded before the row goes, so the trail never misses one.
+   */
+  event("memory.added", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  event("memory.edited", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  event("memory.deleted", z.strictObject({ id: MemoryItemId, kind: MemoryKind })),
+  /** `aa memory search` (P3-T3): counts only, as `search.ran`; never the query. */
+  event(
+    "memory.searched",
+    z.strictObject({
+      mode: SearchMode,
+      keywordOnly: KeywordOnlyReason.optional(),
+      match: SearchMatch,
+      embedded: Count,
+      hits: Count.max(MAX_SEARCH_HITS),
+    }),
+  ),
+  /**
    * `aa model set`, or `aa init` with a provider chosen (Amendment A1, A1-T4): the whole model
    * configuration after the change, `--allow-hosted` included. Never a key: the config names only
    * where the key is found. The newest such entry is the engagement's configuration, so it is
    * sealed and signed into the chain like the endpoint `engagement.created` records.
    */
   event("model.configured", z.strictObject({ config: ProviderConfig })),
+  /**
+   * `aa rules set` (P3-T5): which rule settings the assessor changed, by name. Never their values,
+   * which are client text (document titles, interview questions).
+   */
+  event("rules.settings_changed", z.strictObject({ settings: z.array(RuleSettingName).min(1) })),
+  /**
+   * `aa gaps --rules-only` and `aa rfi` (P3-T5, FR-50): that the rules ran, how many
+   * were done and skipped, and how many findings they made. Counts only.
+   */
+  event(
+    "rules.ran",
+    z.strictObject({ task: RulesTask, done: Count, skipped: Count, findings: Count }),
+  ),
+  /**
+   * A view of rule output was written in clear where the assessor pointed `--out` (BUILD-SPEC,
+   * Runtime rules: that write is audited). The format and how many outputs; never the path.
+   */
+  event(
+    "rules.exported",
+    z.strictObject({ task: RulesTask, format: RulesExportFormat, outputs: Count }),
+  ),
+  /** `aa rfi add` (FR-45): how many requests were raised, and whether drafted from the gaps. */
+  event("rfi.raised", z.strictObject({ rfis: Count.positive(), fromGaps: z.boolean() })),
+  /** `aa rfi answer` or `aa rfi close` (FR-45): which request, and its status now. */
+  event("rfi.updated", z.strictObject({ rfiId: RfiId, status: RfiStatus })),
   /**
    * `aa controls diff --engagement` (FR-3): the assessor was shown what changed from the
    * engagement's pinned ISM release to another one. Counts only; the pin is not changed.

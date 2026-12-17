@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DocumentSetRow, RuleFinding } from "@aa/core";
-import { errorCode, unwrap } from "@aa/store/testing";
+import { unwrap } from "@aa/store/testing";
 import fc from "fast-check";
 import type { RuleDocument } from "#src/input.ts";
 import { type DocumentSetInput, documentSet } from "#src/rules/document-set.ts";
@@ -139,10 +139,9 @@ describe("FR-41 document set and currency", () => {
     ]);
   });
 
-  test("without its configuration the rule refuses to guess", async () => {
-    expect(errorCode(await documentSet.run(inputOf(document("a.txt", [SSP]))))).toBe(
-      "USER_INVALID_ARGUMENT",
-    );
+  test("without its configuration the rule is skipped, not guessed", async () => {
+    const output = unwrap(await documentSet.run(inputOf(document("a.txt", [SSP]))));
+    expect(output).toMatchObject({ skippedFor: "documentSet", rows: [], findings: [] });
   });
 
   test("rows and findings fit their schemas; every expected id gets one row", async () => {

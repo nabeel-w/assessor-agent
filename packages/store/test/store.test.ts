@@ -1,9 +1,16 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { dirname, join } from "node:path";
-import { EngagementId } from "@aa/core";
-import { CHUNKS_TABLE, ENGAGEMENT_TABLE, EVIDENCE_FILES_TABLE, openStore } from "#src/index.ts";
-import { chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
+import { EngagementId, RfiId } from "@aa/core";
+import { AUDIT_TABLE } from "#src/audit.ts";
+import {
+  CHUNKS_TABLE,
+  ENGAGEMENT_TABLE,
+  EVIDENCE_FILES_TABLE,
+  openStore,
+  RFIS_TABLE,
+} from "#src/index.ts";
+import { auditRecord, chunkRecord, engagementRecord, evidenceRecord } from "./support/records.ts";
 import { errorCode, newSession, newStore, tempDataRoot, unwrap } from "./support/session.ts";
 
 describe("engagement store rows", () => {
@@ -15,6 +22,45 @@ describe("engagement store rows", () => {
     expect(unwrap(store.remove(ENGAGEMENT_TABLE, record.id))).toBe(true);
     expect(unwrap(store.remove(ENGAGEMENT_TABLE, record.id))).toBe(false);
     expect(unwrap(await store.get(ENGAGEMENT_TABLE, record.id))).toBeNull();
+    unwrap(await store.close());
+  });
+
+  test("update writes a record over the row with its id, in place; never the audit log", async () => {
+    const { store } = await newStore();
+    const rfi = {
+      id: RfiId.generate(),
+      ismIds: [],
+      question: "Synthetic question?",
+      status: "open" as const,
+      raisedAt: "2026-12-01",
+    };
+    expect(unwrap(await store.update(RFIS_TABLE, rfi))).toBe(false);
+    unwrap(await store.insert(RFIS_TABLE, rfi));
+    const answered = { ...rfi, status: "answered" as const, answer: "Synthetic answer." };
+    expect(unwrap(await store.update(RFIS_TABLE, answered))).toBe(true);
+    expect(unwrap(await store.list(RFIS_TABLE))).toEqual([answered]);
+    const closedNoDate = { ...answered, status: "closed" as const };
+    expect(errorCode(await store.update(RFIS_TABLE, closedNoDate))).toBe("USER_INVALID_ARGUMENT");
+    const entry = auditRecord();
+    unwrap(await store.insert(AUDIT_TABLE, entry));
+    expect(errorCode(await store.update(AUDIT_TABLE, { ...entry, prevHash: "0".repeat(64) }))).toBe(
+      "USER_CONFLICT",
+    );
+    unwrap(await store.close());
+  });
+
+  test("update reseals a stored row in place, and is false when there is none", async () => {
+    const { store } = await newStore();
+    const evidence = evidenceRecord();
+    const chunk = chunkRecord(evidence.id);
+    unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
+    unwrap(await store.insert(CHUNKS_TABLE, chunk));
+    const edited = { ...chunk, text: "Patches are applied daily.", page: 4 };
+    expect(unwrap(await store.update(CHUNKS_TABLE, edited))).toBe(true);
+    expect(unwrap(await store.get(CHUNKS_TABLE, chunk.id))).toEqual(edited);
+    expect(unwrap(await store.update(CHUNKS_TABLE, chunkRecord(evidence.id)))).toBe(false);
+    const invalid = { ...edited, tokens: -1 };
+    expect(errorCode(await store.update(CHUNKS_TABLE, invalid))).toBe("USER_INVALID_ARGUMENT");
     unwrap(await store.close());
   });
 

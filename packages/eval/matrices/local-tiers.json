@@ -1,0 +1,49 @@
+{
+  "formatVersion": 1,
+  "allowHosted": false,
+  "entries": [
+    {
+      "label": "weak-laptop",
+      "tier": "weak-laptop",
+      "chat": {
+        "provider": "llama-cpp",
+        "baseUrl": "http://127.0.0.1:8080/v1",
+        "model": "small-model",
+        "apiKey": { "from": "none" }
+      },
+      "embeddings": null
+    },
+    {
+      "label": "laptop",
+      "tier": "laptop",
+      "chat": {
+        "provider": "llama-cpp",
+        "baseUrl": "http://127.0.0.1:8081/v1",
+        "model": "medium-model",
+        "apiKey": { "from": "none" }
+      },
+      "embeddings": {
+        "provider": "llama-cpp",
+        "baseUrl": "http://127.0.0.1:8090/v1",
+        "model": "qwen3-embedding-0.6b",
+        "apiKey": { "from": "none" }
+      }
+    },
+    {
+      "label": "gpu-server",
+      "tier": "gpu-server",
+      "chat": {
+        "provider": "vllm",
+        "baseUrl": "http://127.0.0.1:8000/v1",
+        "model": "large-model",
+        "apiKey": { "from": "none" }
+      },
+      "embeddings": {
+        "provider": "llama-cpp",
+        "baseUrl": "http://127.0.0.1:8090/v1",
+        "model": "qwen3-embedding-0.6b",
+        "apiKey": { "from": "none" }
+      }
+    }
+  ]
+}

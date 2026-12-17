@@ -6,6 +6,7 @@ import type {
   JustificationInput,
   LintRuleSet,
   RfiLogInput,
+  RuleSetting,
 } from "@aa/core";
 import type { CoverageInput } from "#src/rules/control-coverage.ts";
 import type { DocumentSetInput } from "#src/rules/document-set.ts";
@@ -35,6 +36,9 @@ export interface RuleInput {
   /** FR-47: the controls whose justification is worded in the firm's house style. */
   readonly justifications?: JustificationInput | undefined;
 }
+
+/** The settings part of the input; it fails to compile if a `RuleSetting` is not a field above. */
+export type RuleSettingsInput = Pick<RuleInput, RuleSetting>;
 
 /** One evidence file and its chunks, in order. */
 export interface RuleDocument {

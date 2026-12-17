@@ -1,4 +1,11 @@
-import { ok, type Result, type RuleFinding, type RuleId, type RulesEngine } from "@aa/core";
+import {
+  ok,
+  type Result,
+  type RuleFinding,
+  type RuleId,
+  type RuleSetting,
+  type RulesEngine,
+} from "@aa/core";
 import type { RuleInput } from "#src/input.ts";
 
 /**
@@ -34,8 +41,19 @@ export interface Evaluation<Row, Kind extends string> {
   readonly findings: readonly FindingDraft<Kind>[];
 }
 
+/**
+ * What a rule's `evaluate` gets besides its input: the outputs of the rules that ran before it in
+ * the same task, for a rule that combines them (the gap requests).
+ */
+export type EarlierOutputs = readonly RuleOutput[];
+
+/** `RuleInput` with the settings `Needs` given, as a rule that needs them is evaluated with. */
+export type InputWith<Needs extends RuleSetting> = RuleInput & {
+  readonly [K in Needs]-?: NonNullable<RuleInput[K]>;
+};
+
 /** What a rule file gives `defineRule`. */
-export interface RuleSpec<Row, Kind extends string> {
+export interface RuleSpec<Row, Kind extends string, Needs extends RuleSetting = never> {
   readonly id: RuleId;
   /** Bump when a change could change the rule's output; it is part of the engine record. */
   readonly version: number;
@@ -44,8 +62,14 @@ export interface RuleSpec<Row, Kind extends string> {
   /** The kinds of finding it makes, as the pack's labels name them (`RULE_FINDING_KINDS`). */
   readonly kinds: readonly Kind[];
   readonly columns: readonly Column<Row>[];
+  /**
+   * The setting the rule cannot run without. When the input does not give it, the rule is skipped:
+   * no rows, no findings, and `skippedFor` names it (owner's decision on #141), never a guess.
+   */
+  readonly needs?: Needs;
   readonly evaluate: (
-    input: RuleInput,
+    input: InputWith<Needs>,
+    earlier: EarlierOutputs,
   ) => Result<Evaluation<Row, Kind>> | Promise<Result<Evaluation<Row, Kind>>>;
 }
 
@@ -57,6 +81,8 @@ export interface RuleOutput<Row = unknown> {
   readonly rows: readonly Row[];
   readonly findings: readonly RuleFinding[];
   readonly table: Table;
+  /** Set when the rule was skipped: the setting it needs and was not given. */
+  readonly skippedFor?: RuleSetting;
 }
 
 /** A rule, ready to run. */
@@ -64,7 +90,7 @@ export interface Rule<Row = unknown> {
   readonly id: RuleId;
   readonly title: string;
   readonly engine: RulesEngine;
-  run(input: RuleInput): Promise<Result<RuleOutput<Row>>>;
+  run(input: RuleInput, earlier?: EarlierOutputs): Promise<Result<RuleOutput<Row>>>;
 }
 
 /** `columns` applied to `rows`. */
@@ -73,25 +99,34 @@ export const tableOf = <Row>(columns: readonly Column<Row>[], rows: readonly Row
   rows: rows.map((row) => columns.map((column) => column.cell(row))),
 });
 
-/** Makes a rule from its spec; its output records the rules engine, the rule id and version. */
-export function defineRule<Row, Kind extends string>(spec: RuleSpec<Row, Kind>): Rule<Row> {
+/**
+ * Makes a rule from its spec; its output records the rules engine, the rule id and version. A rule
+ * whose `needs` the input leaves out is skipped without being evaluated.
+ */
+export function defineRule<Row, Kind extends string, Needs extends RuleSetting = never>(
+  spec: RuleSpec<Row, Kind, Needs>,
+): Rule<Row> {
   const engine: RulesEngine = { kind: "rules", ruleId: spec.id, version: spec.version };
+  const output = (rows: readonly Row[], findings: readonly FindingDraft<Kind>[]) => ({
+    ruleId: spec.id,
+    title: spec.title,
+    engine,
+    rows,
+    findings: findings.map((finding) => ({ ruleId: spec.id, ...finding })),
+    table: tableOf(spec.columns, rows),
+  });
   return {
     id: spec.id,
     title: spec.title,
     engine,
-    async run(input) {
-      const evaluated = await spec.evaluate(input);
+    async run(input, earlier = []) {
+      const { needs } = spec;
+      if (needs !== undefined && input[needs] === undefined) {
+        return ok({ ...output([], []), skippedFor: needs });
+      }
+      const evaluated = await spec.evaluate(input as InputWith<Needs>, earlier);
       if (!evaluated.ok) return evaluated;
-      const { rows, findings } = evaluated.value;
-      return ok({
-        ruleId: spec.id,
-        title: spec.title,
-        engine,
-        rows,
-        findings: findings.map((finding) => ({ ruleId: spec.id, ...finding })),
-        table: tableOf(spec.columns, rows),
-      });
+      return ok(output(evaluated.value.rows, evaluated.value.findings));
     },
   };
 }

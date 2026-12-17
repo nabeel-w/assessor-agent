@@ -78,11 +78,10 @@ export const justificationWording = defineRule({
   title: "Justification wording",
   kinds: KINDS,
   columns: COLUMNS,
+  needs: "justifications",
   evaluate: ({ justifications }) => {
-    const requests = [...(justifications?.requests ?? [])].sort((a, b) =>
-      inOrder(a.ismId, b.ismId),
-    );
-    const rows = requests.map((request) => worded(request, justifications?.houseStyle));
+    const requests = [...justifications.requests].sort((a, b) => inOrder(a.ismId, b.ismId));
+    const rows = requests.map((request) => worded(request, justifications.houseStyle));
     const findings = rows.filter((row) => row.missing.length > 0).map(missingFinding);
     return ok({ rows, findings });
   },

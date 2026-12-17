@@ -27,9 +27,13 @@ const rfiNumber = (index: number) => `RFI-${String(index + 1).padStart(3, "0")}`
 /** Requests in the order they were raised; ids are time-ordered, so they break a tie. */
 const raisedOrder = (a: Rfi, b: Rfi) => inOrder(a.raisedAt, b.raisedAt) || inOrder(a.id, b.id);
 
-function logRow(rfi: Rfi, index: number, asOf: PlainDate): RfiLogRow {
+/** Every request with its number, in the order raised: how `aa rfi` finds "RFI-003". */
+export const numberedRfis = (rfis: readonly Rfi[]): { number: string; rfi: Rfi }[] =>
+  [...rfis].sort(raisedOrder).map((rfi, index) => ({ number: rfiNumber(index), rfi }));
+
+function logRow({ number, rfi }: { number: string; rfi: Rfi }, asOf: PlainDate): RfiLogRow {
   return {
-    number: rfiNumber(index),
+    number,
     status: rfi.status,
     question: rfi.question,
     ismIds: distinctSorted(rfi.ismIds),
@@ -81,9 +85,9 @@ export const rfiLog = defineRule({
   title: "RFI log",
   kinds: KINDS,
   columns: COLUMNS,
+  needs: "rfiLog",
   evaluate: ({ rfiLog: log }) => {
-    if (log === undefined) return ok({ rows: [], findings: [] });
-    const rows = [...log.rfis].sort(raisedOrder).map((rfi, index) => logRow(rfi, index, log.asOf));
+    const rows = numberedRfis(log.rfis).map((numbered) => logRow(numbered, log.asOf));
     const findings = rows
       .filter((row) => row.status === "open")
       .sort(chaseOrder(log.asOf))

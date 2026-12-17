@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { plaintextAtRest } from "#src/at-rest.ts";
 import { RfiId } from "#src/ids.ts";
-import { AssessmentOutcome } from "#src/schemas/assessment.ts";
+import { AssessmentOutcome, RuleId } from "#src/schemas/assessment.ts";
 import { PlainDate } from "#src/schemas/eval-labels.ts";
 import { IsmId } from "#src/schemas/ism.ts";
 import { Count } from "#src/schemas/records.ts";
+import { FindingKind } from "#src/schemas/rules.ts";
 
 /**
  * The fieldwork the rules keep in order (PRD FR-45 to FR-47, tasks 9 to 11): requests for
@@ -19,10 +21,13 @@ const Text = z.string().min(1).max(2000);
 export const RfiStatus = z.enum(["open", "answered", "closed"]);
 export type RfiStatus = z.infer<typeof RfiStatus>;
 
-/** A request for information to the assessed organisation (BUILD-SPEC Appendix A). */
+/**
+ * A request for information to the assessed organisation (BUILD-SPEC Appendix A). The store keeps
+ * only its id in clear; every other field is encrypted.
+ */
 export const Rfi = z
   .strictObject({
-    id: RfiId,
+    id: plaintextAtRest(RfiId),
     /** The controls an answer would resolve. */
     ismIds: z.array(IsmId),
     question: Text,
@@ -59,6 +64,21 @@ export const RfiLogRow = z.strictObject({
   answer: Text.optional(),
 });
 export type RfiLogRow = z.infer<typeof RfiLogRow>;
+
+/**
+ * A request drafted from a gap a rule found (FR-25): a missing or out-of-date document, a control
+ * the annex leaves out, a reference that does not hold. `rank` 1 is asked first: the request that
+ * would resolve the most controls. The assessor raises it into the RFI log (`aa rfi add`).
+ */
+export const GapRequestRow = z.strictObject({
+  rank: Count.positive(),
+  ruleId: RuleId,
+  kind: FindingKind,
+  subject: z.string().min(1).max(200),
+  question: Text,
+  ismIds: z.array(IsmId),
+});
+export type GapRequestRow = z.infer<typeof GapRequestRow>;
 
 /** One question for an interview: who to ask, which controls it serves, what they should bring. */
 export const InterviewQuestion = z.strictObject({

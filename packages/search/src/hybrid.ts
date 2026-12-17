@@ -39,7 +39,7 @@ export async function hybridSearch(
   ]);
   const files = options.fileIds === undefined ? null : new Set<string>(options.fileIds);
   const hits: KeywordHit[] = [];
-  for (const { chunkId, score } of fused) {
+  for (const { id: chunkId, score } of fused) {
     if (hits.length === limit) break;
     const hit = await materialise(store, known, chunkId, query);
     if (!hit.ok) return hit;

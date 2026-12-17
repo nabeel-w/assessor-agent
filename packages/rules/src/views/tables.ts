@@ -1,5 +1,5 @@
-import type { EngineRecord, RuleFinding } from "@aa/core";
-import { type Table, tableOf } from "#src/rule.ts";
+import type { EngineRecord, RuleFinding, RuleSetting } from "@aa/core";
+import { type RuleOutput, type Table, tableOf } from "#src/rule.ts";
 
 /** What the Markdown and XLSX views share: the engine line and the findings table. */
 
@@ -22,3 +22,20 @@ export const findingsTable = (findings: readonly RuleFinding[]): Table =>
     ],
     findings,
   );
+
+/** What each setting holds, for the line that says why a rule was skipped. */
+export const RULE_SETTING_TEXT: Readonly<Record<RuleSetting, string>> = {
+  documentSet: "the assessment date and the expected-documents list",
+  coverage: "the pinned ISM release bundled in this build",
+  columnMappings: "the confirmed column mappings",
+  lintRules: "the firm's lint rule set",
+  rfiLog: "the RFI log",
+  interviews: "the interview questions",
+  justifications: "the justification requests",
+};
+
+/** The line a skipped output carries in both views; undefined for one that ran. */
+export const skippedText = (output: RuleOutput): string | undefined =>
+  output.skippedFor === undefined
+    ? undefined
+    : `Skipped: not run without ${RULE_SETTING_TEXT[output.skippedFor]}.`;

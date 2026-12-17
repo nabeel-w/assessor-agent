@@ -9,7 +9,9 @@ import {
   type AuditEvent,
   BlobId,
   EngagementId,
+  MemoryItemId,
   type RecordSchema,
+  RfiId,
   ScopeMarkId,
 } from "@aa/core";
 import { AUDIT_TABLE, writeAuditSeal } from "#src/audit.ts";
@@ -76,6 +78,15 @@ describe("the audit table", () => {
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
       "index.rebuilt": { embedded: 2 },
+      "rules.settings_changed": { settings: ["assessmentDate", "expectedDocuments"] },
+      "rules.ran": { task: "gaps", done: 10, skipped: 2, findings: 40 },
+      "rules.exported": { task: "rfi", format: "xlsx", outputs: 2 },
+      "rfi.raised": { rfis: 3, fromGaps: true },
+      "rfi.updated": { rfiId: RfiId.generate(), status: "closed" },
+      "memory.added": { id: MemoryItemId.generate(), kind: "note" },
+      "memory.edited": { id: MemoryItemId.generate(), kind: "style" },
+      "memory.deleted": { id: MemoryItemId.generate(), kind: "decision" },
+      "memory.searched": { mode: "hybrid", match: "any", embedded: 3, hits: 2 },
       "ism.change_report": {
         from: "2026.06.18",
         to: "2026.09.4",

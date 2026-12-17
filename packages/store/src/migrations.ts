@@ -193,6 +193,63 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 7,
+    // Engagement memory (P3-T3): notes, decisions' reasons, house style and RFI answers. Every
+    // column but the id is sealed, times included. Each item's embedding is a row of its own,
+    // sealed under its own row key and deleted with its item; it records the item's revision, so
+    // an edit leaves a stale vector that the next search embeds again.
+    up: [
+      `CREATE TABLE memory_items (
+        id TEXT PRIMARY KEY,
+        kind BLOB NOT NULL,
+        text BLOB NOT NULL,
+        ism_ids BLOB NOT NULL,
+        spans BLOB NOT NULL,
+        decision BLOB NOT NULL,
+        created_at BLOB NOT NULL,
+        updated_at BLOB NOT NULL,
+        revision BLOB NOT NULL
+      ) STRICT`,
+      `CREATE TABLE memory_vectors (
+        id TEXT PRIMARY KEY REFERENCES memory_items (id) ON DELETE CASCADE,
+        revision BLOB NOT NULL,
+        header BLOB NOT NULL,
+        vector BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE memory_vectors", "DROP TABLE memory_items"],
+  },
+  {
+    version: 8,
+    // The rule settings and the RFI log (P3-T5). New tables, so no row that exists is touched.
+    // Only the ids are in clear: the settings, and every field of a request (its status and
+    // dates included), are sealed.
+    up: [
+      `CREATE TABLE rule_settings (
+        id TEXT PRIMARY KEY,
+        assessment_date BLOB NOT NULL,
+        expected_documents BLOB NOT NULL,
+        scope BLOB NOT NULL,
+        column_mappings BLOB NOT NULL,
+        lint_rules BLOB NOT NULL,
+        house_style BLOB NOT NULL,
+        interviews BLOB NOT NULL,
+        justifications BLOB NOT NULL
+      ) STRICT`,
+      `CREATE TABLE rfis (
+        id TEXT PRIMARY KEY,
+        ism_ids BLOB NOT NULL,
+        question BLOB NOT NULL,
+        status BLOB NOT NULL,
+        answer BLOB NOT NULL,
+        raised_at BLOB NOT NULL,
+        due BLOB NOT NULL,
+        closed_at BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE rfis", "DROP TABLE rule_settings"],
+  },
+  {
+    version: 9,
     // Scope marks (FR-4): a control of the pinned ISM release marked in or out of scope, with
     // the assessor's reason. Only added, never changed; all but the id are sealed.
     up: [

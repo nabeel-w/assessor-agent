@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type AaError, aaError } from "#src/errors.ts";
-import type { ChunkId } from "#src/ids.ts";
+import type { ChunkId, MemoryItemId } from "#src/ids.ts";
 import { err, ok, type Result } from "#src/result.ts";
 import type { AuditEvent } from "#src/schemas/audit.ts";
 
@@ -61,6 +61,8 @@ export interface LlmTool {
 export interface LlmCallContext {
   readonly promptVersion?: PromptVersion;
   readonly chunkIds?: readonly ChunkId[];
+  /** Engagement memory items whose text the call sends (P3-T3). */
+  readonly memoryItemIds?: readonly MemoryItemId[];
 }
 
 export interface ChatRequest {
@@ -142,4 +144,10 @@ export type Embedder = Pick<LlmPort, "embed">;
  * a failed append (or a sink that throws) fails the call, but a stream's deltas have already
  * reached the caller by then, and a crash mid-call leaves no entry (review N1, open).
  */
-export type LlmAuditSink = (event: AuditEvent) => Promise<Result<unknown>>;
+export type LlmAuditSink = AuditSink;
+
+/**
+ * Where a package below `@aa/audit` records what it did: the caller binds it to the open log
+ * (`(event) => log.append(actor, event)`). Engagement memory records its changes through one.
+ */
+export type AuditSink = (event: AuditEvent) => Promise<Result<unknown>>;
