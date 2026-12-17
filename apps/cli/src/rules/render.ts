@@ -1,6 +1,5 @@
 import type {
   GapsReport,
-  LintReport,
   RfiReport,
   RuleOutputJson,
   RuleSettingsReport,
@@ -66,20 +65,6 @@ export function renderRfiText(report: RfiReport): string {
   lines.push(`\nChase list (${report.chase.length}):\n`);
   for (const item of report.chase)
     lines.push(`  ${item.subject} ${item.kind}: ${shown(item.detail)}\n`);
-  lines.push(exportedLine(report.exported));
-  return lines.join("");
-}
-
-/** `aa lint`: every problem, errors first as lint lists them, and the count of errors. */
-export function renderLintText(report: LintReport): string {
-  const lines = [
-    `Matrix lint of engagement ${report.engagementId}: ${plural(report.errors, "error")}.\n`,
-  ];
-  for (const problem of report.problems) {
-    lines.push(
-      `  ${problem.severity} ${problem.check} ${shown(problem.control)}: ${shown(problem.detail)}\n`,
-    );
-  }
   lines.push(exportedLine(report.exported));
   return lines.join("");
 }

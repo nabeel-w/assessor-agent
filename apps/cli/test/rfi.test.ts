@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AuditVerifyReport, LintReport } from "@aa/core";
+import { AuditVerifyReport } from "@aa/core";
 import { scanForCanaries } from "@aa/store/testing";
 import { jsonErrorCode } from "./engagement-support.ts";
 import { CANARY, EXPECTED, rfiReport, rulesWorld, settingsReport } from "./rules-support.ts";
@@ -119,42 +119,5 @@ describe("aa rules set and show", () => {
     );
     expect(unset).toMatchObject({ settings: {}, changed: ["interviews"] });
     expect((await aa("rules", "show")).stdout).toContain("None set.");
-  }, 60_000);
-});
-
-describe("aa lint", () => {
-  test("lints the matrices in the evidence, exits 1 on errors, and applies the firm's rule set", async () => {
-    const { aa, settingsFile } = await rulesWorld();
-    const built = await aa("lint", "--json");
-    expect(built.code).toBe(1);
-    const builtIn = LintReport.parse(JSON.parse(built.stdout));
-    expect(builtIn.errors).toBe(3);
-    expect(builtIn.problems.map((p) => [p.check, p.control])).toEqual([
-      ["no-justification", "ISM-9001"],
-      ["no-justification", "ism-9002"],
-      ["malformed-id", "ism-9002"],
-    ]);
-    const rules = await settingsFile("lint.json", {
-      severities: { "no-justification": "off", "malformed-id": "warning" },
-      checks: [
-        {
-          id: "statement-cites-policy",
-          column: "statement",
-          pattern: "POL-",
-          when: "matches",
-          severity: "warning",
-          message: "Synthetic firm check.",
-        },
-      ],
-    });
-    expect((await aa("rules", "set", "--lint-rules", rules)).code).toBe(0);
-    const firm = await aa("lint", "--json");
-    expect(firm.code).toBe(0);
-    const report = LintReport.parse(JSON.parse(firm.stdout));
-    expect(report.errors).toBe(0);
-    expect(report.problems.map((p) => [p.check, p.severity, p.control])).toEqual([
-      ["malformed-id", "warning", "ism-9002"],
-      ["statement-cites-policy", "warning", "ISM-9001"],
-    ]);
   }, 60_000);
 });

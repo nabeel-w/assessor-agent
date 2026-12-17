@@ -11,7 +11,7 @@ import {
   RfiLogRow,
 } from "#src/schemas/fieldwork.ts";
 import { IsmId } from "#src/schemas/ism.ts";
-import { LintRuleSet, MatrixLintRow } from "#src/schemas/matrix-lint.ts";
+import { LintRuleSet } from "#src/schemas/matrix-lint.ts";
 import { Count } from "#src/schemas/records.ts";
 import { EngineLogRow, EngineRecord, RuleFinding, RuleSetting } from "#src/schemas/rules.ts";
 import { ConfirmedColumnMapping } from "#src/schemas/rules-annex.ts";
@@ -61,7 +61,7 @@ export const RuleSettingsReport = z.strictObject({
 export type RuleSettingsReport = z.infer<typeof RuleSettingsReport>;
 
 /** The commands that run the rules (P3-T5), as the audit log names them. */
-export const RulesTask = z.enum(["gaps", "rfi", "lint"]);
+export const RulesTask = z.enum(["gaps", "rfi"]);
 export type RulesTask = z.infer<typeof RulesTask>;
 
 /** The views an export writes where the assessor points `--out`. */
@@ -103,12 +103,3 @@ export const RfiReport = z.strictObject({
   exported: RulesExportFormat.optional(),
 });
 export type RfiReport = z.infer<typeof RfiReport>;
-
-/** `aa lint --json` (FR-48): every problem, and how many are errors (which block `aa seal`). */
-export const LintReport = z.strictObject({
-  engagementId: EngagementId,
-  errors: Count,
-  problems: z.array(MatrixLintRow),
-  exported: RulesExportFormat.optional(),
-});
-export type LintReport = z.infer<typeof LintReport>;

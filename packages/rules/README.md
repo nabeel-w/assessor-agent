@@ -88,5 +88,5 @@ finding labels (`RuleFindingLabel`), so a golden test compares the two directly.
 ## Data handling
 
 Rule input and output are client text. They stay in memory; the views return a string or bytes and
-never write a file. The CLI writes them only where the user points `--out` (`aa gaps`, `aa rfi`,
-`aa lint`). Settings and RFIs are stored encrypted through `@aa/store`. Nothing here logs.
+never write a file. The CLI writes them only where the user points `--out` (`aa gaps`,
+`aa rfi`). Settings and RFIs are stored encrypted through `@aa/store`. Nothing here logs.

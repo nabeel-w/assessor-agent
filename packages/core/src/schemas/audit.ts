@@ -195,7 +195,7 @@ export const AuditEvent = z.discriminatedUnion("action", [
    */
   event("rules.settings_changed", z.strictObject({ settings: z.array(RuleSettingName).min(1) })),
   /**
-   * `aa gaps --rules-only`, `aa rfi` and `aa lint` (P3-T5, FR-50): that the rules ran, how many
+   * `aa gaps --rules-only` and `aa rfi` (P3-T5, FR-50): that the rules ran, how many
    * were done and skipped, and how many findings they made. Counts only.
    */
   event(

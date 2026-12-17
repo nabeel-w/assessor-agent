@@ -19,7 +19,7 @@ import {
 import type { OpenEngagement } from "#src/engagement/session.ts";
 
 /**
- * What `aa gaps --rules-only`, `aa rfi` and `aa lint` share (P3-T5): the rule context of an open
+ * What `aa gaps --rules-only` and `aa rfi` share (P3-T5): the rule context of an open
  * engagement (its pinned ISM release and the chase-list day), a rules-only run of the task's
  * rules over the stored evidence and settings, audited by counts, and the JSON form of an output.
  */

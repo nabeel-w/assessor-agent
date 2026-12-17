@@ -105,4 +105,37 @@ describe("aa gaps --rules-only", () => {
     const scan = await scanForCanaries(world.dataRoot, [CANARY, CANARY.toLowerCase()]);
     expect(scan.hits).toEqual([]);
   }, 60_000);
+
+  test("the firm's lint rule set stored with aa rules set changes the matrix lint", async () => {
+    const { aa, settingsFile } = await rulesWorld();
+    const lint = async () => {
+      const run = await aa("gaps", "--rules-only", "--json");
+      expect(run.code).toBe(0);
+      const output = gapsReport(run.stdout).outputs.find((o) => o.ruleId === "FR-48");
+      return (output?.rows ?? []) as { check: string; severity: string; control: string }[];
+    };
+    expect((await lint()).map((p) => [p.check, p.severity, p.control])).toEqual([
+      ["no-justification", "error", "ISM-9001"],
+      ["no-justification", "error", "ism-9002"],
+      ["malformed-id", "error", "ism-9002"],
+    ]);
+    const rules = await settingsFile("lint.json", {
+      severities: { "no-justification": "off", "malformed-id": "warning" },
+      checks: [
+        {
+          id: "statement-cites-policy",
+          column: "statement",
+          pattern: "POL-",
+          when: "matches",
+          severity: "warning",
+          message: "Synthetic firm check.",
+        },
+      ],
+    });
+    expect((await aa("rules", "set", "--lint-rules", rules)).code).toBe(0);
+    expect((await lint()).map((p) => [p.check, p.severity, p.control])).toEqual([
+      ["malformed-id", "warning", "ism-9002"],
+      ["statement-cites-policy", "warning", "ISM-9001"],
+    ]);
+  }, 60_000);
 });
