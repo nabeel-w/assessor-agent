@@ -38,3 +38,9 @@ export const PROPOSE_PROMPT = parsePrompt(proposeFile);
 
 /** The question prompt of `aa ask`: a question and the evidence spans found for it. */
 export const ASK_PROMPT = parsePrompt(askFile);
+
+/**
+ * Every proposal prompt version the tuning loop compares (P5-T6), newest last. A changed prompt
+ * is a new version file added here, so the evaluation runs it beside the one in use.
+ */
+export const PROPOSE_PROMPTS: readonly VersionedPrompt[] = [PROPOSE_PROMPT];

@@ -1,4 +1,4 @@
-import { PROPOSE_PROMPT } from "@aa/agent";
+import type { VersionedPrompt } from "@aa/agent";
 import {
   type ControlLabel,
   type ControlRunResult,
@@ -35,6 +35,8 @@ export interface EntryModels {
 export interface EntryRun {
   readonly label: string;
   readonly startedAt: string;
+  /** The proposal prompt version the run uses. */
+  readonly prompt: VersionedPrompt;
   readonly controls: readonly ControlLabel[];
   /** The controls asked for, when they are not all the labelled ones. */
   readonly scope: readonly IsmId[] | undefined;
@@ -78,6 +80,7 @@ export async function runEntry(
   if (!files.ok) return files;
   const context: ProposeContext = {
     chat: models.chat,
+    prompt: run.prompt,
     evidence: storeEvidence(engagement.store, files.value.kinds),
     paths: files.value.paths,
   };
@@ -101,7 +104,7 @@ export async function runEntry(
       provider: models.provider,
       model: models.model,
       serverVersion: models.serverVersion(),
-      promptVersions: { propose: PROPOSE_PROMPT.version },
+      promptVersions: { propose: run.prompt.version },
       startedAt: run.startedAt,
     },
     ...(run.scope !== undefined && { controlScope: [...run.scope] }),

@@ -13,7 +13,13 @@ export {
   assessControls,
   SPANS_PER_CONTROL,
 } from "#src/loop.ts";
-export { ASK_PROMPT, PROPOSE_PROMPT, parsePrompt, type VersionedPrompt } from "#src/prompts.ts";
+export {
+  ASK_PROMPT,
+  PROPOSE_PROMPT,
+  PROPOSE_PROMPTS,
+  parsePrompt,
+  type VersionedPrompt,
+} from "#src/prompts.ts";
 export { type Proposed, type ProposeStep, proposeAndVerify } from "#src/propose.ts";
 export { type Sent, sentTracker } from "#src/sent.ts";
 export {

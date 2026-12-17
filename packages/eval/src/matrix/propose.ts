@@ -1,4 +1,4 @@
-import { PROPOSE_PROMPT, proposeAndVerify, spanData } from "@aa/agent";
+import { proposeAndVerify, spanData, type VersionedPrompt } from "@aa/agent";
 import {
   type ControlLabel,
   type ControlRunResult,
@@ -11,9 +11,10 @@ import type { GuardEvidence } from "@aa/guards";
 import type { KeywordHit } from "@aa/search";
 import { assessmentOf } from "#src/runner/propose.ts";
 
-/** What assessing one control needs: the chat model, the guards' evidence and the pack paths. */
+/** What assessing one control needs: the model, its prompt, the guards' evidence, the paths. */
 export interface ProposeContext {
   readonly chat: LlmPort;
+  readonly prompt: VersionedPrompt;
   readonly evidence: GuardEvidence;
   /** Each evidence file's path in the pack. */
   readonly paths: ReadonlyMap<EvidenceFileId, string>;
@@ -34,7 +35,7 @@ const question = (
 const peakRss = () => process.resourceUsage().maxRSS * 1024;
 
 /**
- * Asks the model for a proposal on `control` from `hits` with the agent's prompt and its
+ * Asks the model for a proposal on `control` from `hits` with the context's prompt and its
  * propose-verify step (one retry with the guards' message), and records how it ended. A model
  * error marks the control failed; a security refusal or a store error stops the run. Only spans
  * the model was shown are named by path in the citations.
@@ -50,10 +51,10 @@ export async function proposeControl(
     {
       llm: context.chat,
       evidence: context.evidence,
-      context: () => ({ promptVersion: PROPOSE_PROMPT.version, chunkIds }),
+      context: () => ({ promptVersion: context.prompt.version, chunkIds }),
     },
     [
-      { role: "system", content: PROPOSE_PROMPT.text },
+      { role: "system", content: context.prompt.text },
       { role: "user", content: question(control, hits, context.paths) },
     ],
   );

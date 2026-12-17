@@ -154,6 +154,7 @@ describe("hosted providers on a classified engagement", () => {
         const models = unwrap(await entryModels(hosted, deps));
         const run = await runEntry(pack, os, models, {
           label: hosted.label,
+          prompt: PROPOSE_PROMPT,
           startedAt: "2026-12-17T00:00:00Z",
           controls: os.controls.slice(0, 1),
           scope: undefined,

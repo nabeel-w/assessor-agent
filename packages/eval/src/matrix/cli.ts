@@ -15,7 +15,12 @@ import {
 import type { Environment } from "@aa/llm";
 import { matrixMarkdown } from "#src/markdown/matrix.ts";
 import { reportMarkdown } from "#src/markdown/report.ts";
-import { type ControlChoice, type MatrixOutput, runMatrix } from "#src/matrix/run.ts";
+import {
+  type ControlChoice,
+  type MatrixOptions,
+  type MatrixOutput,
+  runMatrix,
+} from "#src/matrix/run.ts";
 
 /**
  * `bun run eval:matrix`: the one command that runs the model matrix (P4-T3) and writes, in
@@ -30,7 +35,7 @@ export const USAGE =
 const BAD_ARGS = aaError("USER_INVALID_ARGUMENT", USAGE.trim());
 const BAD_MATRIX = aaError("USER_INVALID_ARGUMENT", "The matrix file is not a valid EvalMatrix");
 
-interface Args {
+export interface MatrixArgs {
   readonly matrix: string;
   readonly out: string;
   readonly controls: ControlChoice;
@@ -38,13 +43,14 @@ interface Args {
   readonly pack: string | undefined;
 }
 
-function controlChoice(text: string): Result<ControlChoice> {
+function controlChoice(text: string, bad: AaError): Result<ControlChoice> {
   if (text === "subset" || text === "all") return ok(text);
   const ids = text.split(",").map((id) => IsmId.safeParse(id.trim()));
-  return ids.every((id) => id.success) ? ok(ids.map((id) => id.data as IsmId)) : err(BAD_ARGS);
+  return ids.every((id) => id.success) ? ok(ids.map((id) => id.data as IsmId)) : err(bad);
 }
 
-function readArgs(argv: readonly string[]): Result<Args> {
+/** The matrix options of `argv`; `bad` is the usage error a wrong one gives. */
+export function readArgs(argv: readonly string[], bad = BAD_ARGS): Result<MatrixArgs> {
   try {
     const { values } = parseArgs({
       args: [...argv],
@@ -58,18 +64,18 @@ function readArgs(argv: readonly string[]): Result<Args> {
       strict: true,
       allowPositionals: false,
     });
-    const controls = controlChoice(values.controls);
+    const controls = controlChoice(values.controls, bad);
     if (values.matrix === undefined || values.out === undefined || !controls.ok) {
-      return err(BAD_ARGS);
+      return err(bad);
     }
     const { matrix, out, pack } = values;
     return ok({ matrix, out, controls: controls.value, dryRun: values["dry-run"], pack });
   } catch {
-    return err(BAD_ARGS);
+    return err(bad);
   }
 }
 
-async function readMatrix(path: string): Promise<Result<EvalMatrix>> {
+export async function readMatrix(path: string): Promise<Result<EvalMatrix>> {
   const file = Bun.file(path);
   if (!(await file.exists())) return err(aaError("USER_NOT_FOUND", "The matrix file is missing"));
   return parseJson(EvalMatrix, await file.text(), (cause) =>
@@ -77,7 +83,7 @@ async function readMatrix(path: string): Promise<Result<EvalMatrix>> {
   );
 }
 
-const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+export const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** Writes every output file; returns the comparison table. */
 async function writeOutputs(dir: string, output: MatrixOutput): Promise<string> {
@@ -96,39 +102,51 @@ async function writeOutputs(dir: string, output: MatrixOutput): Promise<string> 
   return table;
 }
 
+/** What `runMatrix` is asked from the command's options. */
+export const matrixOptions = (
+  args: MatrixArgs,
+  matrix: EvalMatrix,
+  env: Environment,
+): MatrixOptions => ({
+  matrix,
+  controls: args.controls,
+  dryRun: args.dryRun,
+  env,
+  ...(args.pack !== undefined && { packDir: args.pack }),
+});
+
 export interface CliIo {
   readonly env: Environment;
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
 }
 
+/** The process's environment and output streams. */
+export const PROCESS_IO: CliIo = {
+  env: process.env,
+  stdout: (text) => process.stdout.write(text),
+  stderr: (text) => process.stderr.write(text),
+};
+
+/** Prints `error` as `CODE: message` and gives its exit code. */
+export const failer = (io: CliIo) => (error: AaError) => {
+  io.stderr(`${error.code}: ${error.message}\n`);
+  return exitCodeFor(error.code);
+};
+
 /** Runs the command; returns the exit code. */
 export async function main(argv: readonly string[], io: CliIo): Promise<number> {
-  const fail = (error: AaError) => {
-    io.stderr(`${error.code}: ${error.message}\n`);
-    return exitCodeFor(error.code);
-  };
+  const fail = failer(io);
   const args = readArgs(argv);
   if (!args.ok) return fail(args.error);
   const matrix = await readMatrix(args.value.matrix);
   if (!matrix.ok) return fail(matrix.error);
-  const output = await runMatrix({
-    matrix: matrix.value,
-    controls: args.value.controls,
-    dryRun: args.value.dryRun,
-    env: io.env,
-    ...(args.value.pack !== undefined && { packDir: args.value.pack }),
-  });
+  const output = await runMatrix(matrixOptions(args.value, matrix.value, io.env));
   if (!output.ok) return fail(output.error);
   io.stdout(await writeOutputs(args.value.out, output.value));
   return 0;
 }
 
 if (import.meta.main) {
-  const code = await main(process.argv.slice(2), {
-    env: process.env,
-    stdout: (text) => process.stdout.write(text),
-    stderr: (text) => process.stderr.write(text),
-  });
-  process.exit(code);
+  process.exit(await main(process.argv.slice(2), PROCESS_IO));
 }

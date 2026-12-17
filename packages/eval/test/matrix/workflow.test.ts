@@ -49,6 +49,15 @@ describe("eval.yml", () => {
     expect(JSON.stringify(jobs.map((job) => job.env))).not.toContain("secrets.");
   });
 
+  test("runs the matrix or the tuning loop, as the dispatch's choice says, dry first", () => {
+    const dispatch = workflow.on.workflow_dispatch as { inputs: Record<string, unknown> };
+    expect(dispatch.inputs.kind).toMatchObject({ type: "choice", options: ["matrix", "tune"] });
+    const runs = steps.flatMap((step) => (step.run?.includes("eval:") ? [step.run] : []));
+    expect(runs).toHaveLength(2);
+    for (const run of runs) expect(run).toStartWith('bun run "eval:$KIND" ');
+    expect(runs[0]).toContain("--dry-run");
+  });
+
   test("pastes no expression into a script and uses the Node 24 action majors", () => {
     for (const step of steps) expect(step.run ?? "").not.toContain("${{");
     const uses = steps.flatMap((step) => (step.uses === undefined ? [] : [step.uses]));

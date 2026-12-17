@@ -1,3 +1,4 @@
+import { PROPOSE_PROMPT, type VersionedPrompt } from "@aa/agent";
 import {
   aaError,
   type ClockPort,
@@ -42,6 +43,8 @@ export type ControlChoice = "subset" | "all" | readonly IsmId[];
 export interface MatrixOptions {
   readonly matrix: EvalMatrix;
   readonly controls?: ControlChoice;
+  /** The proposal prompt every entry runs with; the agent's current one by default. */
+  readonly prompt?: VersionedPrompt;
   /** Runs everything but the model calls, with an offline stand-in model, and reads no key. */
   readonly dryRun?: boolean;
   /** Where API keys are read from (the variables the matrix names) and proxy settings checked. */
@@ -85,6 +88,7 @@ function runOne(
     const all = controls.length === labels.controls.length;
     return runEntry(engagement, labels, models.value, {
       label: entry.label,
+      prompt: options.prompt ?? PROPOSE_PROMPT,
       startedAt: (options.clock ?? systemClock).now().toString({ smallestUnit: "millisecond" }),
       controls,
       scope: all ? undefined : controls.map((control) => control.ismId),
