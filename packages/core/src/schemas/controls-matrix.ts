@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EngagementId } from "#src/ids.ts";
 import { AssessmentOutcome, DecisionAction, EvidenceQuality } from "#src/schemas/assessment.ts";
+import { RedactionNotice } from "#src/schemas/export-checks.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import { Count, IsoInstant } from "#src/schemas/records.ts";
 
@@ -12,8 +13,16 @@ import { Count, IsoInstant } from "#src/schemas/records.ts";
  * ASD's current templates (BUILD-SPEC P6-T1).
  */
 
-/** The files `aa export` keeps encrypted in the engagement's `exports/` folder, by name. */
-export const ExportName = z.enum(["controls-matrix.xlsx", "controls-matrix.csv"]);
+/**
+ * The files `aa export` keeps encrypted in the engagement's `exports/` folder, by name: the
+ * controls matrix (P6-T1) and the report draft (P6-T2, FR-33).
+ */
+export const ExportName = z.enum([
+  "controls-matrix.xlsx",
+  "controls-matrix.csv",
+  "report-draft.docx",
+  "report-draft.md",
+]);
 export type ExportName = z.infer<typeof ExportName>;
 
 /** One row of the matrix: a decided control, its cells as written. */
@@ -50,7 +59,9 @@ export const CONTROLS_MATRIX_COLUMNS: readonly ControlsMatrixColumn[] = Object.e
  * `aa export --json`: what was exported. `label` is the highest classification of the inputs
  * (SR-12). `undecided` counts the controls in scope with no assessor decision: with any, the
  * export is refused unless `--partial` asked for the decided rows alone. `written` is true when
- * `--out` wrote the files in clear; never the path.
+ * `--out` wrote the files in clear; never the path. `redactions` lists the personal information
+ * the redaction check found in what was exported (FR-49), for the assessor to check; a secret
+ * stops the export instead.
  */
 export const ExportReport = z.strictObject({
   engagementId: EngagementId,
@@ -61,5 +72,6 @@ export const ExportReport = z.strictObject({
   partial: z.boolean(),
   files: z.array(ExportName),
   written: z.boolean(),
+  redactions: z.array(RedactionNotice),
 });
 export type ExportReport = z.infer<typeof ExportReport>;

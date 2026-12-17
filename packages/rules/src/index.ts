@@ -76,7 +76,7 @@ export {
   settingsInput,
 } from "#src/settings.ts";
 export { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
-export { markdownCell, toMarkdown } from "#src/views/markdown.ts";
+export { toMarkdown } from "#src/views/markdown.ts";
 export {
   engineText,
   findingsTable,

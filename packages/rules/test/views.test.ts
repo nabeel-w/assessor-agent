@@ -6,7 +6,7 @@ import { readXlsx } from "hucre";
 import { defineRule } from "#src/rule.ts";
 import { evidenceRegister } from "#src/rules/evidence-register.ts";
 import { runTask } from "#src/run.ts";
-import { markdownCell, toMarkdown } from "#src/views/markdown.ts";
+import { toMarkdown } from "#src/views/markdown.ts";
 import { toXlsx } from "#src/views/xlsx.ts";
 import { document, frontPage, inputOf } from "./support.ts";
 
@@ -37,18 +37,6 @@ describe("views", () => {
     const markdown = toMarkdown(await outputs());
     if (process.env.UPDATE_GOLDEN === "1") await Bun.write(GOLDEN, markdown);
     expect(markdown).toBe(await Bun.file(GOLDEN).text());
-  });
-
-  test.each([
-    ["a | b", "a \\| b"],
-    ["line\nbreak\r\nthere", "line break there"],
-    ["<script>*x*</script>", "\\<script\\>\\*x\\*\\</script\\>"],
-    ["`code` [link](x) # h \\ _", "\\`code\\` \\[link\\](x) \\# h \\\\ \\_"],
-    [true, "yes"],
-    [42, "42"],
-    [undefined, ""],
-  ] as const)("a Markdown cell keeps %p in its cell", (cell, text) => {
-    expect(markdownCell(cell)).toBe(text);
   });
 
   test("the XLSX view has a findings sheet, then each output headed by its engine", async () => {

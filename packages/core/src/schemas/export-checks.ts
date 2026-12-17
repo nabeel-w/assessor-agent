@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DocumentId, PlainDate, RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
-import { Classification } from "#src/schemas/ism.ts";
+import { Classification, IsmId } from "#src/schemas/ism.ts";
 import { Sha256Hex } from "#src/schemas/records.ts";
 
 /**
@@ -42,3 +42,14 @@ export const RedactionRow = z.strictObject({
   what: z.string().min(1).max(60),
 });
 export type RedactionRow = z.infer<typeof RedactionRow>;
+
+/**
+ * What the redaction check found in the text an export is about to write (FR-49, SR-10): the
+ * control whose justification holds it, its kind and what it looks like. Never the text itself.
+ */
+export const RedactionNotice = z.strictObject({
+  ismId: IsmId,
+  kind: SensitiveKind,
+  what: z.string().min(1).max(60),
+});
+export type RedactionNotice = z.infer<typeof RedactionNotice>;

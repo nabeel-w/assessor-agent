@@ -3,4 +3,5 @@ export * from "#src/ports/digest.ts";
 export * from "#src/ports/key-store.ts";
 export * from "#src/ports/llm.ts";
 export * from "#src/ports/parser.ts";
+export * from "#src/ports/redaction.ts";
 export * from "#src/ports/stray-rejection-guard.ts";
