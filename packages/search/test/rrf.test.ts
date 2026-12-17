@@ -13,14 +13,14 @@ describe("reciprocal rank fusion", () => {
       [a, b, c],
       [c, d],
     ]);
-    expect(fused.map((hit) => hit.chunkId)).toEqual([c, a, b, d]);
+    expect(fused.map((hit) => hit.id)).toEqual([c, a, b, d]);
     expect(fused[0]?.score).toBeCloseTo(1 / (RRF_K + 3) + 1 / (RRF_K + 1), 12);
     expect(fused[1]?.score).toBeCloseTo(1 / (RRF_K + 1), 12);
   });
 
   test("breaks ties by first appearance, leg by leg", () => {
-    expect(fuseRanks([[a], [b]]).map((hit) => hit.chunkId)).toEqual([a, b]);
-    expect(fuseRanks([[b], [a]]).map((hit) => hit.chunkId)).toEqual([b, a]);
+    expect(fuseRanks([[a], [b]]).map((hit) => hit.id)).toEqual([a, b]);
+    expect(fuseRanks([[b], [a]]).map((hit) => hit.id)).toEqual([b, a]);
   });
 
   test("keeps every chunk once, best first, for any legs", () => {
@@ -28,7 +28,7 @@ describe("reciprocal rank fusion", () => {
     fc.assert(
       fc.property(fc.array(leg, { maxLength: 3 }), (legs) => {
         const fused = fuseRanks(legs);
-        expect(new Set(fused.map((hit) => hit.chunkId))).toEqual(new Set(legs.flat()));
+        expect(new Set(fused.map((hit) => hit.id))).toEqual(new Set(legs.flat()));
         fused.slice(1).forEach((hit, i) => {
           expect(hit.score).toBeLessThanOrEqual(fused[i]?.score ?? 0);
         });

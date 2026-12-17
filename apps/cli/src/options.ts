@@ -1,4 +1,4 @@
-import { IsmVersion, PlainDate } from "@aa/core";
+import { IsmVersion, MAX_SEARCH_HITS, PlainDate } from "@aa/core";
 import { InvalidArgumentError } from "@commander-js/extra-typings";
 
 /** Parses `--ism <version>`: an ISM release as ASD dates it. */
@@ -19,4 +19,13 @@ export function parseDate(value: string): PlainDate {
   const parsed = PlainDate.safeParse(value);
   if (!parsed.success) throw new InvalidArgumentError("expected a date as YYYY-MM-DD");
   return parsed.data;
+}
+
+/** Parses `--limit <n>`: 1 to `MAX_SEARCH_HITS`. */
+export function parseLimit(value: string): number {
+  const limit = Number(value);
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SEARCH_HITS) {
+    throw new InvalidArgumentError(`expected a whole number from 1 to ${MAX_SEARCH_HITS}`);
+  }
+  return limit;
 }

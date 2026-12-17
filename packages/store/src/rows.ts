@@ -24,10 +24,10 @@ export const insertSql = (table: TableCodec<RecordSchema>): string => {
   return `INSERT INTO ${table.table} (${names.join(", ")}) VALUES (${values.join(", ")})`;
 };
 
-/** Sets every column but the id of the row with the record's id. */
+/** Replaces every column of the row whose id is `$id`. */
 export const updateSql = (table: TableCodec<RecordSchema>): string => {
-  const names = table.columns.map((column) => column.name).filter((name) => name !== "id");
-  const sets = names.map((name) => `${name} = $${name}`);
+  const columns = table.columns.filter((column) => column.name !== "id");
+  const sets = columns.map(({ name }) => `${name} = $${name}`);
   return `UPDATE ${table.table} SET ${sets.join(", ")} WHERE id = $id`;
 };
 

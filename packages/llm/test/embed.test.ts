@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ChunkId, MAX_EMBED_TEXTS } from "@aa/core";
+import { ChunkId, MAX_EMBED_TEXTS, MemoryItemId } from "@aa/core";
 import { otherServer, PLANTED_KEY, plantedKey, setup } from "./client-fixture.ts";
 import { embeddings, localEndpoint, status } from "./mock-server.ts";
 
@@ -38,6 +38,17 @@ describe("embed", () => {
     });
     // Audited by size and chunk ids, never content.
     expect(JSON.stringify(audit.events)).not.toContain("Synthetic passage");
+  });
+
+  test("names the memory items whose text it embeds, only when the caller gives them", async () => {
+    const { server, client, audit } = setup({ role: "embeddings" });
+    const answer = () => embeddings(() => [1, 0, 0, 0, 0, 0, 0, 0]);
+    server.script(answer(), answer());
+    const memoryItemIds = [MemoryItemId.generate(), MemoryItemId.generate()];
+    expect((await client.embed({ texts: TEXTS, context: { memoryItemIds } })).ok).toBe(true);
+    expect((await client.embed({ texts: TEXTS })).ok).toBe(true);
+    expect(audit.events[0]?.payload).toMatchObject({ chunkIds: [], memoryItemIds });
+    expect(audit.events[1]?.payload).not.toHaveProperty("memoryItemIds");
   });
 
   test("refuses no texts, an empty text or more than one batch before anything is sent", async () => {

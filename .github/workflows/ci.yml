@@ -1,6 +1,7 @@
 # CI for Assessor Agent (BUILD-SPEC: Platform matrix, Testing, evaluation and release; task P0-T4).
 #
-#   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5)
+#   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5); the
+#               nightly run keeps the full evaluation suite's report as the eval-report artefact
 #   build       cross-compiles every target on one Linux host (Platform matrix, build rules)
 #   smoke       runs each binary on its native runner (Testing: "Platform smoke")
 #   smoke-musl  runs the -musl binaries in Alpine, the servers they are shipped for
@@ -51,11 +52,21 @@ jobs:
       # Package decisions: install only what the committed lockfile pins.
       - run: bun install --frozen-lockfile
       # The nightly and manual runs also run the slow checks (AA_SLOW_TESTS): the 500-file ingest
-      # memory budget (BUILD-SPEC Testing: memory budget, nightly). Pull requests and pushes skip
-      # them.
+      # memory budget (BUILD-SPEC Testing: memory budget, nightly) and the full evaluation suite
+      # with the stub model (P4-T4), which writes its run and report to AA_EVAL_REPORT_DIR. Pull
+      # requests and pushes skip them; every run has the evaluation smoke subset.
       - run: bun run verify
         env:
           AA_SLOW_TESTS: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
+          AA_EVAL_REPORT_DIR: ${{ runner.temp }}/eval-report
+      # P4-T4: the nightly posts the full suite's results as a build artefact. Synthetic pack only.
+      - if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-report
+          path: ${{ runner.temp }}/eval-report/
+          if-no-files-found: error
+          retention-days: 30
 
   build:
     name: build (all targets)

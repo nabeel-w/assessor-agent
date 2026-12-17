@@ -23,7 +23,8 @@ and record which file you used: `aa` audits the model name the server reports fo
 
 `aa`'s search index stores Qwen3-Embedding vectors at 512 dimensions. If the
 embedding model or its dimensions change, `aa` refuses vector search until `aa index rebuild`
-re-embeds the evidence.
+re-embeds the evidence. Engagement memory (`aa memory`) needs no rebuild: each `aa memory search`
+embeds again any item whose embedding is of another model, or of an older text.
 
 ## Carrying files to the offline machine
 

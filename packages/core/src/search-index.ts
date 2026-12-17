@@ -18,3 +18,17 @@ export const EMBEDDING_DIMENSIONS = 512;
 export function normaliseToken(token: string): string {
   return token.toWellFormed().normalize("NFKC").toLowerCase().normalize("NFKC");
 }
+
+/** bm25's parameters, as FTS5 fixes them: every keyword ranking in the repo uses these. */
+export const BM25_K1 = 1.2;
+export const BM25_B = 0.75;
+/** FTS5's floor for the idf of a token in over half the documents. */
+const BM25_MIN_IDF = 1e-6;
+
+/** bm25's idf as FTS5 computes it, for a token in `df` of `n` documents. */
+export const bm25Idf = (n: number, df: number): number =>
+  Math.max(Math.log((n - df + 0.5) / (df + 0.5)), BM25_MIN_IDF);
+
+/** One token's bm25 term: `tf` times in a document of `length` tokens, average `avgLength`. */
+export const bm25Term = (idf: number, tf: number, length: number, avgLength: number): number =>
+  (idf * tf * (BM25_K1 + 1)) / (tf + BM25_K1 * (1 - BM25_B + (BM25_B * length) / avgLength));

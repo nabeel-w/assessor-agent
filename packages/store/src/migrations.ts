@@ -193,6 +193,33 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 7,
+    // Engagement memory (P3-T3): notes, decisions' reasons, house style and RFI answers. Every
+    // column but the id is sealed, times included. Each item's embedding is a row of its own,
+    // sealed under its own row key and deleted with its item; it records the item's revision, so
+    // an edit leaves a stale vector that the next search embeds again.
+    up: [
+      `CREATE TABLE memory_items (
+        id TEXT PRIMARY KEY,
+        kind BLOB NOT NULL,
+        text BLOB NOT NULL,
+        ism_ids BLOB NOT NULL,
+        spans BLOB NOT NULL,
+        decision BLOB NOT NULL,
+        created_at BLOB NOT NULL,
+        updated_at BLOB NOT NULL,
+        revision BLOB NOT NULL
+      ) STRICT`,
+      `CREATE TABLE memory_vectors (
+        id TEXT PRIMARY KEY REFERENCES memory_items (id) ON DELETE CASCADE,
+        revision BLOB NOT NULL,
+        header BLOB NOT NULL,
+        vector BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE memory_vectors", "DROP TABLE memory_items"],
+  },
+  {
+    version: 8,
     // The rule settings and the RFI log (P3-T5). New tables, so no row that exists is touched.
     // Only the ids are in clear: the settings, and every field of a request (its status and
     // dates included), are sealed.

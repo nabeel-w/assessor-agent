@@ -216,7 +216,7 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 - **Columns**: AES-256-GCM, 96-bit random nonce, associated data `aa1|<table>|<column>|<row-id>|<schema-version>`, so ciphertext cannot be moved between rows or columns. Stored as one blob: version byte, nonce, ciphertext and tag.
 - **Files**: chunked AEAD (STREAM style). 64 KiB chunks; nonce is a random 7-byte prefix per file plus a 4-byte chunk counter plus a 1-byte last-chunk flag. Truncation, reordering and chunk swapping fail to decrypt.
 - **File names on disk**: random UUIDv7 blob ids, never the evidence hash (a plain hash would let someone confirm a known file is present). The SHA-256 of each file is stored encrypted and shown to the assessor.
-- **Search tokens**: `base32(HMAC-SHA256(index key, normalised token))`, first 13 characters, in an FTS5 contentless table. Accepted leakage: how often a blinded token appears, and document lengths; this goes in the threat model shipped with the product.
+- **Search tokens**: `base32(HMAC-SHA256(index key, normalised token))`, first 13 characters, in an FTS5 contentless table (or, where SQLite has no FTS5, a postings table with the same bm25). The index keeps no word positions: each chunk's blinded tokens are stored as a bag of words, sorted, so the stored order says nothing of the text. Phrase matches and the matched spans are found by tokenising the decrypted chunk again (owner decision on P3-T1, issues #123 and #127). Accepted leakage: how often a blinded token appears, and document lengths; this goes in the threat model shipped with the product.
 - **Vectors**: int8 vectors in encrypted shards of 4,096; the 1-bit sign codes used for prefiltering are also encrypted on disk and only decoded into memory after unlock.
 - **Nonce rule**: never reuse a nonce with a key. Per-row and per-file subkeys keep encryptions per key far below the random-nonce limit. A property test checks uniqueness across a million seals.
 
@@ -259,7 +259,7 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 **Search pipeline (****`packages/search`****)**
 
 1. Normalise the query: Unicode NFKC, lowercase, keep ISM ids (`ISM-1234`), acronyms and version numbers as single tokens.
-2. Keyword leg: blind each token with the index key, run FTS5 `MATCH` with bm25 ranking, top 100.
+2. Keyword leg: blind each token with the index key, run FTS5 `MATCH` with bm25 ranking, top 100. Phrases and span positions are checked in the decrypted chunks, since the index holds no positions.
 3. Vector leg: embed the query (with the instruction prefix the embedding model expects), score the in-memory 1-bit codes by Hamming distance, take the top 1,000, decrypt only the needed int8 shards, rescore exactly, top 100.
 4. Fuse with reciprocal rank fusion (k = 60), apply filters (file, date, control family, memory only), return top k with span positions.
 5. When no embedding endpoint is configured, run the keyword leg alone and say so in the output.
@@ -280,6 +280,7 @@ Memory is how the agent gets better within an engagement without sending anythin
 - The agent retrieves the top memory items for each control before proposing, so a correction made on one control shapes later ones (for example "this client's patching evidence is in the change tickets, not the policy").
 - Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text.
 - The assessor can list, edit and delete memory items with `aa memory`; deletes are audited.
+- How it is stored (P3-T3): each item is a row of `memory_items` with every field but its id sealed, and its embedding a sealed int8 row of `memory_vectors` that records the item's revision and the model's header. Memory has no on-disk keyword index, not even of blinded tokens: at most 10,000 items, each search decrypts them and ranks them with the same bm25 in memory, and embeds any item whose stored vector is missing, of an older revision or of another model, so a model change needs no rebuild. Adding, editing and deleting are audited before the row changes (`memory.added`, `memory.edited`, `memory.deleted`), and a search by counts only (`memory.searched`); a model call that embeds items names their ids in `model.called`.
 
 **Model-facing context budget**: the agent packs, in order, the control text, top memory items, top evidence spans with their citations, and the output schema, until 70% of the model's context is used. The rest is left for the answer.
 
@@ -405,7 +406,7 @@ Goal: the first version assessors would use, with no model needed except for emb
 
 | Id | Task | Package | Needs | Acceptance criteria |
 |---|---|---|---|---|
-| P3-T1 | Tokeniser and blinded FTS5 keyword search with positions; `aa search` | `search` | P2-T6 | Finds ISM ids, acronyms and phrases; canary scan still clean; startup check for FTS5 with postings-table fallback |
+| P3-T1 | Tokeniser and blinded FTS5 keyword search (no word positions in the index; spans found in the decrypted chunk); `aa search` | `search` | P2-T6 | Finds ISM ids, acronyms and phrases; canary scan still clean; startup check for FTS5 with postings-table fallback |
 | P3-T2 | Embeddings client, vector shards, prefilter and rescore, hybrid search with RRF; keyword-only mode | `llm`, `vector`, `search` | P3-T1 | 200,000 synthetic vectors searched under 300 ms on CI x64; recall at 10 of at least 0.95 against exact search |
 | P3-T3 | Engagement memory: items from notes and decisions, retrieval, `aa memory list/edit/delete` | `memory` | P3-T2 | Memory items are encrypted, searchable and audited on delete |
 | P3-T4 | Split FR-40 to FR-50 into one task card each (P3-T4a and onwards) using the PRD's must-have table, then implement each as a deterministic rule with golden files | `rules` | P3-T1, P2-T1 | Each rule runs with the model client stubbed to throw; matches labels on the synthetic pack; output is a typed result plus a Markdown and XLSX view |
@@ -513,7 +514,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa review` | Review screen | no |
 | `aa ask <question>` | Question over evidence with citations | yes |
 | `aa rfi` | RFI log | no |
-| `aa memory list/edit/delete` | Engagement memory | no |
+| `aa memory add/list/search/edit/delete` | Engagement memory; `search` embeds with the embeddings model when there is one (P3-T3) | embeddings, optional |
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
 | `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |

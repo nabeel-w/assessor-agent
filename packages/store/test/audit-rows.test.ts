@@ -9,6 +9,7 @@ import {
   type AuditEvent,
   BlobId,
   EngagementId,
+  MemoryItemId,
   type RecordSchema,
   RfiId,
 } from "@aa/core";
@@ -81,6 +82,10 @@ describe("the audit table", () => {
       "rules.exported": { task: "rfi", format: "xlsx", outputs: 2 },
       "rfi.raised": { rfis: 3, fromGaps: true },
       "rfi.updated": { rfiId: RfiId.generate(), status: "closed" },
+      "memory.added": { id: MemoryItemId.generate(), kind: "note" },
+      "memory.edited": { id: MemoryItemId.generate(), kind: "style" },
+      "memory.deleted": { id: MemoryItemId.generate(), kind: "decision" },
+      "memory.searched": { mode: "hybrid", match: "any", embedded: 3, hits: 2 },
       "model.configured": {
         config: {
           chat: {
