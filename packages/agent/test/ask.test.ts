@@ -44,6 +44,8 @@ describe("answerQuestion", () => {
     ]);
     expect(searches).toEqual([QUESTION]);
     expect(requests).toHaveLength(1);
+    // Room for a reasoning model's thinking before its JSON reply.
+    expect(requests[0]?.maxTokens).toBe(8192);
     expect(requests[0]?.context).toEqual({
       promptVersion: "ask@1",
       chunkIds: [CONFIG.id, POLICY.id],

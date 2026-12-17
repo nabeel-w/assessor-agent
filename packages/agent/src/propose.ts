@@ -49,8 +49,12 @@ export interface Proposed {
   readonly error?: AaError;
 }
 
-/** The longest reply asked for: a proposal with a few citations. */
-const MAX_REPLY_TOKENS = 2048;
+/**
+ * The longest reply asked for, a proposal or an answer with a few citations. The JSON itself
+ * takes well under 2048 tokens, but a reasoning model (GLM-5.4, Gemini's thinking models) spends
+ * part of the same limit on thinking first, and at 2048 GLM-5.4 was cut off on every control.
+ */
+export const MAX_REPLY_TOKENS = 8192;
 
 /** A security refusal (a hosted provider refused, say) ends the run; other model errors do not. */
 export const isSecurity = (error: AaError) => error.code.startsWith("SECURITY_");

@@ -49,6 +49,8 @@ describe("assessControl: gather, propose, verify, record", () => {
     const { model, searches } = await run([{ draft: GOOD }], { tools: false });
     const [request] = model.requests;
     expect(request?.messages[0]).toEqual({ role: "system", content: PROPOSE_PROMPT.text });
+    // Room for a reasoning model's thinking before its JSON reply.
+    expect(request?.maxTokens).toBe(8192);
     const user = request?.messages[1];
     const data = JSON.parse(user?.role === "user" ? user.content : "{}");
     expect(data.control).toEqual({
