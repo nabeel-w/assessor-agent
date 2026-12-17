@@ -108,7 +108,9 @@ describe("FR-46 interview packs", () => {
   });
 
   test("with no questions there are no packs; the table and engine are still given", async () => {
-    const output = unwrap(await interviewPacks.run(inputOf()));
+    expect(unwrap(await interviewPacks.run(inputOf())).skippedFor).toBe("interviews");
+    const output = unwrap(await interviewPacks.run({ ...inputOf(), interviews: [] }));
+    expect(output.skippedFor).toBeUndefined();
     expect(output.rows).toEqual([]);
     expect(output.table.headers).toEqual([
       "Role",

@@ -3,8 +3,10 @@ import { aaError, err, ok, promptVersion, type Result } from "@aa/core";
 import { throwingLlm } from "@aa/core/testing";
 import { unwrap } from "@aa/store/testing";
 import { defineRule, type RuleOutput } from "#src/rule.ts";
+import { documentSet } from "#src/rules/document-set.ts";
 import { evidenceRegister } from "#src/rules/evidence-register.ts";
 import { type ModelStep, runRules, runTask } from "#src/run.ts";
+import { toMarkdown } from "#src/views/markdown.ts";
 import { document, inputOf } from "./support.ts";
 
 const INPUT = inputOf(document("a.txt", ["Status: DRAFT"]));
@@ -97,5 +99,46 @@ describe("runTask (FR-50)", () => {
     expect(run.ok ? undefined : run.error.code).toBe("USER_INVALID_ARGUMENT");
     expect(seen).toEqual([]);
     expect((await runRules([failingRule], INPUT)).ok).toBe(false);
+  });
+
+  test("a rule whose setting is not given is skipped and recorded so; the run goes on", async () => {
+    const run = unwrap(await runTask([documentSet, evidenceRegister], INPUT));
+    expect(run.rules[0]).toMatchObject({ skippedFor: "documentSet", rows: [], findings: [] });
+    expect(run.rules[1]?.findings).toHaveLength(1);
+    expect(run.engineRecord.rows).toEqual([
+      {
+        step: "FR-41 Document set and currency",
+        engine: documentSet.engine,
+        status: "skipped",
+        findings: 0,
+        skippedFor: "documentSet",
+      },
+      {
+        step: "FR-40 Evidence register",
+        engine: evidenceRegister.engine,
+        status: "done",
+        findings: 1,
+      },
+    ]);
+    expect(toMarkdown([run.rules[0] as RuleOutput])).toContain(
+      "Skipped: not run without the assessment date and the expected-documents list.",
+    );
+  });
+
+  test("each rule is given the outputs of the rules before it", async () => {
+    const seen: number[] = [];
+    const counting = defineRule({
+      id: "FR-45",
+      version: 1,
+      title: "Counting",
+      kinds: [],
+      columns: [],
+      evaluate: (_input, earlier) => {
+        seen.push(earlier.length);
+        return ok({ rows: [], findings: [] });
+      },
+    });
+    unwrap(await runRules([counting, evidenceRegister, counting], INPUT));
+    expect(seen).toEqual([0, 2]);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { syntheticSnapshot } from "@aa/controls/testing";
 import { ControlCoverageRow, RuleFinding } from "@aa/core";
-import { errorCode, unwrap } from "@aa/store/testing";
+import { unwrap } from "@aa/store/testing";
 import fc from "fast-check";
 import type { RuleDocument } from "#src/input.ts";
 import { type CoverageInput, controlCoverage } from "#src/rules/control-coverage.ts";
@@ -105,11 +105,17 @@ describe("FR-43 control coverage", () => {
     ]);
   });
 
-  test("records the rules engine; without its configuration the rule refuses to guess", async () => {
+  test("records the rules engine; without its configuration the rule is skipped, not guessed", async () => {
     const output = await run(COVERAGE);
     expect(output.engine).toEqual({ kind: "rules", ruleId: "FR-43", version: 1 });
     expect(output.table.headers[0]).toBe("Control");
-    expect(errorCode(await controlCoverage.run(inputOf()))).toBe("USER_INVALID_ARGUMENT");
+    expect(output.skippedFor).toBeUndefined();
+    const skipped = unwrap(
+      await controlCoverage.run(
+        inputOf(document("annex.xlsx", [annex("ISM-0005\tA\t\tEffective")])),
+      ),
+    );
+    expect(skipped).toMatchObject({ skippedFor: "coverage", rows: [], findings: [] });
   });
 
   test("each control gets one row; every in-scope control is covered or flagged", async () => {

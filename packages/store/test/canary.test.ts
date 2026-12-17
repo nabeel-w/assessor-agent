@@ -8,6 +8,8 @@ import {
   type MemoryItem,
   MemoryItemId,
   type MemoryVector,
+  RfiId,
+  RuleSettingsId,
 } from "@aa/core";
 import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
@@ -17,6 +19,8 @@ import {
   EVIDENCE_FILES_TABLE,
   MEMORY_ITEMS_TABLE,
   MEMORY_VECTORS_TABLE,
+  RFIS_TABLE,
+  RULE_SETTINGS_TABLE,
 } from "#src/index.ts";
 import { TABLES } from "#src/tables.ts";
 import { canaryForms, scanForCanaries } from "./support/canary.ts";
@@ -70,8 +74,27 @@ const CANARY = {
   header: "CANARY-embed-model-4b1d",
   /** Eight int8 components, as base64. */
   vector: Buffer.from("CANVEC!!").toString("base64"),
+  /** The rule settings (P3-T5): every field sealed. */
+  assessmentDate: "2047-08-13",
+  expectedDocuments: "CANARY-expected-document-title-4c1b",
+  scope: "ISM-9731",
+  columnMappings: "CANARY-mapped-sheet-path-8e2f.xlsx",
+  lintRules: "CANARY-lint-message-0d7a",
+  houseStyle: "CANARY-house-style-template-5b93",
+  interviews: "CANARY-interview-question-2a6e",
+  justifications: "CANARY-justification-reason-71fd",
+  /** A request for information (P3-T5): its status and dates are sealed too; `ismIds` above. */
+  question: "CANARY-rfi-question-36c8",
+  /** A request's status is one of three short words, so it is not scanned for. */
+  status: "closed",
+  answer: "CANARY-rfi-answer-after-e04b",
+  /** The answer the request had before it was updated in place: gone from the disk too. */
+  answerBefore: "CANARY-rfi-answer-before-a9d2",
+  raisedAt: "2043-02-27",
+  due: "2043-05-19",
+  closedAt: "2044-11-06",
 } as const;
-const UNSCANNED: ReadonlySet<string> = new Set(["label", "kind", "decision"]);
+const UNSCANNED: ReadonlySet<string> = new Set(["label", "kind", "decision", "status"]);
 const CANARIES = Object.entries(CANARY)
   .filter(([field]) => !UNSCANNED.has(field))
   .map(([, value]) => String(value));
@@ -94,6 +117,38 @@ const memoryVectorRecord = (id: MemoryItemId): MemoryVector => ({
   header: { model: CANARY.header, serverModel: null, dimensions: 8, quantisation: "int8" },
   vector: CANARY.vector,
 });
+
+function plantedSettings() {
+  const { assessmentDate, scope } = CANARY;
+  return {
+    id: RuleSettingsId.generate(),
+    assessmentDate,
+    expectedDocuments: [{ documentId: "SSP-001", title: CANARY.expectedDocuments }],
+    scope: [scope],
+    columnMappings: [{ path: CANARY.columnMappings, columns: { controlId: "Control" } }],
+    lintRules: {
+      checks: [
+        {
+          id: "firm-check",
+          column: "justification" as const,
+          pattern: "tbd",
+          when: "matches" as const,
+          severity: "error" as const,
+          message: CANARY.lintRules,
+        },
+      ],
+    },
+    houseStyle: { templates: { "Not implemented": CANARY.houseStyle } },
+    interviews: [{ role: "System owner", question: CANARY.interviews, ismIds: [scope], bring: [] }],
+    justifications: [
+      {
+        ismId: scope,
+        outcome: "Not applicable" as const,
+        values: { reason: CANARY.justifications },
+      },
+    ],
+  };
+}
 
 async function plantedStore() {
   const { store, session } = await newStore();
@@ -127,7 +182,16 @@ async function plantedStore() {
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
-  return { store, temp, rows: { engagement, evidence, chunk, audit, memory } };
+  const settings = plantedSettings();
+  unwrap(await store.insert(RULE_SETTINGS_TABLE, settings));
+  const { ismIds, question, raisedAt, due, closedAt } = CANARY;
+  const before = { id: RfiId.generate(), ismIds: [ismIds], question, raisedAt, due };
+  unwrap(
+    await store.insert(RFIS_TABLE, { ...before, status: "answered", answer: CANARY.answerBefore }),
+  );
+  const rfi = { ...before, status: CANARY.status, answer: CANARY.answer, closedAt };
+  expect(unwrap(await store.update(RFIS_TABLE, rfi))).toBe(true);
+  return { store, temp, rows: { engagement, evidence, chunk, audit, memory, settings, rfi } };
 }
 
 describe("canary scan of the engagement folder", () => {
@@ -147,6 +211,8 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(EVIDENCE_FILES_TABLE, rows.evidence.id))).toEqual(rows.evidence);
     expect(unwrap(await store.get(CHUNKS_TABLE, rows.chunk.id))).toEqual(rows.chunk);
     expect(unwrap(await store.get(AUDIT_TABLE, rows.audit.id))).toEqual(rows.audit);
+    expect(unwrap(await store.get(RULE_SETTINGS_TABLE, rows.settings.id))).toEqual(rows.settings);
+    expect(unwrap(await store.get(RFIS_TABLE, rows.rfi.id))).toEqual(rows.rfi);
     expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));

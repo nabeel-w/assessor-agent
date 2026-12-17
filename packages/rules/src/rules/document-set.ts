@@ -1,11 +1,9 @@
 import {
-  aaError,
   type DocumentId,
   type DocumentSetRow,
   type DocumentSetState,
   definedFields,
   type ExpectedDocument,
-  err,
   ok,
   only,
   PlainDate,
@@ -181,15 +179,8 @@ export const documentSet = defineRule({
   title: "Document set and currency",
   kinds: KINDS,
   columns: COLUMNS,
+  needs: "documentSet",
   evaluate: ({ documents, documentSet: config }) => {
-    if (config === undefined) {
-      return err(
-        aaError(
-          "USER_INVALID_ARGUMENT",
-          "The document set check needs the assessment date and the expected-documents list",
-        ),
-      );
-    }
     const date = config.assessmentDate;
     const sorted = inPathOrder(documents);
     const dated = sorted.map((document) => ({ document, metadata: documentMetadata(document) }));

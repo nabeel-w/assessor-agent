@@ -17,11 +17,12 @@ export { crossReferences } from "#src/rules/cross-references.ts";
 export { documentSet } from "#src/rules/document-set.ts";
 export { documentsReviewed } from "#src/rules/documents-reviewed.ts";
 export { evidenceRegister } from "#src/rules/evidence-register.ts";
+export { gapRequests } from "#src/rules/gap-requests.ts";
 export { interviewPacks } from "#src/rules/interview-packs.ts";
 export { DEFAULT_HOUSE_STYLE, justificationWording } from "#src/rules/justification-wording.ts";
 export { lintErrors, matrixLint } from "#src/rules/matrix-lint.ts";
 export { redactionCheck } from "#src/rules/redaction-check.ts";
-export { rfiLog } from "#src/rules/rfi-log.ts";
+export { numberedRfis, rfiLog } from "#src/rules/rfi-log.ts";
 
 /** Every deterministic rule, in the order a task runs them (by requirement id). */
 export const RULES: readonly Rule[] = [

@@ -79,5 +79,6 @@ export const interviewPacks = defineRule({
   title: "Interview packs",
   kinds: [],
   columns: COLUMNS,
-  evaluate: ({ interviews = [] }) => ok({ rows: packRows(interviews), findings: [] }),
+  needs: "interviews",
+  evaluate: ({ interviews }) => ok({ rows: packRows(interviews), findings: [] }),
 });

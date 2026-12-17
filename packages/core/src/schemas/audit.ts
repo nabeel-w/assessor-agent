@@ -3,10 +3,11 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { Base64Bytes } from "#src/base64.ts";
 import { ModelProvider } from "#src/constants.ts";
 import { aaError } from "#src/errors.ts";
-import { AuditEntryId, BlobId, ChunkId, EngagementId, MemoryItemId } from "#src/ids.ts";
+import { AuditEntryId, BlobId, ChunkId, EngagementId, MemoryItemId, RfiId } from "#src/ids.ts";
 import { WrappedKey } from "#src/key-wraps.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { err, ok, type Result } from "#src/result.ts";
+import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 import { MemoryKind } from "#src/schemas/memory.ts";
 import {
@@ -22,6 +23,7 @@ import {
   IsoInstant,
   Sha256Hex,
 } from "#src/schemas/records.ts";
+import { RuleSettingName, RulesExportFormat, RulesTask } from "#src/schemas/rule-settings.ts";
 import {
   KeywordOnlyReason,
   MAX_SEARCH_HITS,
@@ -209,6 +211,31 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * sealed and signed into the chain like the endpoint `engagement.created` records.
    */
   event("model.configured", z.strictObject({ config: ProviderConfig })),
+  /**
+   * `aa rules set` (P3-T5): which rule settings the assessor changed, by name. Never their values,
+   * which are client text (document titles, interview questions).
+   */
+  event("rules.settings_changed", z.strictObject({ settings: z.array(RuleSettingName).min(1) })),
+  /**
+   * `aa gaps --rules-only` and `aa rfi` (P3-T5, FR-50): that the rules ran, how many
+   * were done and skipped, and how many findings they made. Counts only.
+   */
+  event(
+    "rules.ran",
+    z.strictObject({ task: RulesTask, done: Count, skipped: Count, findings: Count }),
+  ),
+  /**
+   * A view of rule output was written in clear where the assessor pointed `--out` (BUILD-SPEC,
+   * Runtime rules: that write is audited). The format and how many outputs; never the path.
+   */
+  event(
+    "rules.exported",
+    z.strictObject({ task: RulesTask, format: RulesExportFormat, outputs: Count }),
+  ),
+  /** `aa rfi add` (FR-45): how many requests were raised, and whether drafted from the gaps. */
+  event("rfi.raised", z.strictObject({ rfis: Count.positive(), fromGaps: z.boolean() })),
+  /** `aa rfi answer` or `aa rfi close` (FR-45): which request, and its status now. */
+  event("rfi.updated", z.strictObject({ rfiId: RfiId, status: RfiStatus })),
   /**
    * Entries were found after the signed head (an append that crashed before its seal was
    * written, and any `audit.resealed` entries of a recovery that crashed in turn), each was

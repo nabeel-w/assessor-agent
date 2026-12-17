@@ -112,7 +112,10 @@ describe("FR-47 justification wording", () => {
   });
 
   test("with nothing to word there are no rows, and the engine is recorded", async () => {
-    const output = unwrap(await justificationWording.run(inputOf()));
+    expect(unwrap(await justificationWording.run(inputOf())).skippedFor).toBe("justifications");
+    const output = unwrap(
+      await justificationWording.run({ ...inputOf(), justifications: { requests: [] } }),
+    );
     expect(output.rows).toEqual([]);
     expect(output.engine).toEqual({ kind: "rules", ruleId: "FR-47", version: 1 });
   });

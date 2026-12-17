@@ -1,6 +1,6 @@
 import { syntheticSnapshot } from "@aa/controls/testing";
 import type { EvalLabels } from "@aa/core";
-import { loadRuleInput, type RuleInput } from "@aa/rules";
+import { loadRuleInput, type RuleContext, type RuleInput, saveSettings } from "@aa/rules";
 import type { EngagementStore } from "@aa/store";
 import { tempDataRoot, unwrap } from "@aa/store/testing";
 import { readLabels } from "#src/index.ts";
@@ -10,7 +10,8 @@ import { LABELS_DIR } from "../support/pack/fixtures.ts";
 /**
  * The synthetic pack ingested into a fresh engagement, as `aa ingest` would store it, but parsed
  * in process (the parsers the sandbox runs, without a child per file) to keep the test quick.
- * The rule input carries the pack's assessment date, expected documents and scope; no ISM
+ * The pack's assessment date, expected documents and scope are stored as the engagement's rule
+ * settings, as `aa rules set` stores them, and the rule input is loaded with them. No ISM
  * release is bundled yet (#21), so the pinned release is a synthetic one holding the controls
  * in scope, which is all the coverage labels assume of it.
  */
@@ -20,8 +21,10 @@ export { packPath } from "#src/pack.ts";
 export interface PackRun {
   readonly labels: EvalLabels;
   readonly input: RuleInput;
-  /** The unlocked engagement's store, for steps that read it as the guards do. */
+  /** The engagement, unlocked, for tests that store more (the RFI log). */
   readonly store: EngagementStore;
+  /** The context `input` was loaded with: the synthetic pinned release. */
+  readonly context: RuleContext;
 }
 
 export async function ingestPack(): Promise<PackRun> {
@@ -29,16 +32,13 @@ export async function ingestPack(): Promise<PackRun> {
   const engagement = unwrap(
     await packEngagement(await tempDataRoot(), labels, "http://127.0.0.1:8080/v1"),
   );
-  const { documents } = unwrap(await loadRuleInput(engagement.store));
   const { assessmentDate, expectedDocuments, classification, scope } = labels.pack;
+  unwrap(await saveSettings(engagement.store, { assessmentDate, expectedDocuments, scope }));
   const release = syntheticSnapshot(
     EVAL_ISM_VERSION,
     scope.map((ismId) => ({ ismId })),
   );
-  const input: RuleInput = {
-    documents,
-    documentSet: { assessmentDate, expectedDocuments },
-    coverage: { release, classification, scope },
-  };
-  return { labels, input, store: engagement.store };
+  const context: RuleContext = { coverage: { release, classification } };
+  const input = unwrap(await loadRuleInput(engagement.store, context));
+  return { labels, input, store: engagement.store, context };
 }

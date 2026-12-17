@@ -1,12 +1,10 @@
 import { compareIsmVersions, controlsFor, type IsmSnapshot } from "@aa/controls";
 import {
-  aaError,
   type Classification,
   type Control,
   type ControlCoverageRow,
   type CoverageState,
   definedFields,
-  err,
   type IsmId,
   type IsmVersion,
   normaliseIsmId,
@@ -191,15 +189,8 @@ export const controlCoverage = defineRule({
   title: "Control coverage",
   kinds: KINDS,
   columns: COLUMNS,
+  needs: "coverage",
   evaluate: ({ documents, coverage: input }) => {
-    if (input === undefined) {
-      return err(
-        aaError(
-          "USER_INVALID_ARGUMENT",
-          "The coverage check needs the pinned ISM release and the engagement's classification",
-        ),
-      );
-    }
     const controls = new Map(input.release.controls.map((control) => [control.ismId, control]));
     const scope = new Set(
       input.scope ?? controlsFor(input.release, input.classification).map((c) => c.ismId),

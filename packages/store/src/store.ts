@@ -62,18 +62,18 @@ export interface EngagementStore {
     record: RecordOf<S>,
   ): Promise<Result<SealedRow>>;
   /**
-   * Validates and seals every record, then inserts them all in one transaction: all are stored
-   * or, on any failure, none.
-   */
-  insertAll(records: readonly TableRecord[]): Promise<Result<void>>;
-  /**
-   * Validates and seals a record and replaces the stored row with its id, every column sealed
-   * afresh; false when there is no such row.
+   * Validates and seals a record and writes it over the stored row with its id, in place; false
+   * when there is no such row. The audit log refuses it (append-only).
    */
   update<S extends RecordSchema>(
     table: TableCodec<S>,
     record: RecordOf<S>,
   ): Promise<Result<boolean>>;
+  /**
+   * Validates and seals every record, then inserts them all in one transaction: all are stored
+   * or, on any failure, none.
+   */
+  insertAll(records: readonly TableRecord[]): Promise<Result<void>>;
   /** The record with this id, or null when there is none. */
   get<S extends RecordSchema>(
     table: TableCodec<S>,
@@ -226,6 +226,11 @@ function engagementStore(
         return row.value;
       });
     },
+    async update(table, record) {
+      const row = await sealRow(table, record);
+      if (!row.ok) return row;
+      return run(() => db.query(updateSql(table)).run(row.value).changes > 0);
+    },
     async insertAll(records) {
       const rows: [TableCodec<RecordSchema>, SealedRow][] = [];
       for (const { table, record } of records) {
@@ -238,11 +243,6 @@ function engagementStore(
           for (const [table, row] of rows) db.query(insertSql(table)).run(row);
         })(),
       );
-    },
-    async update(table, record) {
-      const row = await sealRow(table, record);
-      if (!row.ok) return row;
-      return run(() => db.query(updateSql(table)).run(row.value).changes > 0);
     },
     async get(table, id) {
       if (!isOwnTable(table)) return err(NOT_OUR_TABLE);

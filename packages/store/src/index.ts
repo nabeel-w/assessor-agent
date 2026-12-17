@@ -47,6 +47,8 @@ export {
   INGEST_ATTEMPTS_TABLE,
   MEMORY_ITEMS_TABLE,
   MEMORY_VECTORS_TABLE,
+  RFIS_TABLE,
+  RULE_SETTINGS_TABLE,
 } from "#src/tables.ts";
 export type { TempFile } from "#src/temp-file.ts";
 export type {

@@ -76,9 +76,9 @@ No findings.
 
 ### Engine record
 
-| Step | Engine | Produced by | Status | Findings |
-| --- | --- | --- | --- | --- |
-| FR-45 RFI log | rules | rules FR-45 v1 | done | 6 |
-| FR-46 Interview packs | rules | rules FR-46 v1 | done | 0 |
-| FR-47 Justification wording | rules | rules FR-47 v1 | done | 2 |
-| Gap proposals | model | model stub (gaps@1) | skipped | 0 |
+| Step | Engine | Produced by | Status | Findings | Skipped for want of |
+| --- | --- | --- | --- | --- | --- |
+| FR-45 RFI log | rules | rules FR-45 v1 | done | 6 |  |
+| FR-46 Interview packs | rules | rules FR-46 v1 | done | 0 |  |
+| FR-47 Justification wording | rules | rules FR-47 v1 | done | 2 |  |
+| Gap proposals | model | model stub (gaps@1) | skipped | 0 |  |

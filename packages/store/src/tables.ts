@@ -8,6 +8,8 @@ import {
   MemoryItem,
   MemoryVector,
   type RecordSchema,
+  Rfi,
+  RuleSettings,
 } from "@aa/core";
 import { defineTable, type TableCodec } from "#src/codec.ts";
 
@@ -34,6 +36,9 @@ export const INGEST_ATTEMPTS_TABLE = defineTable("ingest_attempts", 1, IngestAtt
 export const MEMORY_ITEMS_TABLE = defineTable("memory_items", 1, MemoryItem);
 /** Schema version 7: each memory item's embedding, sealed like the item, gone with it. */
 export const MEMORY_VECTORS_TABLE = defineTable("memory_vectors", 1, MemoryVector);
+/** Schema version 8: the rule settings (one row) and the RFI log (P3-T5); only ids in clear. */
+export const RULE_SETTINGS_TABLE = defineTable("rule_settings", 1, RuleSettings);
+export const RFIS_TABLE = defineTable("rfis", 1, Rfi);
 
 export const TABLES = [
   ENGAGEMENT_TABLE,
@@ -43,6 +48,8 @@ export const TABLES = [
   INGEST_ATTEMPTS_TABLE,
   MEMORY_ITEMS_TABLE,
   MEMORY_VECTORS_TABLE,
+  RULE_SETTINGS_TABLE,
+  RFIS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(

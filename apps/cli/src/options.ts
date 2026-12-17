@@ -1,4 +1,4 @@
-import { IsmVersion, MAX_SEARCH_HITS } from "@aa/core";
+import { IsmVersion, MAX_SEARCH_HITS, PlainDate } from "@aa/core";
 import { InvalidArgumentError } from "@commander-js/extra-typings";
 
 /** Parses `--ism <version>`: an ISM release as ASD dates it. */
@@ -13,6 +13,13 @@ export const JSON_HELP = "print the result (or the error) as JSON";
 
 /** Help text of every `--engagement <id>` option. */
 export const ENGAGEMENT_HELP = "engagement id";
+
+/** Parses a day option (`--as-of`, `--due`): an ISO date, YYYY-MM-DD. */
+export function parseDate(value: string): PlainDate {
+  const parsed = PlainDate.safeParse(value);
+  if (!parsed.success) throw new InvalidArgumentError("expected a date as YYYY-MM-DD");
+  return parsed.data;
+}
 
 /** Parses `--limit <n>`: 1 to `MAX_SEARCH_HITS`. */
 export function parseLimit(value: string): number {

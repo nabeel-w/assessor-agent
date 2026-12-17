@@ -10,7 +10,13 @@ export {
   controlRows,
   proposeColumnMapping,
 } from "#src/control-columns.ts";
-export { ownLines, ownRawLines, type RuleDocument, type RuleInput } from "#src/input.ts";
+export {
+  ownLines,
+  ownRawLines,
+  type RuleDocument,
+  type RuleInput,
+  type RuleSettingsInput,
+} from "#src/input.ts";
 export { loadRuleInput } from "#src/load.ts";
 export {
   type DocumentMetadata,
@@ -24,8 +30,10 @@ export {
   type Cell,
   type Column,
   defineRule,
+  type EarlierOutputs,
   type Evaluation,
   type FindingDraft,
+  type InputWith,
   type Rule,
   type RuleOutput,
   type RuleSpec,
@@ -42,10 +50,12 @@ export {
   documentSet,
   documentsReviewed,
   evidenceRegister,
+  gapRequests,
   interviewPacks,
   justificationWording,
   lintErrors,
   matrixLint,
+  numberedRfis,
   RULES,
   redactionCheck,
   rfiLog,
@@ -58,7 +68,19 @@ export {
   type TaskRun,
 } from "#src/run.ts";
 export { findSensitive, type Sensitive } from "#src/sensitive.ts";
+export {
+  loadRfis,
+  loadSettings,
+  type RuleContext,
+  saveSettings,
+  settingsInput,
+} from "#src/settings.ts";
 export { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 export { markdownCell, toMarkdown } from "#src/views/markdown.ts";
-export { engineText, findingsTable } from "#src/views/tables.ts";
+export {
+  engineText,
+  findingsTable,
+  RULE_SETTING_TEXT,
+  skippedText,
+} from "#src/views/tables.ts";
 export { toXlsx } from "#src/views/xlsx.ts";
