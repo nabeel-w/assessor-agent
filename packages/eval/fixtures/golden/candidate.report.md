@@ -3,6 +3,7 @@
 |  |  |
 |---|---|
 | Run | candidate |
+| Provider | vllm |
 | Model | synthetic-model-b |
 | Server version | not reported |
 | Prompt versions | propose 1.1.0, repair 1.0.0 |

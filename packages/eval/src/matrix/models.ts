@@ -84,6 +84,7 @@ const DRY_RUN_MODELS = (entry: MatrixEntry): EntryModels => ({
     embed: async () => err(NO_MODEL),
   },
   embeddings: null,
+  provider: entry.chat.provider,
   model: entry.chat.model,
   serverVersion: () => "dry run, no model called",
 });
@@ -152,6 +153,7 @@ export async function entryModels(
       embedder === undefined || entry.embeddings === null
         ? null
         : { port: embedder, model: entry.embeddings.model },
+    provider: entry.chat.provider,
     model: entry.chat.model,
     serverVersion: () => serverVersion,
   });

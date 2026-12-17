@@ -1,6 +1,3 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   aaError,
   type ClockPort,
@@ -20,7 +17,7 @@ import {
 import type { EndpointPolicy, Environment } from "@aa/llm";
 import { compareReports } from "#src/compare.ts";
 import { readLabels } from "#src/labels.ts";
-import { packEngagement } from "#src/matrix/engagement.ts";
+import { withPackEngagement } from "#src/matrix/engagement.ts";
 import { runEntry } from "#src/matrix/entry.ts";
 import { checkEntry, entryModels } from "#src/matrix/models.ts";
 import { checkSyntheticPack, LABELS_DIR, PACK_DIR } from "#src/pack.ts";
@@ -74,34 +71,25 @@ function chooseControls(labels: EvalLabels, choice: ControlChoice): Result<Contr
   return ids.length > 0 && distinct && chosen.length === ids.length ? ok(chosen) : err(UNLABELLED);
 }
 
-/** One entry in a fresh engagement of its own, closed and removed afterwards whatever happens. */
-async function runOne(
+/** One entry in a fresh engagement of its own. */
+function runOne(
   entry: MatrixEntry,
   labels: EvalLabels,
   controls: readonly ControlLabel[],
   options: MatrixOptions & { readonly policy: EndpointPolicy },
 ): Promise<Result<EvalRun>> {
-  const dataRoot = await mkdtemp(join(tmpdir(), "aa-eval-matrix-"));
-  const engagement = await packEngagement(dataRoot, labels, entry.chat.baseUrl);
-  try {
-    if (!engagement.ok) return engagement;
+  return withPackEngagement(labels, entry.chat.baseUrl, async (engagement) => {
     const { policy, env, dryRun = false } = options;
-    const models = await entryModels(entry, { policy, env, dryRun, log: engagement.value.log });
+    const models = await entryModels(entry, { policy, env, dryRun, log: engagement.log });
     if (!models.ok) return models;
     const all = controls.length === labels.controls.length;
-    return await runEntry(engagement.value, labels, models.value, {
+    return runEntry(engagement, labels, models.value, {
       label: entry.label,
       startedAt: (options.clock ?? systemClock).now().toString({ smallestUnit: "millisecond" }),
       controls,
       scope: all ? undefined : controls.map((control) => control.ismId),
     });
-  } finally {
-    if (engagement.ok) {
-      await engagement.value.store.close();
-      engagement.value.session.lock();
-    }
-    await rm(dataRoot, { recursive: true, force: true });
-  }
+  });
 }
 
 /**

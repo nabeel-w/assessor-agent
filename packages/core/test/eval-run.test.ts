@@ -17,6 +17,7 @@ const run = {
   formatVersion: 1,
   run: {
     label: "synthetic run",
+    provider: null,
     model: null,
     serverVersion: null,
     promptVersions: {},
@@ -39,6 +40,17 @@ describe("EvalRun", () => {
     expect(ControlRunResult.safeParse(noOutcome).success).toBe(false);
     expect(ControlRunResult.safeParse({ ...result, status: "failed" }).success).toBe(false);
     expect(ControlRunResult.safeParse({ ...result, status: "needs-assessor" }).success).toBe(true);
+  });
+
+  test("names a provider exactly when it names a model", () => {
+    const info = (provider: string | null, model: string | null) => ({
+      ...run,
+      run: { ...run.run, provider, model },
+    });
+    expect(EvalRun.safeParse(info("gemini", "synthetic-model")).success).toBe(true);
+    expect(EvalRun.safeParse(info(null, "synthetic-model")).success).toBe(false);
+    expect(EvalRun.safeParse(info("gemini", null)).success).toBe(false);
+    expect(EvalRun.safeParse(info("made-up", "synthetic-model")).success).toBe(false);
   });
 
   test("rejects a control reported twice, unknown fields and a third attempt", () => {

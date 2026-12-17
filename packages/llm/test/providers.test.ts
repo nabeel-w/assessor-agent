@@ -11,8 +11,7 @@ import { allowEndpoint, type EndpointPolicy } from "#src/allow-list.ts";
 import { PROVIDER_REGISTRY, providerProfile } from "#src/provider-registry.ts";
 import { guardedFetch, newMeter } from "#src/transport.ts";
 import { PLANTED_KEY, plantedKey, setup, USER } from "./client-fixture.ts";
-import { routeHostedTo } from "./hosted-route.ts";
-import { completion, localEndpoint, streamed } from "./mock-server.ts";
+import { completion, localEndpoint, routeHostedTo, streamed } from "./mock-server.ts";
 
 const HOSTED_OK: EndpointPolicy = { classification: "NC", allowHosted: true, insecureLan: false };
 

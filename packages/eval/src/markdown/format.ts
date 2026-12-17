@@ -53,6 +53,7 @@ export function runRows(run: EvalRunInfo): string[][] {
     .map(([name, version]) => `${name} ${version}`);
   return [
     ["Run", run.label],
+    ["Provider", run.provider ?? "none (rules only)"],
     ["Model", run.model ?? "none (rules only)"],
     ["Server version", run.serverVersion ?? "not reported"],
     ["Prompt versions", idList(prompts)],

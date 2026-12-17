@@ -9,6 +9,7 @@ import {
   type IsmId,
   type LlmPort,
   type ModelName,
+  type ModelProvider,
   ok,
   type Result,
 } from "@aa/core";
@@ -32,7 +33,8 @@ export interface EntryModels {
   readonly chat: LlmPort;
   /** The embedding model and its configured name, or null for keyword search alone. */
   readonly embeddings: { readonly port: Embedder; readonly model: ModelName } | null;
-  /** The chat model's name and the version its server last reported. */
+  /** The chat model's provider id and name, and the version its server last reported. */
+  readonly provider: ModelProvider;
   readonly model: string;
   readonly serverVersion: () => string | null;
 }
@@ -86,8 +88,8 @@ async function packFiles(engagement: PackEngagement, labels: EvalLabels) {
 
 /**
  * Runs one matrix entry over the ingested pack: for each control, search for its evidence, ask
- * the chat model for a proposal and check it with the guards. The run records the model, its
- * server's version and the prompt version, for the metrics harness.
+ * the chat model for a proposal and check it with the guards. The run records the provider, the
+ * model, its server's version and the prompt version, for the metrics harness.
  */
 export async function runEntry(
   engagement: PackEngagement,
@@ -118,6 +120,7 @@ export async function runEntry(
     formatVersion: 1,
     run: {
       label: run.label,
+      provider: models.provider,
       model: models.model,
       serverVersion: models.serverVersion(),
       promptVersions: { propose: PROPOSE_PROMPT_VERSION },

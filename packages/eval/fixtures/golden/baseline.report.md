@@ -3,6 +3,7 @@
 |  |  |
 |---|---|
 | Run | baseline |
+| Provider | llama-cpp |
 | Model | synthetic-model-a |
 | Server version | llama-server b9000 |
 | Prompt versions | propose 1.0.0 |

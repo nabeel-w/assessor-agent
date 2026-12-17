@@ -3,6 +3,7 @@
 |  | Base | Head |
 |---|---|---|
 | Run | baseline | candidate |
+| Provider | llama-cpp | vllm |
 | Model | synthetic-model-a | synthetic-model-b |
 | Server version | llama-server b9000 | not reported |
 | Prompt versions | propose 1.0.0 | propose 1.1.0, repair 1.0.0 |

@@ -24,6 +24,7 @@ export function perfectRun(labels: EvalLabels): EvalRun {
     formatVersion: 1,
     run: {
       label: "perfect",
+      provider: "llama-cpp",
       model: "synthetic-model",
       serverVersion: null,
       promptVersions: { propose: "1.0.0" },
