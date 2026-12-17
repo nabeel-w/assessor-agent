@@ -54,6 +54,21 @@ describe("the seal manifest", () => {
     }
   });
 
+  test("a change the JSON parser ignores is still caught: the text must be as written", async () => {
+    const reformatted = [
+      text.replace("\n", "\t"),
+      text.replace("{\n", "{\r\n"),
+      `${text} `,
+      text.trimEnd(),
+      `${JSON.stringify(JSON.parse(text))}\n`,
+    ];
+    for (const changed of reformatted) {
+      expect(changed).not.toBe(text);
+      expect(await kindOf(changed)).toBe("manifest_malformed");
+      expect(await kindOf(changed, signer.publicKey)).toBe("manifest_malformed");
+    }
+  });
+
   test("a manifest listing one path twice is malformed", async () => {
     const twice = { ...FACTS, files: [FACTS.files[0], FACTS.files[0]] } as ManifestFacts;
     const signed = sealManifestText(unwrap(await signSealManifest(signer, twice)));

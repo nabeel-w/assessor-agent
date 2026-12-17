@@ -65,6 +65,15 @@ describe("checking a sealed pack", () => {
     );
   });
 
+  test("a newline in the manifest turned into a tab is detected", async () => {
+    // fast-check found this one: the JSON reads the same, so only the exact text catches it.
+    const problem = await problemAfter(async (pack) => {
+      const path = join(pack, "manifest.json");
+      await Bun.write(path, (await Bun.file(path).text()).replace("\n", "\t"));
+    });
+    expect(problem).toEqual(expectProblem("manifest_malformed", null));
+  });
+
   test("a file cut short, emptied or extended is detected", async () => {
     const name = "exports/controls-matrix.xlsx";
     for (const edit of [
