@@ -36,7 +36,7 @@ export const selfParseWorkerCommand = (): [string, ...string[]] =>
 /**
  * The real adapters (BUILD-SPEC, Ports and adapters: product code imports an adapter only here):
  * the bundled assets, the OS keychain, SHA-256 from `@aa/crypto`, clack prompts when stdin and stderr are terminals, the
- * process environment, the system clock, this executable as the parse worker and the engagement's configured chat model. Made lazily, per program, so tests that swap every
+ * process environment, the system clock, this executable as the parse worker, the engagement's configured chat model and the Ink review screen on this terminal. Made lazily, per program, so tests that swap every
  * one of them never touch the keychain or the terminal.
  */
 export const productionDeps = (): ProgramDeps => ({
@@ -48,4 +48,9 @@ export const productionDeps = (): ProgramDeps => ({
   digest: sha256Digest,
   parseCommand: selfParseWorkerCommand(),
   chatModel: (engagement, deps) => modelClient(engagement, "chat", deps),
+  reviewTerminal: {
+    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    // Loaded only when the screen opens: Ink must not load in the parse child or any other command.
+    show: async (props) => (await import("@aa/ui")).showReviewScreen(props),
+  },
 });

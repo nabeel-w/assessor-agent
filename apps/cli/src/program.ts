@@ -14,6 +14,7 @@ import { registerMap } from "#src/commands/map.ts";
 import { registerMemory } from "#src/commands/memory.ts";
 import { registerModel } from "#src/commands/model.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
+import { registerReview } from "#src/commands/review.ts";
 import { registerRfi } from "#src/commands/rfi.ts";
 import { registerRules } from "#src/commands/rules.ts";
 import { registerSeal } from "#src/commands/seal.ts";
@@ -24,6 +25,7 @@ import type { Env } from "#src/data-root.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 import type { ModelClient, ModelClientDeps } from "#src/model/client.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
+import type { ReviewTerminal } from "#src/review/run.ts";
 import { VERSION } from "#src/version.ts";
 import { productionDeps } from "#src/wiring.ts";
 
@@ -43,6 +45,8 @@ export interface ProgramDeps {
     engagement: OpenEngagement,
     deps: ModelClientDeps,
   ) => Promise<Result<ModelClient>>;
+  /** Where `aa review` draws its screen; tests script the assessor's key presses. */
+  readonly reviewTerminal: ReviewTerminal;
 }
 
 /** What a command gets: the program's dependencies and where warnings go. */
@@ -74,6 +78,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerMap(program, deps);
   registerGaps(program, deps);
   registerAsk(program, deps);
+  registerReview(program, deps);
   registerRfi(program, deps);
   registerMemory(program, deps);
   registerAudit(program, deps);
