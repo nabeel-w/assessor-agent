@@ -21,6 +21,11 @@ The chat models are examples; the evaluation suite picks the recommended model f
 before each release, and the release notes name it. Choose a model whose licence suits your firm,
 and record which file you used: `aa` audits the model name the server reports for every call.
 
+`aa model defaults` prints the recommendation for each tier, with the prompt version, whether it
+is `recorded` (picked from a real evaluation run) or `provisional` (the starting list above), and
+why. **As of v0.1.0 every tier is provisional:** no real model run has been recorded yet, so no
+chat model is named for the local tiers. See "How the defaults are picked" below.
+
 `aa`'s search index stores Qwen3-Embedding vectors at 512 dimensions. If the
 embedding model or its dimensions change, `aa` refuses vector search until `aa index rebuild`
 re-embeds the evidence. Engagement memory (`aa memory`) needs no rebuild: each `aa memory search`
@@ -128,3 +133,34 @@ wheel set prepared on a connected machine, copy the model folder, and start it w
 Hosted model providers are off by default and refused for OFFICIAL: Sensitive, PROTECTED, SECRET
 and TOP SECRET engagements; this guide covers local servers only. Hosted providers are covered by
 `docs/providers.md` in the repository.
+
+## How the defaults are picked
+
+The recommendations come from one table in the code (`TIER_DEFAULTS` in `packages/core`), which
+`aa model defaults` prints. The tuning loop (`bun run eval:tune`, in the repository) writes the
+results that justify it:
+
+1. It runs the model matrix on the synthetic evaluation pack once per proposal prompt version
+   (`propose@1` today) and records each model's ratio metrics: false "Effective" rate, citation
+   precision and recall, outcome agreement, gap recall, guard failures.
+2. For each tier it keeps the candidates that meet the PRD's targets (false "Effective" under 1%,
+   at least 90% of seeded gaps found, something cited, no "Effective" without a citation) and are
+   not worse than the release in force on false "Effective" rate or citation precision. The best
+   of those (fewest false "Effective", then best citation precision, then best agreement) becomes
+   the tier's default. When none qualifies, a recorded default stays and the release is blocked;
+   a provisional one falls back to rules-only.
+3. A dry run (an offline stand-in model) changes nothing: it only checks the plumbing.
+
+The committed results are in `packages/eval/tuning/results.json` and `results.md`, and a test keeps
+`TIER_DEFAULTS` equal to what they pick. Today they are a dry run, labelled as such.
+
+To record a real run, a maintainer either dispatches the `Evaluation (Gemini)` workflow with
+`kind: tune` (it records the `hosted` tier) or runs, on hardware with the local servers of
+`packages/eval/matrices/local-tiers.json` started and the model names filled in:
+
+```sh
+bun run eval:tune --matrix packages/eval/matrices/local-tiers.json --out packages/eval/tuning --controls all
+```
+
+then copies each tier's picked default into `TIER_DEFAULTS` and commits both, so the test passes.
+

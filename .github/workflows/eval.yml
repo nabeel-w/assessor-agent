@@ -14,6 +14,11 @@
 # - The model and the controls come in as inputs through environment variables, never pasted
 #   into a script, and are checked by the runner's schemas.
 #
+# `kind: tune` runs the tuning loop (P5-T6, `bun run eval:tune`) instead of the plain matrix: the
+# same model once per proposal prompt version, and the default it picks per tier. Its
+# results.json and results.md are what the owner commits to packages/eval/tuning/ to record a
+# real run; the reports hold only the synthetic pack's metrics.
+#
 # The model is Gemini's OpenAI-compatible endpoint through the `gemini` provider of the registry
 # in packages/llm. The default, gemini-3.1-flash-lite, is a stable model that Google's pricing
 # page lists as free of charge on the free tier (checked 16 December 2026). Calls are spaced six
@@ -24,6 +29,11 @@ name: Evaluation (Gemini)
 on:
   workflow_dispatch:
     inputs:
+      kind:
+        description: "What to run: matrix (one report per model) or tune (every prompt version, and the defaults it picks)"
+        type: choice
+        options: [matrix, tune]
+        default: matrix
       model:
         description: Gemini model id, as Google's model list spells it
         type: string
@@ -47,13 +57,14 @@ permissions:
 
 jobs:
   matrix:
-    name: model matrix (Gemini)
+    name: model matrix or tuning (Gemini)
     runs-on: ubuntu-24.04
     environment: runner
     timeout-minutes: 45
     env:
       MODEL: ${{ inputs.model || 'gemini-3.1-flash-lite' }}
       CONTROLS: ${{ inputs.controls || 'subset' }}
+      KIND: ${{ inputs.kind || 'matrix' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,17 +86,17 @@ jobs:
             packages/eval/matrices/gemini.json > "$RUNNER_TEMP/matrix.json"
       # Offline first, with no key: checks the matrix, the pack and the hosted gate.
       - name: dry run
-        run: bun run eval:matrix --matrix "$RUNNER_TEMP/matrix.json" --out "$RUNNER_TEMP/dry-run" --controls "$CONTROLS" --dry-run
+        run: bun run "eval:$KIND" --matrix "$RUNNER_TEMP/matrix.json" --out "$RUNNER_TEMP/dry-run" --controls "$CONTROLS" --dry-run
       - name: run the matrix against Gemini
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: bun run eval:matrix --matrix "$RUNNER_TEMP/matrix.json" --out eval-results --controls "$CONTROLS"
+        run: bun run "eval:$KIND" --matrix "$RUNNER_TEMP/matrix.json" --out eval-results --controls "$CONTROLS"
       # The reports hold only the synthetic pack's paths, quotes and the metrics.
       - name: upload the reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: eval-gemini-${{ github.run_id }}
+          name: eval-gemini-${{ env.KIND }}-${{ github.run_id }}
           path: |
             eval-results/*.json
             eval-results/*.md

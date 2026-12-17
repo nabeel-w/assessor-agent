@@ -7,6 +7,7 @@ export { LABEL_FILES, labelFileTexts, readLabels } from "#src/labels.ts";
 export { comparisonMarkdown } from "#src/markdown/comparison.ts";
 export { matrixMarkdown } from "#src/markdown/matrix.ts";
 export { reportMarkdown } from "#src/markdown/report.ts";
+export { tuningMarkdown } from "#src/markdown/tuning.ts";
 export {
   CONTROL_SUBSET,
   type ControlChoice,
@@ -27,3 +28,5 @@ export {
 } from "#src/runner/run-eval.ts";
 export { parseRun, readRun, scoreRun } from "#src/score.ts";
 export { SMOKE_CONTROLS, smokeScope } from "#src/smoke.ts";
+export { pickDefaults, reasonsAgainst } from "#src/tuning/pick.ts";
+export { runTuning, type TuningOptions } from "#src/tuning/run.ts";

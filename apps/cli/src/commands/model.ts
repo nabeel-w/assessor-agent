@@ -1,4 +1,4 @@
-import { ModelRole, map, ok } from "@aa/core";
+import { ModelRole, map, ok, TIER_DEFAULTS } from "@aa/core";
 import { type Command, Option } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { withEngagement } from "#src/engagement/session.ts";
@@ -12,7 +12,11 @@ import {
   providerOption,
 } from "#src/model/options.ts";
 import { prepareConfig, recordConfig } from "#src/model/record.ts";
-import { renderModelConfigText, renderModelTestText } from "#src/model/render.ts";
+import {
+  renderModelConfigText,
+  renderModelTestText,
+  renderTierDefaultsText,
+} from "#src/model/render.ts";
 import { testChatModel } from "#src/model/test-call.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { writeResult } from "#src/output.ts";
@@ -20,7 +24,8 @@ import type { CommandDeps } from "#src/program.ts";
 
 /**
  * `aa model set | list | test` (Appendix B, Amendment A1): choose, show or try the chat and
- * embeddings models of an engagement. Each unlocks the engagement for the one command. The
+ * embeddings models of an engagement. Each unlocks the engagement for the one command;
+ * `aa model defaults` needs none and shows each hardware tier's recommendation (P5-T6). The
  * configuration is kept only in the sealed audit log (`model.configured`), never in
  * `engagement.toml`; keys only in the OS keychain or a variable named at run time.
  */
@@ -89,5 +94,13 @@ export function registerModel(program: Command, deps: CommandDeps): void {
         testChatModel(opened, deps),
       );
       writeResult(result, options, renderModelTestText);
+    });
+
+  model
+    .command("defaults")
+    .description("show the recommended model and prompt per hardware tier, and why")
+    .option("--json", JSON_HELP)
+    .action((options) => {
+      writeResult(ok(TIER_DEFAULTS), options, renderTierDefaultsText);
     });
 }

@@ -4,6 +4,7 @@ import {
   type ModelEndpoint,
   ModelRole,
   type ModelTestReport,
+  type TierDefault,
 } from "@aa/core";
 
 /** Where the key is found, never the key: an environment variable's name is shown on purpose. */
@@ -40,3 +41,15 @@ export const renderModelConfigText = (report: ModelConfigReport): string =>
 /** `aa model test`. */
 export const renderModelTestText = (report: ModelTestReport): string =>
   `${report.provider} at ${report.host} answered in ${report.latencyMs} ms; model ${report.serverModel ?? `${report.model} (the server named none)`}.\n`;
+
+const defaultLine = (choice: TierDefault): string => {
+  const setup =
+    choice.mode === "rules-only"
+      ? "rules only"
+      : `${choice.model ?? "a model the evaluation passes"} with ${choice.prompt}`;
+  return `  ${choice.tier.padEnd(12)}${setup} (${choice.status}): ${choice.basis}\n`;
+};
+
+/** `aa model defaults`: each hardware tier's recommended setup, chosen by the tuning loop. */
+export const renderTierDefaultsText = (defaults: readonly TierDefault[]): string =>
+  `Recommended setup per hardware tier, as the evaluation suite picked it:\n${defaults.map(defaultLine).join("")}`;

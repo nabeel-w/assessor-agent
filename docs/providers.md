@@ -248,7 +248,7 @@ provider id, the model id, the version the server reported and the prompt versio
 comparison table shows them per entry. `packages/eval/matrices/gemini.json` is the example.
 
 The project's own CI calls only Gemini, from the `Evaluation (Gemini)` workflow (by hand or
-weekly). Every other provider is covered offline, with scripted replies: the egress test in
+weekly; by hand with `kind: tune` it runs the tuning loop of `docs/model-setup.md` instead). Every other provider is covered offline, with scripted replies: the egress test in
 `packages/eval/test/matrix/egress.test.ts` checks that each entry's requests go only to its own
 provider's host over https with its own key, and that an OS engagement sends nothing.
 
