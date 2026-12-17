@@ -2,7 +2,6 @@ import {
   type AaError,
   aaError,
   err,
-  IsmId,
   MAX_SEARCH_HITS,
   MemoryItemId,
   MemoryKind,
@@ -11,7 +10,7 @@ import {
   type Result,
 } from "@aa/core";
 import { parseQuery } from "@aa/search";
-import { type Command, InvalidArgumentError } from "@commander-js/extra-typings";
+import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
 import {
@@ -22,27 +21,13 @@ import {
   renderMemorySearchText,
 } from "#src/memory/render.ts";
 import { runAdd, runDelete, runEdit, runList, runMemorySearch } from "#src/memory/run.ts";
-import { ENGAGEMENT_HELP, JSON_HELP, parseLimit } from "#src/options.ts";
+import { addIsmId, ENGAGEMENT_HELP, JSON_HELP, parsedBy, parseLimit } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
-
-const parsedBy =
-  <T>(schema: { safeParse(value: string): { success: boolean; data?: T } }, expected: string) =>
-  (value: string): T => {
-    const parsed = schema.safeParse(value);
-    if (!parsed.success) throw new InvalidArgumentError(`expected ${expected}`);
-    return parsed.data as T;
-  };
 
 const parseKind = parsedBy(MemoryKind.exclude(["decision"]), "note, style or rfi");
 const parseKindFilter = parsedBy(MemoryKind, "note, decision, style or rfi");
 const parseItemId = parsedBy(MemoryItemId, "a memory item id");
-const parseIsmId = parsedBy(IsmId, "an ISM id such as ISM-1690");
-/** `--control` may be given more than once. */
-const addIsmId = (value: string, previous: IsmId[] | undefined): IsmId[] => [
-  ...(previous ?? []),
-  parseIsmId(value),
-];
 
 const CONTROL_HELP = "an ISM control the item is about, such as ISM-1690 (repeat for more)";
 const TEXT_HELP = "the item's text; without it, aa asks for it at the terminal";

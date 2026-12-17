@@ -15,6 +15,7 @@ import {
 } from "@aa/core";
 import {
   loadRuleInput,
+  type ModelStep,
   type Rule,
   type RuleContext,
   type RuleOutput,
@@ -24,9 +25,10 @@ import {
 import type { OpenEngagement } from "#src/engagement/session.ts";
 
 /**
- * What `aa gaps --rules-only` and `aa rfi` share (P3-T5): the rule context of an open
- * engagement (its pinned ISM release and the chase-list day), a rules-only run of the task's
- * rules over the stored evidence and settings, audited by counts, and the JSON form of an output.
+ * What `aa gaps`, `aa rfi` and `aa map` share (P3-T5, P5-T4): the rule context of an open
+ * engagement (its pinned ISM release and the chase-list day), a run of the task's rules over the
+ * stored evidence and settings and then its model step if any, audited by counts, and the JSON
+ * form of an output.
  */
 
 /** Today's date where the assessor is, the default day of the RFI chase list. */
@@ -63,18 +65,19 @@ export function ruleContext(
 }
 
 /**
- * Runs `rules` rules-only (FR-50) over the engagement's evidence and settings, and records
- * `rules.ran` with counts only.
+ * Runs `rules` over the engagement's evidence and settings, then `model` if given (rules-only
+ * without it, FR-50), and records `rules.ran` with counts only.
  */
-export async function runRulesTask(
+export async function runRulesTask<T = never>(
   opened: OpenEngagement,
   task: RulesTask,
   rules: readonly Rule[],
   context: RuleContext,
-): Promise<Result<TaskRun<never>>> {
+  model?: ModelStep<T>,
+): Promise<Result<TaskRun<T>>> {
   const input = await loadRuleInput(opened.store, context);
   if (!input.ok) return input;
-  const run = await runTask(rules, input.value, { rulesOnly: true });
+  const run = await runTask(rules, input.value, { model, rulesOnly: model === undefined });
   if (!run.ok) return run;
   const outputs = run.value.rules;
   const skipped = outputs.filter((output) => output.skippedFor !== undefined).length;

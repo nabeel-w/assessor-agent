@@ -1,4 +1,5 @@
 import { PromptVersion } from "@aa/core";
+import askFile from "../prompts/ask.md" with { type: "text" };
 import proposeFile from "../prompts/propose.md" with { type: "text" };
 
 /**
@@ -34,3 +35,6 @@ export function parsePrompt(file: string): VersionedPrompt {
 
 /** The proposal prompt: one control, its evidence, memory and rule findings, the tools. */
 export const PROPOSE_PROMPT = parsePrompt(proposeFile);
+
+/** The question prompt of `aa ask`: a question and the evidence spans found for it. */
+export const ASK_PROMPT = parsePrompt(askFile);

@@ -19,10 +19,6 @@ describe("aa gaps --rules-only", () => {
 
   test("runs every rule; one whose settings are not set is skipped and says so", async () => {
     const { aa } = await rulesWorld();
-    const refused = await aa("gaps", "--json");
-    expect(refused.code).toBe(1);
-    expect(jsonErrorCode(refused)).toBe("USER_INVALID_ARGUMENT");
-
     const run = await aa("gaps", "--rules-only", "--as-of", "2026-12-01", "--json");
     expect(run.code).toBe(0);
     const report = gapsReport(run.stdout);
