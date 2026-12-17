@@ -94,7 +94,7 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | Model server (documented, not bundled) | llama.cpp `llama-server` | latest release | MIT | One binary, no daemon, prebuilt for all six; grammar-constrained JSON | Ollama for laptops (Windows arm64 verify); vLLM for Linux GPU servers |
 | PDF | unpdf | 3.1.0 | MIT (PDF.js Apache-2.0) | Positioned text, no native code; always `isEvalSupported: false` | mupdf.js (AGPL) |
 | DOCX read | mammoth | 1.13.1 | BSD-2-Clause | Mature, small | own parser |
-| XLSX read and write | hucre (pinned, fuzzed) | 1.4.0 | MIT | No dependencies; round-trip verified | exceljs (unpatched critical advisory reported, 2023 release), SheetJS npm (frozen 2022) |
+| XLSX read and write | hucre (pinned, fuzzed) | 1.4.0 | MIT | No dependencies; round-trip verified | exceljs (last release 4.4.0, October 2023; unpatched 2026 CVEs, see the note below), SheetJS npm `xlsx` (last npm release 0.18.5, March 2022; unmaintained on npm) |
 | DOCX write | docx | 9.16.2 | MIT | Standard choice |  |
 | Zip | fflate | 0.8.4 | MIT | Streaming, makes zip-bomb caps easy | yauzl |
 | Email | postal-mime (.eml), @kenjiuno/msgreader (.msg) | 4.2.1 / 1.29.0 | MIT-0 / Apache-2.0 | Cheap, pure JavaScript (verify in compiled binary) |  |
@@ -107,6 +107,12 @@ These are final. Coding agents must not add, swap or upgrade a dependency; propo
 | Supply chain (CI only) | `bun audit`, osv-scanner, CycloneDX SBOM from bun.lock via `tools/release` (decision 0003), minisign |  |  | All verify offline | cosign (keyless verify needs the internet) |
 
 **Fallbacks recorded, not installed**: hash-wasm 4.13.0 (Argon2id if Bun's fails on a target), @napi-rs/keyring 2.1.3 (if `Bun.secrets` fails on a target), @opentui/core 0.9.18 (if Ink is too slow on 10,000-row lists), SheetJS community tarball (if hucre fails fuzzing).
+
+**Spreadsheet library check (17 December 2026)**: the code reads and writes XLSX only with hucre 1.4.0 (in `parse`, `export`, `rules` and `eval`); neither `xlsx` nor `exceljs` is in `bun.lock`. Neither alternative should be adopted:
+
+- **exceljs**: every release up to 4.4.0 is affected by CVEs published from August to November 2026 with no upstream fix, most of them triggered by reading a crafted workbook, which is this tool's main use. They include CVE-2026-78207 (prototype pollution via cell notes, CVSS 9.3), CVE-2026-78208 and CVE-2026-128347 (`addImage` path traversal), CVE-2026-128336 and CVE-2026-128337 (prototype pollution on load), and CVE-2026-128338 to CVE-2026-128346 (memory exhaustion, event-loop blocking and temp-file leaks on load). Snyk withdrew CVE-2026-78206 (decompression bomb) as not a vulnerability. Only an unofficial fork, `exceljs-hardened`, carries fixes. As of this date none of these CVEs is in the GitHub-reviewed advisory database, so `bun audit` would not report them. exceljs's own pinned ranges also hold back fixes in its dependencies (`unzipper` GHSA-2756-j7rr-9464, `uuid` GHSA-w5hq-g745-h8pq).
+- **SheetJS npm `xlsx`**: no npm release since 0.18.5 (March 2022). That version has two high advisories, GHSA-4r6h-8v6p-xvw6 (CVE-2023-30533, prototype pollution, fixed in 0.19.3) and GHSA-5pgg-2g8v-p4x9 (CVE-2024-22363, ReDoS, fixed in 0.20.2); SheetJS publishes those fixes only on its own CDN, which is why the fallback above is its tarball and not the npm package.
+- **hucre** 1.4.0 (released 2 December 2026, no dependencies) has no known advisory.
 
 **The full dependency list**, which is the approved-dependency list for the repo:
 
@@ -597,7 +603,7 @@ If you hit a guardrail, stop and report instead of working around it.
 - Choose the assessor adviser and the security owner; both appear in `CODEOWNERS`. *Named 17 December 2026: @nabeel-w holds both roles.*
 - Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161).*
 - Decide whether to fund a self-hosted GPU runner for nightly evaluation.
-- One package fact came from research rather than our own test: the reported critical advisory against exceljs. It does not change the choice (hucre), but confirm it before citing it to anyone.
+- ~~Confirm the reported critical advisory against exceljs.~~ Confirmed on 17 December 2026; see "Spreadsheet library check" under Package decisions.
 
 ## Amendment A1 (15 December 2026): code style and hosted model providers
 
