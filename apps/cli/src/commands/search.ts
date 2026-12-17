@@ -1,22 +1,13 @@
 import { err, MAX_SEARCH_HITS, type Result, type SearchReport } from "@aa/core";
 import { parseQuery } from "@aa/search";
-import { type Command, InvalidArgumentError } from "@commander-js/extra-typings";
+import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
-import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
+import { ENGAGEMENT_HELP, JSON_HELP, parseLimit } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 import { renderSearchText } from "#src/search/render.ts";
 import { runSearch } from "#src/search/run.ts";
-
-/** Parses `--limit <n>`: 1 to `MAX_SEARCH_HITS`. */
-function parseLimit(value: string): number {
-  const limit = Number(value);
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SEARCH_HITS) {
-    throw new InvalidArgumentError(`expected a whole number from 1 to ${MAX_SEARCH_HITS}`);
-  }
-  return limit;
-}
 
 /**
  * `aa search <query...> --engagement <id> [--limit <n>] [--any] [--keyword-only] [--recovery]

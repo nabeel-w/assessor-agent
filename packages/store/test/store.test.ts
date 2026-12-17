@@ -18,6 +18,21 @@ describe("engagement store rows", () => {
     unwrap(await store.close());
   });
 
+  test("update reseals a stored row in place, and is false when there is none", async () => {
+    const { store } = await newStore();
+    const evidence = evidenceRecord();
+    const chunk = chunkRecord(evidence.id);
+    unwrap(await store.insert(EVIDENCE_FILES_TABLE, evidence));
+    unwrap(await store.insert(CHUNKS_TABLE, chunk));
+    const edited = { ...chunk, text: "Patches are applied daily.", page: 4 };
+    expect(unwrap(await store.update(CHUNKS_TABLE, edited))).toBe(true);
+    expect(unwrap(await store.get(CHUNKS_TABLE, chunk.id))).toEqual(edited);
+    expect(unwrap(await store.update(CHUNKS_TABLE, chunkRecord(evidence.id)))).toBe(false);
+    const invalid = { ...edited, tokens: -1 };
+    expect(errorCode(await store.update(CHUNKS_TABLE, invalid))).toBe("USER_INVALID_ARGUMENT");
+    unwrap(await store.close());
+  });
+
   test("a second row with the same id, or a chunk of an unknown file, is USER_CONFLICT", async () => {
     const { store } = await newStore();
     const evidence = evidenceRecord();

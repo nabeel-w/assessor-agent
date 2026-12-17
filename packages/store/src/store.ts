@@ -29,7 +29,7 @@ import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
-import { insertSql, run, selectSealedRows } from "#src/rows.ts";
+import { insertSql, run, selectSealedRows, updateSql } from "#src/rows.ts";
 import { readSealFile, writeSealFile } from "#src/seal-file.ts";
 import { prepareSearchIndex } from "#src/search-backend.ts";
 import { type SearchIndexStore, searchIndexStore } from "#src/search-index.ts";
@@ -66,6 +66,14 @@ export interface EngagementStore {
    * or, on any failure, none.
    */
   insertAll(records: readonly TableRecord[]): Promise<Result<void>>;
+  /**
+   * Validates and seals a record and replaces the stored row with its id, every column sealed
+   * afresh; false when there is no such row.
+   */
+  update<S extends RecordSchema>(
+    table: TableCodec<S>,
+    record: RecordOf<S>,
+  ): Promise<Result<boolean>>;
   /** The record with this id, or null when there is none. */
   get<S extends RecordSchema>(
     table: TableCodec<S>,
@@ -230,6 +238,11 @@ function engagementStore(
           for (const [table, row] of rows) db.query(insertSql(table)).run(row);
         })(),
       );
+    },
+    async update(table, record) {
+      const row = await sealRow(table, record);
+      if (!row.ok) return row;
+      return run(() => db.query(updateSql(table)).run(row.value).changes > 0);
     },
     async get(table, id) {
       if (!isOwnTable(table)) return err(NOT_OUR_TABLE);

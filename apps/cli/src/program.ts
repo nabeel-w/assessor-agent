@@ -8,6 +8,7 @@ import { registerDoctor } from "#src/commands/doctor.ts";
 import { registerIndex } from "#src/commands/index-rebuild.ts";
 import { registerIngest } from "#src/commands/ingest.ts";
 import { registerInit } from "#src/commands/init.ts";
+import { registerMemory } from "#src/commands/memory.ts";
 import { registerModel } from "#src/commands/model.ts";
 import { registerParseWorker } from "#src/commands/parse-worker.ts";
 import { registerSearch } from "#src/commands/search.ts";
@@ -54,6 +55,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerIngest(program, deps);
   registerSearch(program, deps);
   registerIndex(program, deps);
+  registerMemory(program, deps);
   registerAudit(program, deps);
   registerControls(program, deps.assets);
   registerDoctor(program, deps);

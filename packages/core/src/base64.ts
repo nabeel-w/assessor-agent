@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Decoded length of padded base64 text, without decoding it (the text is checked first). */
-const decodedLength = (text: string): number =>
+export const decodedLength = (text: string): number =>
   (text.length / 4) * 3 - (text.endsWith("==") ? 2 : text.endsWith("=") ? 1 : 0);
 
 /**

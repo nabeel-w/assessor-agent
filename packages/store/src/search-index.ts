@@ -1,6 +1,9 @@
 import type { Database } from "bun:sqlite";
 import {
   aaError,
+  BM25_B,
+  BM25_K1,
+  bm25Idf,
   ChunkId,
   type EvidenceFileId,
   err,
@@ -56,10 +59,6 @@ export const MAX_QUERY_TOKENS = 64;
 /** The most hits one query may ask for. */
 export const MAX_QUERY_LIMIT = 1000;
 
-const K1 = 1.2;
-const B = 0.75;
-/** FTS5's floor for the idf of a token in over half the chunks. */
-const MIN_IDF = 1e-6;
 const BLINDED = /^[a-z2-7]{13}$/;
 
 const BAD_QUERY = aaError("USER_INVALID_ARGUMENT", "The search query is not valid");
@@ -117,10 +116,10 @@ function queryFts(db: Database, query: IndexQuery): IndexHit[] {
   return hits(db.query(sql).all({ match, ...page(query), ...filter.params }) as never);
 }
 
-/** bm25's idf as FTS5 computes it, for a token in `df` of `n` chunks. */
-const idf = (n: number, df: number) => Math.max(Math.log((n - df + 0.5) / (df + 0.5)), MIN_IDF);
-
-/** The postings tables: the same bm25 as FTS5, summed in SQL with each token's idf as input. */
+/**
+ * The postings tables: the same bm25 as FTS5 (`bm25Term` in core), summed in SQL with each
+ * token's idf as input.
+ */
 function queryPostings(db: Database, query: IndexQuery): IndexHit[] {
   const corpus = db
     .query("SELECT count(*) AS n, coalesce(sum(length), 0) AS total FROM search_docs")
@@ -134,7 +133,7 @@ function queryPostings(db: Database, query: IndexQuery): IndexHit[] {
   if (found.length === 0 || (query.match === "all" && found.length < query.tokens.length)) {
     return [];
   }
-  const weights = found.map(({ token, df }) => [token, idf(corpus.n, df)]);
+  const weights = found.map(({ token, df }) => [token, bm25Idf(corpus.n, df)]);
   const filter = fileFilter(query);
   const having = query.match === "all" ? "HAVING count(*) = $need" : "";
   const sql = `WITH q (token, idf) AS (
@@ -147,8 +146,8 @@ function queryPostings(db: Database, query: IndexQuery): IndexHit[] {
     ORDER BY round(score, $places) DESC, d.doc LIMIT $limit OFFSET $offset`;
   const params = {
     weights: JSON.stringify(weights),
-    k1: K1,
-    b: B,
+    k1: BM25_K1,
+    b: BM25_B,
     avgdl: corpus.total / corpus.n,
     ...(query.match === "all" ? { need: query.tokens.length } : {}),
     ...page(query),

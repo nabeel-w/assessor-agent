@@ -192,6 +192,9 @@ function callEvent<T extends Observed>(
       ...(result.ok ? result.value.report : NOTHING_REPORTED),
       promptVersion: spec.context?.promptVersion ?? null,
       chunkIds: [...(spec.context?.chunkIds ?? [])],
+      ...(spec.context?.memoryItemIds !== undefined && {
+        memoryItemIds: [...spec.context.memoryItemIds],
+      }),
       repair: spec.repair,
       attempts: settled.attempts,
       requestBytes: meter.requestBytes,

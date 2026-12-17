@@ -22,6 +22,10 @@ export type AssessmentOutcome = z.infer<typeof AssessmentOutcome>;
 export const EvidenceQuality = z.enum(["Excellent", "Good", "Fair", "Poor"]);
 export type EvidenceQuality = z.infer<typeof EvidenceQuality>;
 
+/** What an assessor did with a proposal (BUILD-SPEC Appendix A `Decision`, FR-30). */
+export const DecisionAction = z.enum(["accept", "edit", "reject"]);
+export type DecisionAction = z.infer<typeof DecisionAction>;
+
 /** The deterministic rules of the repetitive work, one per requirement (PRD FR-40 to FR-50). */
 export const RuleId = z.enum([
   "FR-40",
