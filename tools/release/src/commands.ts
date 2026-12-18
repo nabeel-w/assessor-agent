@@ -26,6 +26,7 @@ import {
   licenceTextFile,
   licenceTextsToShip,
 } from "#src/licence-report.ts";
+import { checkPr, notes, prepare } from "#src/release-pr.ts";
 import { buildSbom, formatSbom, SBOM_FILE } from "#src/sbom.ts";
 import { type PackageNotices, packageNotices, THIRD_PARTY_DIR } from "#src/third-party.ts";
 
@@ -185,5 +186,11 @@ export async function run(command: Command): Promise<number> {
     case "version":
       say(readProduct(command.tag).version);
       return 0;
+    case "prepare":
+      return prepare();
+    case "check-pr":
+      return checkPr(command.base);
+    case "notes":
+      return notes();
   }
 }

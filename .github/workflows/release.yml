@@ -2,17 +2,21 @@
 # chain", Testing, evaluation and release). Jobs, owner steps and secrets: docs/release.md.
 #
 # verify -> two clean builds -> reproducible (identical SHA-256) -> hardened-runtime (no secrets)
-# -> on a pushed v* tag only, in the `release` environment: sign (release-sign.yml: sign-macos,
+# -> on a v* tag only, in the `release` environment: sign (release-sign.yml: sign-macos,
 # signed-macos, sign-windows) -> draft (no secrets; the offline bundle, P7-T2) -> offline install
-# check on six platforms with networking blocked -> sign-sums (minisign). Publishes nothing: the
-# draft release is a workflow artefact.
-# Pull requests, manual runs and the nightly run never sign.
+# check on six platforms with networking blocked -> sign-sums (minisign) -> assets (one archive per
+# target attached to the tag's GitHub release, which release-publish.yml made from the changelog).
+# A tag run is a pushed v* tag, or a run on a v* tag that release-publish.yml starts after a
+# release pull request merges into main. Pull requests, the nightly run and manual runs on a
+# branch never sign.
 name: Release
 
 on:
   push:
     tags: ["v*"]
-  # A manual run is an unsigned dry run, whatever ref it is started on.
+  # On a branch, a manual run is an unsigned dry run. On a v* tag it is a tag run: that is how
+  # release-publish.yml starts the build, because a tag it creates with GITHUB_TOKEN starts no
+  # push run.
   workflow_dispatch:
   # Nightly: product changes outside the pull-request paths below can break reproducibility too.
   schedule:
@@ -42,10 +46,11 @@ env:
   # release tarball from github.com/jedisct1/minisign. It is never a project dependency.
   MINISIGN_VERSION: "0.12"
   MINISIGN_SHA256: 9a599b48ba6eb7b1e80f12f36b94ceca7c00b7a5173c95c3efc88d9822957e73
-  # Signing runs only for a pushed v* tag: never for a pull request, a manual run or the nightly
-  # run. The signing jobs also need the `release` environment, which the owner limits to v* tags
-  # with a required reviewer (docs/release.md, Owner setup).
-  SIGNING_EVENT: ${{ github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
+  # Signing runs only on a v* tag, pushed or started by hand or by release-publish.yml: never for
+  # a pull request, the nightly run or a manual run on a branch. The signing jobs also need the
+  # `release` environment, which the owner limits to v* tags with a required reviewer
+  # (docs/release.md, Owner setup).
+  SIGNING_EVENT: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
 
 jobs:
   verify:
@@ -459,3 +464,56 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           overwrite: true
+
+  # Attaches the bundle to the tag's GitHub release: one archive per target, each holding that
+  # target's folder and the shared files beside it (the layout `aa doctor` checks), with the
+  # executable bits set, plus SHA256SUMS and its signature on their own. No checkout and no Bun.
+  # release-publish.yml made the release from the changelog file; a tag pushed by hand has none,
+  # so this job makes a draft for the owner to review and publish.
+  assets:
+    name: attach the bundle to the release
+    needs: [verify, draft, bundle-check, sign-sums]
+    if: >-
+      !cancelled() && needs.verify.outputs.signing == 'true'
+      && needs.bundle-check.result == 'success' && needs.sign-sums.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.draft.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.draft.outputs.name }}
+          path: dist/draft
+      - name: one archive per target
+        run: |
+          set -euo pipefail
+          chmod 755 dist/draft/bun-*/aa 2>/dev/null || true
+          mkdir -p dist/assets
+          shared=()
+          for path in dist/draft/*; do
+            name="$(basename "$path")"
+            case "$name" in bun-*) ;; *) shared+=("$name") ;; esac
+          done
+          for dir in dist/draft/bun-*/; do
+            target="$(basename "$dir")"
+            tar -C dist/draft -czf "dist/assets/assessor-agent-$VERSION-$target.tar.gz" \
+              "$target" "${shared[@]}"
+          done
+          cp dist/draft/SHA256SUMS dist/assets/
+          if [ -f dist/draft/SHA256SUMS.minisig ]; then cp dist/draft/SHA256SUMS.minisig dist/assets/; fi
+          ls -l dist/assets
+      - name: upload to the release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice title=Draft release::$TAG has no release (the tag was pushed by hand); creating a draft to review and publish."
+            gh release create "$TAG" --draft --verify-tag --title "assessor-agent $TAG" \
+              --notes "Built from $TAG. Write the release notes before publishing."
+          fi
+          gh release upload "$TAG" dist/assets/* --clobber
