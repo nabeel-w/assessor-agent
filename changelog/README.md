@@ -35,7 +35,8 @@ There is no default: a file without a `bump` fails the check.
    `apps/cli/package.json` and `bun.lock`, and renames the file `changelog/v<version>.md`.
 3. Merge that into `staging`, then open the pull request from `staging` into `main`.
 
-CI's verify job fails a pull request into `main` unless it adds exactly one such file, named for
+CI's static checks job (part of the required verify check) fails a pull request into `main`
+unless it adds exactly one such file, named for
 the pull request's version, whose bump takes `main`'s version to that version, and the tag does
 not exist yet (`bun run release check-pr --base origin/main` runs the same check locally). After
 the merge, the Publish release workflow tags the merge commit, creates the GitHub release from
