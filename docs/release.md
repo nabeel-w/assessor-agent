@@ -187,12 +187,18 @@ then `sign-sums` after `draft`. Approve only after the checks in Cutting a relea
 2. Secret `MINISIGN_SECRET_KEY`: the whole content of `minisign.key`.
 3. Secret `MINISIGN_PASSWORD`: its password (leave unset for a `-W` key).
 4. Environment variable (not secret) `MINISIGN_PUBLIC_KEY`: the public key line from `minisign.pub` (the second
-   line, starting `RW`). The workflow verifies the new signature with it.
+   line, starting `RW`). The workflow verifies the new signature with it. A secret of the same name
+   is read too, but the public key is not secret, so a variable is the right place.
 5. Publish the public key where users will find it (for example `SECURITY.md`) in a separate pull
    request, and keep `minisign.key` offline.
 
-The workflow passes the password on standard input. This path has not run yet, because no key
-exists; if the first signed run fails at the password prompt, use a `-W` key.
+The workflow passes the password on standard input. Before minisign runs, the sign step checks
+the secret's shape and fails with what to change, never printing any of it: a first line other
+than `untrusted comment: ...`, a key line that is not base64, a public key saved in place of the
+secret key, a key that is not a minisign Ed25519 secret key (minisign's own message for this is
+`Unsupported signature algorithm`, as in the first signed run of v0.1.2), or a password-protected
+key with no `MINISIGN_PASSWORD`. Windows line ends, and a secret holding only the key line, are
+accepted. After fixing the secret, rerun the release with **Run workflow** on the tag.
 
 ### macOS code signing and notarisation
 

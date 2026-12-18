@@ -435,7 +435,9 @@ jobs:
     timeout-minutes: 10
     env:
       HAS_MINISIGN: ${{ secrets.MINISIGN_SECRET_KEY != '' }}
-      MINISIGN_PUBLIC_KEY: ${{ vars.MINISIGN_PUBLIC_KEY }}
+      # A variable (docs/release.md); a secret of the same name is read too, since the public key
+      # is often saved beside the secret key, and verification was then skipped without a word.
+      MINISIGN_PUBLIC_KEY: ${{ vars.MINISIGN_PUBLIC_KEY || secrets.MINISIGN_PUBLIC_KEY }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -461,12 +463,40 @@ jobs:
           MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
           VERSION: ${{ needs.draft.outputs.version }}
+        # The key's shape is checked before minisign reads it, so a secret saved wrongly fails with
+        # what to change (minisign itself says only "Unsupported signature algorithm" or "base64
+        # conversion failed"). The checks read the format bytes and never print any of the key.
         run: |
           set -euo pipefail
           umask 077
           key="$RUNNER_TEMP/minisign.key"
           trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$key"
+          fail() {
+            echo "::error title=MINISIGN_SECRET_KEY::$1 Save the whole content of minisign.key (made by minisign -G, two lines: 'untrusted comment: ...' then the key starting RWR) as the secret; see docs/release.md."
+            exit 1
+          }
+          # Line ends from a Windows editor are dropped; a secret of only the key line gets the
+          # comment line minisign skips.
+          secret="$(printf '%s' "$MINISIGN_SECRET_KEY" | tr -d '\r')"
+          comment="$(printf '%s\n' "$secret" | sed -n 1p)"
+          line="$(printf '%s\n' "$secret" | sed -n 2p | tr -d ' \t')"
+          if [[ "$comment" != "untrusted comment:"* ]]; then
+            [[ -z "$line" ]] || fail "Its first line is not minisign's 'untrusted comment:' line."
+            line="$(printf '%s' "$comment" | tr -d ' \t')"
+            comment="untrusted comment: minisign secret key"
+          fi
+          printf '%s\n%s\n' "$comment" "$line" > "$key"
+          bytes="$(printf '%s' "$line" | base64 -d 2>/dev/null | wc -c | tr -d " ")" || fail "Its key line is not base64."
+          [[ "$bytes" != 42 ]] || fail "It holds a public key (minisign.pub), not the secret key."
+          [[ "$bytes" == 158 ]] || fail "Its key line decodes to $bytes bytes; a minisign secret key has 158."
+          format="$(printf '%s' "$line" | base64 -d | od -An -tx1 -N6 | tr -d ' \n')"
+          [[ "${format:0:4}" == 4564 ]] || fail "It is not an Ed25519 minisign secret key (its algorithm is not 'Ed')."
+          [[ "${format:8:4}" == 4232 ]] || fail "Its checksum algorithm is not minisign's BLAKE2b ('B2')."
+          case "${format:4:4}" in
+            5363) [[ -n "$MINISIGN_PASSWORD" ]] || fail "It is a password-protected key, and the MINISIGN_PASSWORD secret is not set." ;;
+            0000) ;;
+            *) fail "Its key derivation is neither minisign's scrypt ('Sc') nor none (a -W key)." ;;
+          esac
           printf '%s\n' "$MINISIGN_PASSWORD" | "$MINISIGN" -S -s "$key" \
             -m dist/draft/SHA256SUMS -t "assessor-agent ${VERSION} ${GITHUB_SHA}"
       - name: verify the signature
