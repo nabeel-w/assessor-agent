@@ -86,8 +86,8 @@ function fileViolations(file: SourceFile, patterns: readonly BannedPattern[]): V
         add(pattern, use.line);
       }
     }
-    for (const escape of hosts.escapes) {
-      if (pattern.hostEscape?.includes(escape.host)) add(pattern, escape.line);
+    for (const hidden of hosts.escapes) {
+      if (pattern.hostEscape?.includes(hidden.host)) add(pattern, hidden.line);
     }
   }
   return [...found.values()].sort((a, b) => a.line - b.line);

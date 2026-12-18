@@ -8,7 +8,7 @@ import { repoWith, rulesOf } from "./support.ts";
 
 const report = (source: string) => hostApiReport(source, lex(source), extractImports(source));
 const uses = (source: string) => report(source).uses.map((use) => `${use.host}.${use.name}`);
-const escapes = (source: string) => report(source).escapes.map((escape) => escape.host);
+const escapes = (source: string) => report(source).escapes.map((hidden) => hidden.host);
 
 const network = (code: string, path = "packages/ingest/src/planted.ts") =>
   rulesOf(checkNetwork(repoWith({ [path]: code })));
@@ -148,8 +148,6 @@ describe("check:location sees computed keys, aliases and spawning (#106)", () =>
   test("only the network refusal module may hand Bun and globalThis to a helper", () => {
     const code = "pin(globalThis, name); pin(Bun, name);\n";
     expect(location(code, "packages/core/src/offline.ts")).toEqual([]);
-    expect(location(code, "packages/core/src/other.ts")).toEqual([
-      "location/host-escape",
-    ]);
+    expect(location(code, "packages/core/src/other.ts")).toEqual(["location/host-escape"]);
   });
 });

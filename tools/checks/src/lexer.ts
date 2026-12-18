@@ -152,7 +152,10 @@ class Scanner {
     this.emit(true, true);
     while (!this.done) {
       const ch = this.ch;
-      if (ch === "`") return this.emit(true, true);
+      if (ch === "`") {
+        this.emit(true, true);
+        return;
+      }
       if (ch === "$" && this.at(1) === "{") {
         this.emit(true, true);
         this.emit(true, true);
@@ -170,7 +173,10 @@ class Scanner {
     let inClass = false;
     while (!this.done && this.ch !== "\n") {
       const ch = this.ch;
-      if (ch === "/" && !inClass) return this.emit(true, true);
+      if (ch === "/" && !inClass) {
+        this.emit(true, true);
+        return;
+      }
       if (ch === "\\" && this.i + 1 < this.source.length) this.emit(true, false);
       else if (ch === "[") inClass = true;
       else if (ch === "]") inClass = false;

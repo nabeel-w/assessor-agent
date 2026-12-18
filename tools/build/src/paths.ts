@@ -22,7 +22,9 @@ const MAX_LINKS = 40;
 /** The target a dangling symbolic link at `path` names, or undefined if `path` is not a link. */
 function danglingTarget(path: string): string | undefined {
   try {
-    return lstatSync(path).isSymbolicLink() ? resolve(dirname(path), readlinkSync(path)) : undefined;
+    return lstatSync(path).isSymbolicLink()
+      ? resolve(dirname(path), readlinkSync(path))
+      : undefined;
   } catch {
     return undefined;
   }
