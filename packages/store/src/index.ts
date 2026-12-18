@@ -19,6 +19,11 @@ export { listEngagementIds } from "#src/engagement-list.ts";
 export type { StoredExport } from "#src/exports.ts";
 export { isWiderThanPrivate, probeSqlite, type SqliteProbe, widePaths } from "#src/host-check.ts";
 export {
+  type InstanceLock,
+  instanceLockPath,
+  lockEngagementInstance,
+} from "#src/instance-lock.ts";
+export {
   destructionRecordPath,
   type EngagementPaths,
   engagementPaths,
