@@ -5,6 +5,10 @@ import { CANCELLED, nonInteractivePrompter, type Prompter } from "#src/prompt/pr
 /** Prompts draw on stderr, so `--json` output on stdout stays one document. */
 const io = { input: process.stdin, output: process.stderr } as const;
 
+/** The question, with its help on the lines under it. */
+const asked = (message: string, help: string | undefined): string =>
+  help === undefined ? message : `${message}\n${help}`;
+
 const settle = <T>(answer: T): Result<Exclude<T, symbol>> =>
   isCancel(answer) ? err(CANCELLED) : ok(answer as Exclude<T, symbol>);
 
@@ -20,7 +24,7 @@ export function clackPrompter(isTerminal: boolean): Prompter {
       settle(
         await text({
           ...io,
-          message: options.message,
+          message: asked(options.message, options.help),
           ...(options.defaultValue === undefined
             ? {}
             : { defaultValue: options.defaultValue, placeholder: options.defaultValue }),
@@ -33,8 +37,12 @@ export function clackPrompter(isTerminal: boolean): Prompter {
       const picked = settle(
         await select<string>({
           ...io,
-          message: options.message,
-          options: options.choices.map(({ value, label }) => ({ value, label })),
+          message: asked(options.message, options.help),
+          options: options.choices.map(({ value, label, hint }) => ({
+            value,
+            label,
+            ...(hint === undefined ? {} : { hint }),
+          })),
           ...(options.initialValue === undefined ? {} : { initialValue: options.initialValue }),
         }),
       );
@@ -42,12 +50,13 @@ export function clackPrompter(isTerminal: boolean): Prompter {
       const choice = options.choices.find(({ value }) => value === picked.value);
       return choice === undefined ? err(CANCELLED) : ok(choice.value);
     },
-    password: async (options) => settle(await password({ ...io, message: options.message })),
+    password: async (options) =>
+      settle(await password({ ...io, message: asked(options.message, options.help) })),
     confirm: async (options) =>
       settle(
         await confirm({
           ...io,
-          message: options.message,
+          message: asked(options.message, options.help),
           initialValue: options.initialValue ?? true,
         }),
       ),

@@ -1,6 +1,7 @@
 import {
   type AaError,
   ApiKey,
+  ApiKeyEnvVar,
   type ApiKeySource,
   aaError,
   err,
@@ -11,7 +12,22 @@ import {
   type Result,
 } from "@aa/core";
 import { providerProfile } from "@aa/llm";
+import type { Env } from "#src/data-root.ts";
+import {
+  BASE_URL_HELP,
+  KEY_HELP,
+  keyVariableHelp,
+  keyVariableUnset,
+  MODEL_HELP,
+} from "#src/model/explain.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
+
+/** What asking for a model needs: the prompter, the environment the key is read from, warnings. */
+export interface ChoiceDeps {
+  readonly prompter: Prompter;
+  readonly env: Env;
+  readonly warn: (line: string) => void;
+}
 
 /** The options that choose one role's model (`aa model set`, and `aa init` for chat). */
 export interface ModelChoiceOptions {
@@ -39,11 +55,11 @@ const BAD_CHOICE = aaError(
 const given = (
   value: string | undefined,
   prompter: Prompter,
-  message: string,
+  question: { readonly message: string; readonly help?: string },
   missing: AaError,
 ): Promise<Result<string>> => {
   if (value !== undefined) return Promise.resolve(ok(value));
-  return prompter.interactive ? prompter.text({ message }) : Promise.resolve(err(missing));
+  return prompter.interactive ? prompter.text(question) : Promise.resolve(err(missing));
 };
 
 /** The base URL: given, the registry's, or (`openai-compatible`) asked. */
@@ -54,7 +70,8 @@ function baseUrlOf(
 ): Promise<Result<string>> {
   const base = providerProfile(provider).base;
   const fallback = base.kind === "user" ? undefined : base.url;
-  return given(options.baseUrl ?? fallback, prompter, "Base URL", needs("--base-url"));
+  const question = { message: "Base URL", help: BASE_URL_HELP };
+  return given(options.baseUrl ?? fallback, prompter, question, needs("--base-url"));
 }
 
 interface KeyAnswer {
@@ -64,11 +81,27 @@ interface KeyAnswer {
 
 type KeyWay = "env" | "keychain" | "none";
 
+/** Why a typed variable name is refused, or undefined to accept it. */
+const variableProblem = (name: string): string | undefined =>
+  ApiKeyEnvVar.safeParse(name.trim()).error?.issues[0]?.message;
+
+/** The variable that holds the key, typed, with the provider's usual one offered. */
+function variableOf(usual: string | null, prompter: Prompter): Promise<Result<string>> {
+  const shown = usual ?? "MY_PROVIDER_API_KEY";
+  return prompter.text({
+    message: "Name of the environment variable that holds the key",
+    help: keyVariableHelp(shown),
+    ...(usual !== null && { defaultValue: usual }),
+    validate: variableProblem,
+  });
+}
+
 /**
  * Where the key is found. `--key-env` names the variable. A local server needs none. Otherwise,
- * at a terminal, the assessor picks the provider's usual variable (or names one), or types the
- * key for the OS keychain (masked, never echoed); with no terminal, the provider's usual variable,
- * or none for `openai-compatible`. The key itself is never an option, so it is not in shell history.
+ * at a terminal, the assessor picks an environment variable (the provider's usual one offered,
+ * any other typed) or types the key for the OS keychain (masked, never echoed); with no
+ * terminal, the provider's usual variable, or none for `openai-compatible`. The key itself is
+ * never an option, so it is not in shell history.
  */
 async function keyOf(
   provider: ModelProvider,
@@ -76,25 +109,27 @@ async function keyOf(
   prompter: Prompter,
 ): Promise<Result<KeyAnswer>> {
   const env = (variable: string) =>
-    ({ source: { from: "env", variable }, typedKey: null }) as KeyAnswer;
+    ({ source: { from: "env", variable: variable.trim() }, typedKey: null }) as KeyAnswer;
   if (options.keyEnv !== undefined) return ok(env(options.keyEnv));
   const profile = providerProfile(provider);
   const none: KeyAnswer = { source: { from: "none" }, typedKey: null };
   if (profile.base.kind === "default") return ok(none);
   const usual = profile.keyVariable;
   if (!prompter.interactive) return ok(usual === null ? none : env(usual));
-  const choices: { value: KeyWay; label: string }[] = [
-    { value: "env", label: `an environment variable${usual === null ? "" : ` (${usual})`}` },
-    { value: "keychain", label: "the OS keychain (type the key now)" },
+  const choices: { value: KeyWay; label: string; hint: string }[] = [
+    {
+      value: "env",
+      label: `an environment variable${usual === null ? "" : ` (${usual})`}`,
+      hint: "read each time aa calls the model",
+    },
+    { value: "keychain", label: "the OS keychain", hint: "type the key now; it is kept there" },
   ];
-  if (usual === null) choices.push({ value: "none", label: "no key" });
-  const way = await prompter.select({ message: "Where is the API key?", choices });
+  if (usual === null)
+    choices.push({ value: "none", label: "no key", hint: "the server needs none" });
+  const way = await prompter.select({ message: "Where is the API key?", help: KEY_HELP, choices });
   if (!way.ok) return way;
   if (way.value === "none") return ok(none);
-  if (way.value === "env") {
-    const variable = await given(usual ?? undefined, prompter, "Variable name", needs("--key-env"));
-    return map(variable, env);
-  }
+  if (way.value === "env") return map(await variableOf(usual, prompter), env);
   const typed = await prompter.password({ message: "API key (stored in the OS keychain)" });
   if (!typed.ok) return typed;
   return map(ApiKey.from(typed.value.trim()), (key) => ({
@@ -106,16 +141,20 @@ async function keyOf(
 /**
  * One role's endpoint for `provider`, from the options and, at a terminal, the questions they
  * leave open: base URL (the registry's unless `openai-compatible`), model name, key source. The
- * caller checks the whole configuration (`checkConfig`) before anything is stored.
+ * caller checks the whole configuration (`checkConfig`) before anything is stored. A key
+ * variable that is not set where aa runs now is warned about, so the first model call does not
+ * fail without saying why.
  */
 export async function askModelChoice(
   provider: ModelProvider,
   options: ModelChoiceOptions,
-  prompter: Prompter,
+  deps: ChoiceDeps,
 ): Promise<Result<ModelChoice>> {
+  const { prompter } = deps;
   const baseUrl = await baseUrlOf(provider, options, prompter);
   if (!baseUrl.ok) return baseUrl;
-  const model = await given(options.model, prompter, "Model name", needs("--model"));
+  const question = { message: "Model name", help: MODEL_HELP };
+  const model = await given(options.model, prompter, question, needs("--model"));
   if (!model.ok) return model;
   const key = await keyOf(provider, options, prompter);
   if (!key.ok) return key;
@@ -125,7 +164,9 @@ export async function askModelChoice(
     model: model.value.trim(),
     apiKey: key.value.source,
   });
-  return endpoint.success
-    ? ok({ endpoint: endpoint.data, typedKey: key.value.typedKey })
-    : err(BAD_CHOICE);
+  if (!endpoint.success) return err(BAD_CHOICE);
+  const { apiKey } = endpoint.data;
+  if (apiKey.from === "env" && !deps.env[apiKey.variable])
+    deps.warn(keyVariableUnset(apiKey.variable));
+  return ok({ endpoint: endpoint.data, typedKey: key.value.typedKey });
 }

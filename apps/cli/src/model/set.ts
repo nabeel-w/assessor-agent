@@ -30,7 +30,7 @@ export async function setModel(
   deps: CommandDeps,
   request: ModelSetRequest,
 ): Promise<Result<ModelConfigReport>> {
-  const choice = await askModelChoice(request.provider, request.options, deps.prompter);
+  const choice = await askModelChoice(request.provider, request.options, deps);
   if (!choice.ok) return choice;
   const prepared = prepareConfig(
     activeConfig(opened.log).config,

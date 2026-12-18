@@ -148,6 +148,45 @@ describe("the prompter of the app", () => {
   });
 });
 
+describe("the setup questions' explanations in the app", () => {
+  test("help shows under the question, choices keep their hints, a warning stays one", async () => {
+    const store = createShellStore();
+    const prompter = tuiPrompter(store);
+    const named = prompter.text({
+      message: "Engagement name",
+      help: "A label you will recognise.",
+    });
+    expect(store.get().dialog).toMatchObject({
+      title: "Engagement name",
+      message: "A label you will recognise.",
+    });
+    store.answer(store.get().dialog?.id ?? 0, { ok: true, value: "Synthetic" });
+    await named;
+
+    const choices = [{ value: "NC", label: "NC: NON-CLASSIFIED", hint: "local or hosted" }];
+    const picked = prompter.select({ message: "System classification", help: "Why.", choices });
+    expect(store.get().dialog).toMatchObject({ message: "Why.", choices });
+    store.answer(store.get().dialog?.id ?? 0, { ok: true, value: "NC" });
+    expect(await picked).toEqual({ ok: true, value: "NC" });
+
+    const allowed = prompter.confirm({
+      message: "Allow the hosted service?",
+      help: "Excerpts would be sent.",
+      initialValue: false,
+      danger: true,
+    });
+    expect(store.get().dialog).toMatchObject({
+      kind: "confirm",
+      title: "Allow the hosted service?",
+      message: "Excerpts would be sent.",
+      initial: false,
+      danger: true,
+    });
+    store.answer(store.get().dialog?.id ?? 0, { ok: true, value: false });
+    expect(await allowed).toEqual({ ok: true, value: false });
+  });
+});
+
 describe("the work runner", () => {
   test("shows the stages and progress, then clears the busy view", async () => {
     const store = createShellStore();

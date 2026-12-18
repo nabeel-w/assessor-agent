@@ -3,7 +3,7 @@ import { bundledVersions } from "@aa/controls";
 import {
   type AaError,
   aaError,
-  Classification,
+  type Classification,
   Engagement,
   err,
   IsmVersion,
@@ -14,6 +14,14 @@ import {
 import { checkHostedEndpoint, classifyEndpoint } from "@aa/llm";
 import type { InitAnswers } from "#src/engagement/create.ts";
 import { readPassphrase, type SecretDeps } from "#src/engagement/secrets.ts";
+import {
+  CLASSIFICATION_CHOICES,
+  CLASSIFICATION_HELP,
+  ENDPOINT_HELP,
+  ISM_HELP,
+  NAME_HELP,
+  RECOVERY_HELP,
+} from "#src/engagement/wizard-help.ts";
 import { askInitModel, type InitModelOptions } from "#src/model/init-choice.ts";
 
 /** The local model server the wizard offers first: llama.cpp's `llama-server` on its own port. */
@@ -62,7 +70,11 @@ async function askName(options: InitOptions, deps: WizardDeps): Promise<Result<s
     options.name,
     deps,
     () =>
-      deps.prompter.text({ message: "Engagement name (kept encrypted)", validate: nameProblem }),
+      deps.prompter.text({
+        message: "Engagement name (kept encrypted)",
+        help: NAME_HELP,
+        validate: nameProblem,
+      }),
     err(needs("--name")),
   );
   if (!name.ok) return name;
@@ -95,8 +107,17 @@ async function askIsmVersion(options: InitOptions, deps: WizardDeps): Promise<Re
   }));
   const ask = (): Promise<Result<string>> =>
     newest === undefined
-      ? deps.prompter.text({ message: "ISM release to pin (YYYY.MM)", validate: ismProblem })
-      : deps.prompter.select({ message: "ISM release to pin", choices, initialValue: newest });
+      ? deps.prompter.text({
+          message: "ISM release to pin (YYYY.MM)",
+          help: ISM_HELP,
+          validate: ismProblem,
+        })
+      : deps.prompter.select({
+          message: "ISM release to pin",
+          help: ISM_HELP,
+          choices,
+          initialValue: newest,
+        });
   const picked = await answer<string>(
     options.ism,
     deps,
@@ -149,7 +170,12 @@ async function askEndpoint(
   const text = await answer(
     options.endpoint,
     deps,
-    () => deps.prompter.text({ message: "Model server base URL", defaultValue: DEFAULT_ENDPOINT }),
+    () =>
+      deps.prompter.text({
+        message: "Model server base URL",
+        help: ENDPOINT_HELP,
+        defaultValue: DEFAULT_ENDPOINT,
+      }),
     ok(DEFAULT_ENDPOINT),
   );
   if (!text.ok) return text;
@@ -181,7 +207,8 @@ export async function askInitAnswers(
     () =>
       deps.prompter.select({
         message: "System classification",
-        choices: Classification.options.map((value) => ({ value, label: value })),
+        help: CLASSIFICATION_HELP,
+        choices: CLASSIFICATION_CHOICES,
       }),
     err(needs("--class")),
   );
@@ -201,7 +228,8 @@ export async function askInitAnswers(
   const recovery = await answer(
     options.recovery ? undefined : false,
     deps,
-    () => deps.prompter.confirm({ message: "Make a recovery key (recommended)?" }),
+    () =>
+      deps.prompter.confirm({ message: "Make a recovery key (recommended)?", help: RECOVERY_HELP }),
     ok(true),
   );
   if (!recovery.ok) return recovery;

@@ -21,7 +21,7 @@ Answers are not streamed word by word. The model's answer is shown only after ev
 
 ## Opening an engagement
 
-The first screen lists your engagements, newest first. Choose one and type its passphrase (or let the keychain unlock it), or choose **Create an engagement** to run the same steps as `aa init`. From there the same engagement stays open until you lock it, switch, quit, or the idle lock fires.
+The first screen lists your engagements, newest first. Choose one and type its passphrase (or let the keychain unlock it), or choose **New engagement…** to run the same steps as `aa init`. Each question explains itself under it: what the classification decides, which ISM release to pin, where the model runs. On a non-classified (NC) engagement the chat model can be a hosted provider: the app asks for your yes first (the same as `--allow-hosted`, recorded in the audit log), then where the API key is (an environment variable you name, read each time a model is called, or the OS keychain), and offers the same provider for search embeddings. If the variable is not set in the shell you started `aa` from, the app says so before the engagement is made. From there the same engagement stays open until you lock it, switch, quit, or the idle lock fires.
 
 ## Commands
 

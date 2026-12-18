@@ -11,6 +11,7 @@ import {
 import type { OpenAI } from "openai/client";
 import { z } from "zod";
 import type { Observed } from "#src/call.ts";
+import { ReplyShapeError } from "#src/failure.ts";
 
 /**
  * The OpenAI `/v1/embeddings` wire format: the request for an `EmbedRequest`, and the reply
@@ -37,12 +38,17 @@ export function checkEmbedRequest(request: EmbedRequest): Result<void> {
   return valid ? ok(undefined) : err(BAD_TEXTS);
 }
 
+/**
+ * The reply as servers send it. `model` and `usage` may be missing (Gemini's OpenAI-compatible
+ * endpoint sends neither), and so may `index`: the vectors are then taken in the order they came,
+ * which is the order of the texts.
+ */
 const WireEmbeddings = z.object({
-  model: z.unknown(),
+  model: z.unknown().optional(),
   data: z
     .array(
       z.object({
-        index: z.int().nonnegative(),
+        index: z.int().nonnegative().optional(),
         embedding: z.array(z.number().refine(Number.isFinite)).min(1).max(MAX_EMBEDDING_LENGTH),
       }),
     )
@@ -51,17 +57,23 @@ const WireEmbeddings = z.object({
 });
 type WireEmbeddings = z.infer<typeof WireEmbeddings>;
 
-/** One vector per text, in the request's order, all of one length; else null. */
-function orderedVectors(wire: WireEmbeddings, count: number): Float32Array[] | null {
-  if (wire.data.length !== count) return null;
+/** One vector per text, in the request's order, all of one length; else throws why not. */
+function orderedVectors(wire: WireEmbeddings, count: number): Float32Array[] {
+  if (wire.data.length !== count) {
+    throw new ReplyShapeError(`${wire.data.length} embeddings came back for ${count} texts`);
+  }
   const vectors = new Array<Float32Array | undefined>(count);
-  for (const { index, embedding } of wire.data) {
-    if (index >= count || vectors[index] !== undefined) return null;
+  for (const [position, { index = position, embedding }] of wire.data.entries()) {
+    if (index >= count || vectors[index] !== undefined) {
+      throw new ReplyShapeError("an embedding index is repeated or out of range");
+    }
     vectors[index] = Float32Array.from(embedding);
   }
   const length = vectors[0]?.length;
-  const complete = vectors.every((vector) => vector !== undefined && vector.length === length);
-  return complete ? (vectors as Float32Array[]) : null;
+  if (!vectors.every((vector) => vector !== undefined && vector.length === length)) {
+    throw new ReplyShapeError("the embeddings are not all of one length");
+  }
+  return vectors as Float32Array[];
 }
 
 export interface Embedded extends Observed {
@@ -71,7 +83,7 @@ export interface Embedded extends Observed {
 /**
  * One embeddings attempt. Floats are asked for explicitly (the openai client otherwise asks for
  * base64 and decodes it itself). A reply that is not one finite vector per text, all of one
- * length, throws, so the call records it as `invalid_reply`.
+ * length, throws why, so the call records it as `invalid_reply` and its error says what was wrong.
  */
 export async function embedAttempt(
   client: OpenAI,
@@ -85,7 +97,6 @@ export async function embedAttempt(
   );
   const wire = WireEmbeddings.parse(raw);
   const vectors = orderedVectors(wire, texts.length);
-  if (vectors === null) throw new TypeError("the embeddings do not match the texts");
   const serverModel = ModelServerText.safeParse(wire.model).data ?? null;
   const promptTokens = wire.usage?.prompt_tokens ?? null;
   return {
