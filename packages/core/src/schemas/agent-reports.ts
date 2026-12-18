@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AaErrorJson } from "#src/errors.ts";
 import { EngagementId } from "#src/ids.ts";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { Proposal } from "#src/schemas/agent.ts";
@@ -52,6 +53,8 @@ const answerFields = {
   spans: Count,
   model: ModelName,
   promptVersion: PromptVersion,
+  /** Only for `failed`: the model call's error, as its code and fixed message. */
+  error: AaErrorJson.optional(),
 };
 
 /** What `answerQuestion` in `@aa/agent` gives. */

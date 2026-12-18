@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { aaError, ok } from "@aa/core";
+import { aaError, type KeyStorePort, ok, type SupportReport } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { detectLibc } from "#src/doctor/libc.ts";
@@ -14,6 +14,20 @@ import { VERSION } from "#src/version.ts";
 
 const OUT_EXISTS = aaError("USER_CONFLICT", "--out names a file that already exists");
 const OUT_FAILED = aaError("INTERNAL_IO", "could not write the --out file");
+
+/** The issue report: versions, platform, offline doctor statuses and redacted crash reports. */
+export async function prepareSupportReport(
+  dataRoot: string,
+  keyStore: KeyStorePort,
+): Promise<SupportReport> {
+  const doctor = await runDoctor({ offline: true, keyStore, dataRoot });
+  return buildSupportReport({
+    host: processHost(VERSION),
+    libc: detectLibc(process.platform),
+    checks: doctor.checks,
+    crashes: readCrashReports(dataRoot),
+  });
+}
 
 /**
  * `aa support [--out <path>] [--json] [--data-dir <path>]` (P7-T3, SR-2): prepares an issue
@@ -30,13 +44,7 @@ export function registerSupport(program: Command, deps: CommandDeps): void {
     .option("--data-dir <path>", DATA_DIR_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, process.env);
-      const doctor = await runDoctor({ offline: true, keyStore: deps.keyStore, dataRoot });
-      const report = buildSupportReport({
-        host: processHost(VERSION),
-        libc: detectLibc(process.platform),
-        checks: doctor.checks,
-        crashes: readCrashReports(dataRoot),
-      });
+      const report = await prepareSupportReport(dataRoot, deps.keyStore);
       if (options.out === undefined) {
         writeResult(ok(report), options, renderSupportMarkdown);
         return;

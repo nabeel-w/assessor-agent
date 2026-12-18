@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { PROPOSE_PROMPT, type VersionedPrompt } from "@aa/agent";
 import { normaliseQuote, PromptVersion, TIER_DEFAULTS, TuningResult } from "@aa/core";
-import { completion, localEndpoint, type MockModelServer, mockModelServer } from "@aa/llm/testing";
+import {
+  completion,
+  localEndpoint,
+  type MockModelServer,
+  mockModelServer,
+  status,
+} from "@aa/llm/testing";
 import { errorCode, unwrap } from "@aa/store/testing";
 import { readLabels } from "#src/labels.ts";
 import { tuningMarkdown } from "#src/markdown/tuning.ts";
@@ -127,6 +133,18 @@ describe("runTuning", () => {
     expect(markdown).toContain("laptop propose@1: false-effective-over-target");
     expect(markdown).not.toContain("Dry run");
   }, 60_000);
+
+  test("an entry whose every model call failed is an error with the first reason", async () => {
+    server = mockModelServer();
+    server.script(...Array.from({ length: 40 }, () => status(404)));
+    const matrix = matrixOf(false, entry("laptop", localEndpoint(server.baseUrl)));
+    const failed = await runTuning({ matrix, prompts: [PROPOSE_PROMPT], env: {} });
+    expect(failed.ok ? undefined : failed.error).toEqual({
+      code: "USER_NOT_FOUND",
+      message:
+        "Every control failed for laptop; the first reason: The model provider does not serve this model or path (HTTP 404); check the model name",
+    });
+  });
 
   test("no prompt version is refused", async () => {
     const matrix = matrixOf(false, entry("laptop", localEndpoint("http://127.0.0.1:9/v1")));

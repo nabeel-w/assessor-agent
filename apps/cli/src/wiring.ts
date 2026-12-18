@@ -54,4 +54,8 @@ export const productionDeps = (): ProgramDeps => ({
     // Loaded only when the screen opens: Ink must not load in the parse child or any other command.
     show: async (props) => (await import("@aa/ui")).showReviewScreen(props),
   },
+  appTerminal: {
+    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
+    show: async (props) => (await import("@aa/ui")).showShell(props),
+  },
 });

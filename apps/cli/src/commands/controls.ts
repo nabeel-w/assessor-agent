@@ -14,13 +14,13 @@ import { ENGAGEMENT_HELP, JSON_HELP, parseIsmVersion } from "#src/options.ts";
 import { writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 
-function parseIsmId(value: string) {
+export function parseIsmId(value: string) {
   const id = normaliseIsmId(value);
   if (id === undefined) throw new InvalidArgumentError("expected an ISM id such as ISM-1507");
   return id;
 }
 
-function parseReason(value: string) {
+export function parseReason(value: string) {
   const reason = ScopeReason.safeParse(value);
   if (!reason.success) throw new InvalidArgumentError("expected one line of up to 2000 characters");
   return reason.data;

@@ -1,4 +1,4 @@
-import { Classification, EXIT_CODE, err, ok, type Result } from "@aa/core";
+import { Classification, EXIT_CODE, err, type IngestReport, ok, type Result } from "@aa/core";
 import { checkEvidencePath, checkIngestOptions, ingestEvidence, sandboxParser } from "@aa/ingest";
 import { mediaTypeForName } from "@aa/parse";
 import { openKeywordIndex } from "@aa/search";
@@ -30,10 +30,47 @@ function progressLine(enabled: boolean) {
  * Adds the chunks just stored to the keyword index (BUILD-SPEC: the index is built during
  * `aa ingest`). A run stopped with Ctrl-C leaves them for the next ingest or search to index.
  */
-async function indexChunks(opened: OpenEngagement): Promise<Result<void>> {
+export async function indexChunks(opened: OpenEngagement): Promise<Result<void>> {
   const index = await openKeywordIndex(opened.store, opened.session);
   const synced = index.ok ? await index.value.sync() : index;
   return synced.ok ? ok(undefined) : synced;
+}
+
+/** What one ingest takes: the path and options of `aa ingest`, a stop signal and a progress sink. */
+export interface IngestRequest {
+  readonly path: string;
+  readonly label: Classification | undefined;
+  readonly suppliedBy: string | undefined;
+  readonly includeHidden: boolean;
+  readonly signal: AbortSignal;
+  readonly onProgress: (done: number, total: number) => void;
+}
+
+/**
+ * Takes the evidence at `request.path` into the open engagement and, unless stopped, adds the new
+ * chunks to the keyword index; a failed index step is the result.
+ */
+export async function ingestInto(
+  opened: OpenEngagement,
+  deps: CommandDeps,
+  request: IngestRequest,
+): Promise<Result<IngestReport>> {
+  const ingested = await ingestEvidence({
+    store: opened.store,
+    log: opened.log,
+    path: request.path,
+    parse: sandboxParser({ command: deps.parseCommand }),
+    claimMediaType: mediaTypeForName,
+    label: request.label,
+    suppliedBy: request.suppliedBy,
+    includeHidden: request.includeHidden,
+    clock: deps.clock,
+    signal: request.signal,
+    onProgress: ({ done, total }) => request.onProgress(done, total),
+  });
+  if (!ingested.ok || request.signal.aborted) return ingested;
+  const indexed = await indexChunks(opened);
+  return indexed.ok ? ingested : indexed;
 }
 
 /**
@@ -103,27 +140,18 @@ export function registerIngest(program: Command, deps: CommandDeps): void {
       };
       process.on("SIGINT", onInterrupt);
       const progress = progressLine(process.stderr.isTTY === true && options.json !== true);
-      const ingested = await ingestEvidence({
-        store: opened.value.store,
-        log: opened.value.log,
+      const ingested = await ingestInto(opened.value, deps, {
         path,
-        parse: sandboxParser({ command: deps.parseCommand }),
-        claimMediaType: mediaTypeForName,
         label: options.label,
         suppliedBy: options.from,
-        includeHidden: options.includeHidden,
-        clock: deps.clock,
+        includeHidden: options.includeHidden === true,
         signal: stop.signal,
-        onProgress: ({ done, total }) => progress.show(done, total),
+        onProgress: (done, total) => progress.show(done, total),
       });
       progress.clear();
-      const indexed =
-        ingested.ok && !stop.signal.aborted ? await indexChunks(opened.value) : ok(undefined);
       process.off("SIGINT", onInterrupt);
       const closed = await closeEngagement(opened.value, "exit");
-      const failed = [indexed, closed].find((step) => !step.ok);
-      const report =
-        ingested.ok && failed !== undefined && !failed.ok ? err(failed.error) : ingested;
+      const report = ingested.ok && !closed.ok ? err(closed.error) : ingested;
       writeResult(report, options, renderIngestText);
       if (report.ok && (!report.value.complete || notStored(report.value) > 0)) {
         process.exitCode = EXIT_CODE.user;

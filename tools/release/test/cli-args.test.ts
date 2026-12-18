@@ -83,3 +83,24 @@ describe("usage text", () => {
     expect(unknown.ok ? "" : unknown.message).toStartWith("unknown target: bun-freebsd-x64\n");
   });
 });
+
+describe("release pull request commands", () => {
+  test("prepare, notes and check-pr", () => {
+    expect(parseCommand(["prepare"])).toEqual({ ok: true, command: { name: "prepare" } });
+    expect(parseCommand(["notes"])).toEqual({ ok: true, command: { name: "notes" } });
+    expect(parseCommand(["check-pr", "--base", "origin/main"])).toEqual({
+      ok: true,
+      command: { name: "check-pr", base: "origin/main" },
+    });
+  });
+
+  test.each([
+    [["prepare", "minor"]],
+    [["notes", "--version", "1.0.0"]],
+    [["check-pr"]],
+    [["check-pr", "--base"]],
+    [["check-pr", "--base", "origin/main", "extra"]],
+  ])("refuses %j", (argv) => {
+    expect(parseCommand(argv).ok).toBe(false);
+  });
+});

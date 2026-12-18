@@ -1,9 +1,9 @@
-# Signing jobs of the release pipeline (task P7-T1), called by release.yml only on a pushed v* tag
-# whose verify and reproducible jobs passed. Jobs, owner steps and secrets: docs/release.md.
+# Signing jobs of the release pipeline (task P7-T1), called by release.yml only on a v* tag run
+# (pushed, or started on the tag) whose verify and reproducible jobs passed. Jobs, owner steps and secrets: docs/release.md.
 #
 # Every job that reads a secret has `environment: release`, which holds the secrets and which the
 # owner limits to v* tags with a required reviewer; each such job also repeats release.yml's
-# pushed-v*-tag test. signed-macos reads no secrets. No expression is used inside a run script:
+# v*-tag test. signed-macos reads no secrets. No expression is used inside a run script:
 # values reach scripts through env.
 name: Release signing
 
@@ -16,7 +16,7 @@ permissions:
 jobs:
   sign-macos:
     name: sign and notarise (macOS)
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     environment: release
     runs-on: macos-15
     timeout-minutes: 45
@@ -159,7 +159,7 @@ jobs:
 
   sign-windows:
     name: sign (Windows Authenticode)
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     environment: release
     runs-on: windows-2025
     timeout-minutes: 20

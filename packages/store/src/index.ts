@@ -15,6 +15,7 @@ export {
   writeDestructionRecord,
   writeManifest,
 } from "#src/engagement-files.ts";
+export { listEngagementIds } from "#src/engagement-list.ts";
 export type { StoredExport } from "#src/exports.ts";
 export { isWiderThanPrivate, probeSqlite, type SqliteProbe, widePaths } from "#src/host-check.ts";
 export {

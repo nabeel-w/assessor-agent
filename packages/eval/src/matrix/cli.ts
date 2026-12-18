@@ -15,6 +15,7 @@ import {
 import type { Environment } from "@aa/llm";
 import { matrixMarkdown } from "#src/markdown/matrix.ts";
 import { reportMarkdown } from "#src/markdown/report.ts";
+import { everyControlFailed, failureText } from "#src/matrix/failures.ts";
 import {
   type ControlChoice,
   type MatrixOptions,
@@ -143,8 +144,9 @@ export async function main(argv: readonly string[], io: CliIo): Promise<number> 
   if (!matrix.ok) return fail(matrix.error);
   const output = await runMatrix(matrixOptions(args.value, matrix.value, io.env));
   if (!output.ok) return fail(output.error);
-  io.stdout(await writeOutputs(args.value.out, output.value));
-  return 0;
+  io.stdout((await writeOutputs(args.value.out, output.value)) + failureText(output.value));
+  const failed = everyControlFailed(output.value);
+  return failed === undefined ? 0 : fail(failed);
 }
 
 if (import.meta.main) {

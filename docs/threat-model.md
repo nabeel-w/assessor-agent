@@ -425,6 +425,16 @@ opens any surviving copy of the data. `aa destroy` says so when it finishes.
   with no key (`AA_IDLE_LOCK_MINUTES`, 1 to 1,440): it records `engagement.locked` with reason
   `idle`, closes the store, drops DK and every derived key, and closes the screen; a decision
   tried after that is refused (`apps/cli/src/engagement/idle.ts`, `review/run.ts`).
+- **The interactive app (`aa tui`, P12, #181).** The app keeps one engagement open for the
+  session, behind the same idle lock as the review screen (any key resets it; work already
+  running finishes first), and locks it on quit, lock or switch, each recorded as
+  `engagement.locked`. The conversation, question history, answers and command output are held
+  in memory only and drawn on the terminal's alternate screen, so they are not written to disk or
+  left in the scrollback; Ctrl-L and quitting drop them. Passphrases are typed
+  into masked fields. Every action calls the same code as its `aa` command, so the hosted gate
+  (section 5.6), the audit records and the review-only outcomes are unchanged; the model picker
+  ends in `aa model set`'s own code and asks before any hosted endpoint (`apps/cli/src/tui`,
+  decision 0004).
 - **Keychain check (P6-T4).** `aa doctor` reads one unused keychain entry and writes nothing. No
   keychain is the documented headless fallback on Linux and a failed check on macOS and
   Windows.

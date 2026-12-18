@@ -14,7 +14,7 @@ const NOT_CONFIGURED = aaError(
 );
 
 /** Re-embeds every chunk with the configured embeddings model, and records `index.rebuilt`. */
-async function rebuild(
+export async function rebuildIndex(
   opened: OpenEngagement,
   deps: ModelClientDeps,
 ): Promise<Result<IndexRebuildReport>> {
@@ -33,7 +33,7 @@ async function rebuild(
     : audited;
 }
 
-const renderRebuildText = (report: IndexRebuildReport): string =>
+export const renderRebuildText = (report: IndexRebuildReport): string =>
   `Rebuilt the vector index of engagement ${report.engagementId}: embedded ${report.embedded} chunks.\n`;
 
 /**
@@ -54,7 +54,7 @@ export function registerIndex(program: Command, deps: CommandDeps): void {
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
-        rebuild(opened, deps),
+        rebuildIndex(opened, deps),
       );
       writeResult(result, options, renderRebuildText);
     });

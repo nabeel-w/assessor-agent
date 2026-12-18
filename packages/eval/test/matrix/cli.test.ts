@@ -3,7 +3,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EvalReport, MatrixResult, ModelEndpoint } from "@aa/core";
-import { type MockModelServer, mockModelServer } from "@aa/llm/testing";
+import { type MockModelServer, mockModelServer, status } from "@aa/llm/testing";
 import { main } from "#src/matrix/cli.ts";
 import { FIXTURES_DIR } from "#src/pack.ts";
 import { always, citingFirstSpan, entry, GEMINI, matrixOf, scriptedModel } from "./support.ts";
@@ -80,6 +80,34 @@ describe("eval:matrix", () => {
     for (const name of await readdir(out)) {
       expect(await Bun.file(join(out, name)).text()).not.toContain(key);
     }
+  });
+
+  test("a run whose every model call failed prints each reason and exits with that error", async () => {
+    server = mockModelServer();
+    always(server, status(401));
+    const key = "sk-synthetic-refused-key-0123456789";
+    const endpoint = ModelEndpoint.parse({
+      provider: "openai-compatible",
+      baseUrl: server.baseUrl,
+      model: "synthetic-model",
+      apiKey: { from: "env", variable: "SYNTHETIC_EVAL_KEY" },
+    });
+    const matrix = await writeMatrix("refused.json", matrixOf(false, entry("refused", endpoint)));
+    const out = join(dir, "refused");
+    const argv = ["--matrix", matrix, "--out", out, "--controls", "ISM-0041,ISM-0123"];
+    const result = await run(argv, { SYNTHETIC_EVAL_KEY: key });
+    const reason = "The model provider refused the API key (HTTP 401)";
+    expect(result.code).toBe(1);
+    expect(result.stdout).toContain(`- refused, ISM-0041: USER_INVALID_ARGUMENT: ${reason}`);
+    expect(result.stdout).toContain(`- refused, ISM-0123: USER_INVALID_ARGUMENT: ${reason}`);
+    expect(result.stderr).toStartWith("USER_INVALID_ARGUMENT: Every control failed for refused;");
+    expect(result.stdout + result.stderr).not.toContain(key);
+    expect(result.stdout + result.stderr).not.toContain(server.baseUrl);
+    const written = await Bun.file(join(out, "refused.run.json")).json();
+    expect(written.controls[0].failure).toEqual({
+      code: "USER_INVALID_ARGUMENT",
+      message: expect.stringContaining(reason),
+    });
   });
 
   test("a pack other than the bundled one is refused with exit code 2", async () => {

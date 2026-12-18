@@ -39,7 +39,7 @@ export function renderExportText(report: ExportReport): string {
 }
 
 /** What the report reads from the rules (FR-47, FR-49): the appendix and the house-style wording. */
-async function ruleRows(
+export async function ruleRows(
   opened: OpenEngagement,
 ): Promise<Result<{ documents: DocumentsReviewedRow[]; justifications: JustificationRow[] }>> {
   const input = await loadRuleInput(opened.store);
@@ -49,6 +49,27 @@ async function ruleRows(
   const wording = await justificationWording.run(input.value);
   if (!wording.ok) return wording;
   return ok({ documents: [...appendix.value.rows], justifications: [...wording.value.rows] });
+}
+
+/** Builds the controls matrix and report draft from the assessor's decisions (`aa export`). */
+export async function exportMatrix(
+  opened: OpenEngagement,
+  deps: CommandDeps,
+  { partial, out }: { readonly partial: boolean; readonly out: string | undefined },
+): Promise<Result<ExportReport>> {
+  const rules = await ruleRows(opened);
+  if (!rules.ok) return rules;
+  return exportEngagement({
+    store: opened.store,
+    log: opened.log,
+    source: deps,
+    clock: deps.clock,
+    partial,
+    out,
+    documentsReviewed: rules.value.documents,
+    justifications: rules.value.justifications,
+    screen: findSensitive,
+  });
 }
 
 /**
@@ -74,21 +95,9 @@ export function registerExport(program: Command, deps: CommandDeps): void {
     .option("--json", JSON_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await withEngagement(dataRoot, options.engagement, deps, async (opened) => {
-        const rules = await ruleRows(opened);
-        if (!rules.ok) return rules;
-        return exportEngagement({
-          store: opened.store,
-          log: opened.log,
-          source: deps,
-          clock: deps.clock,
-          partial: options.partial === true,
-          out: options.out,
-          documentsReviewed: rules.value.documents,
-          justifications: rules.value.justifications,
-          screen: findSensitive,
-        });
-      });
+      const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
+        exportMatrix(opened, deps, { partial: options.partial === true, out: options.out }),
+      );
       writeResult(result, options, renderExportText);
     });
 }

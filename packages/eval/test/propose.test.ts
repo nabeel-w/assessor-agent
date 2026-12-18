@@ -101,6 +101,7 @@ describe("proposeControl", () => {
     expect(result).toMatchObject({ status: "failed", citations: [] });
     expect(result.outcome).toBeUndefined();
     expect(result.guards).toHaveLength(12);
+    expect(result.failure?.message).toBe("The proposal's outcome is not one of the IRAP outcomes");
   });
 
   test("an evidence quality outside the scale is left out", async () => {
@@ -110,13 +111,17 @@ describe("proposeControl", () => {
     expect(result.quality).toBeUndefined();
   });
 
-  test("a model error before any draft fails the control", async () => {
+  test("a model error before any draft fails the control, with the model's reason", async () => {
     const { step, requests } = recorded(undefined);
     expect(await propose(step)).toEqual({
       ismId: ISM,
       status: "failed",
       citations: [],
       guards: [],
+      failure: {
+        code: "INTERNAL_MODEL_REPLY_INVALID",
+        message: "The stub model has no answer for this prompt",
+      },
     });
     expect(requests).toHaveLength(1);
   });

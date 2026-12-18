@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ModelProvider } from "#src/constants.ts";
+import { AaErrorJson } from "#src/errors.ts";
 import { GuardCheck, ProposalStatus } from "#src/schemas/agent.ts";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { PackPath, RuleFindingKind } from "#src/schemas/eval-labels.ts";
@@ -22,8 +23,10 @@ export type EvalCitation = z.infer<typeof EvalCitation>;
 
 /**
  * The run's result for one control. `outcome` is the last proposal's, absent only when the
- * control `failed`. `durationMs` is the wall time spent on the control; `peakRssBytes` the
- * process's peak resident memory while it ran, where the runner measured it.
+ * control `failed`. `failure` says why a failed control failed, as an error code and its fixed
+ * message (never a key, an address or the model's words), where the runner knows. `durationMs`
+ * is the wall time spent on the control; `peakRssBytes` the process's peak resident memory while
+ * it ran, where the runner measured it.
  */
 export const ControlRunResult = z
   .strictObject({
@@ -35,10 +38,15 @@ export const ControlRunResult = z
     guards: z.array(GuardCheck),
     durationMs: z.number().nonnegative(),
     peakRssBytes: Count.optional(),
+    failure: AaErrorJson.optional(),
   })
   .refine(
     (c) => (c.outcome === undefined) === (c.status === "failed"),
     "a control has an outcome unless it failed",
+  )
+  .refine(
+    (c) => c.failure === undefined || c.status === "failed",
+    "only a failed control has a failure",
   );
 export type ControlRunResult = z.infer<typeof ControlRunResult>;
 

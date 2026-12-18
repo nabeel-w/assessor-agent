@@ -1,4 +1,4 @@
-import { type AaError, type AaErrorJson, exitCodeFor, type Result } from "@aa/core";
+import { type AaError, errorJson, exitCodeFor, type Result } from "@aa/core";
 import { excerptOf } from "@aa/search";
 
 /** The output options every command takes. */
@@ -6,12 +6,6 @@ export interface OutputOptions {
   /** `--json`: one JSON document on stdout, for the result and for an error alike. */
   readonly json?: boolean | undefined;
 }
-
-/** An error as `--json` prints it: its code and fixed message, never its cause. */
-export const errorJson = (error: AaError): AaErrorJson => ({
-  code: error.code,
-  message: error.message,
-});
 
 /**
  * The CLI's one error path. Sets the exit code from the error's code (Appendix B). With `--json`,

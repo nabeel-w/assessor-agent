@@ -10,7 +10,9 @@ export type Command =
   | { readonly name: "reproduce"; readonly targets: readonly Target[] }
   | { readonly name: "sbom" | "licences" | "bundle" | "checksums"; readonly outDir: string }
   | { readonly name: "compare"; readonly first: string; readonly second: string }
-  | { readonly name: "version"; readonly tag: string | undefined };
+  | { readonly name: "version"; readonly tag: string | undefined }
+  | { readonly name: "prepare" | "notes" }
+  | { readonly name: "check-pr"; readonly base: string };
 
 export type ParsedCommand =
   | { readonly ok: true; readonly command: Command }
@@ -27,6 +29,10 @@ export const USAGE = `usage: bun tools/release/src/cli.ts <command>
   checksums [--out <dir>]           write <dir>/SHA256SUMS over every file in <dir>
   compare <SHA256SUMS> <SHA256SUMS> fail unless the two checksum files list the same files and hashes
   version [--tag <vX.Y.Z>]          print the release version; fail if the tag does not match
+  prepare                           bump the version as changelog/next.md asks and rename it
+                                    changelog/v<version>.md (docs/release.md, Cutting a release)
+  check-pr --base <ref>             fail unless HEAD is a valid release into <ref> (origin/main)
+  notes                             print the release notes of the current version
 <dir> is a folder under dist/ (default ${RELEASE_DIR}).
 <targets> is --all (the default), or --target <target> once per target, for example
   --target bun-linux-x64 --target bun-darwin-arm64
@@ -108,6 +114,14 @@ export function parseCommand(argv: readonly string[]): ParsedCommand {
       const { present, value: tag, rest } = takeOption(args, "--tag");
       if (rest.length > 0 || (present && tag === undefined)) return fail();
       return { ok: true, command: { name, tag } };
+    }
+    case "prepare":
+    case "notes":
+      return args.length === 0 ? { ok: true, command: { name } } : fail();
+    case "check-pr": {
+      const { value: base, rest } = takeOption(args, "--base");
+      if (base === undefined || rest.length > 0) return fail("check-pr needs --base <ref>");
+      return { ok: true, command: { name, base } };
     }
     default:
       return fail(name === undefined ? "" : `unknown command: ${name}`);

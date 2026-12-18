@@ -106,9 +106,13 @@ const WireUsage = z.object({
   prompt_tokens: z.int().nonnegative(),
   completion_tokens: z.int().nonnegative(),
 });
+/**
+ * What a reply says about its server. Every field may be missing: Gemini's endpoint and many
+ * OpenAI-compatible servers send no `system_fingerprint`, and some no `model` or `usage`.
+ */
 const WireMeta = {
-  model: z.unknown(),
-  system_fingerprint: z.unknown(),
+  model: z.unknown().optional(),
+  system_fingerprint: z.unknown().optional(),
   usage: WireUsage.nullish().catch(null),
 };
 const WireToolCall = z.object({
