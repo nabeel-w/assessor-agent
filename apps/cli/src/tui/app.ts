@@ -9,7 +9,7 @@ import { appDeps, stagedDeps } from "#src/tui/deps.ts";
 import { headerOf } from "#src/tui/header.ts";
 import { createInto, destroyFlow, unlockInto } from "#src/tui/lifecycle.ts";
 import { afterFailedUnlock, type Next, pickEngagement, unlockMenu } from "#src/tui/picker.ts";
-import { workRunner } from "#src/tui/work.ts";
+import { type WorkRunner, workRunner } from "#src/tui/work.ts";
 
 export interface TuiOptions {
   readonly dataRoot: string;
@@ -136,9 +136,14 @@ export function createTuiApp(store: ShellStore, base: CommandDeps, options: TuiO
       if (next.kind === "pick") {
         next = await pickEngagement(store, options.dataRoot);
       } else if (next.kind === "new") {
-        next = await createInto(store, runner, options.dataRoot, deps);
+        next = await createInto(store, work, options.dataRoot, deps);
       } else {
-        const unlocked = await unlockInto(runner, options.dataRoot, next.id, next.method, deps);
+        const unlocked = await unlockInto(work, options.dataRoot, next.id, next.method, deps);
+        // Quit while it unlocked: the keys are dropped at once, never held by a closed app.
+        if (unlocked.ok && store.get().closed) {
+          await closeEngagement(unlocked.value.opened, "exit");
+          return;
+        }
         if (unlocked.ok) return enterWorkspace(unlocked.value.opened, unlocked.value.name);
         next = await afterFailedUnlock(store, next.id, unlocked.error);
       }
@@ -163,7 +168,7 @@ export function createTuiApp(store: ShellStore, base: CommandDeps, options: TuiO
   async function destroyNow(): Promise<void> {
     const id = await lockNow("manual");
     if (id === null) return;
-    const destroyed = await destroyFlow(store, runner, options.dataRoot, id, deps);
+    const destroyed = await destroyFlow(store, work, options.dataRoot, id, deps);
     await home(destroyed ? { kind: "pick" } : await unlockMenu(store, id, "Not destroyed."));
   }
 
@@ -209,6 +214,9 @@ export function createTuiApp(store: ShellStore, base: CommandDeps, options: TuiO
     afterWork = null;
     if (next !== null) await next();
   }
+
+  // Every piece of work, the unlock and the wizard included, ends with what waited for it.
+  const work: WorkRunner = { running: runner.running, cancel: runner.cancel, run: runWork };
 
   /** Whether new work may start now; says why not in the conversation. */
   const canStart = (needsEngagement: boolean): boolean => {
