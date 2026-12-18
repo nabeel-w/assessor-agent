@@ -62,22 +62,27 @@ async function checkAnswer(
   });
 }
 
+/** The report's fields before the model answers: who would answer, from how many spans. */
+const noAnswer = (input: AskInput, spans: number) => ({
+  model: input.model,
+  promptVersion: ASK_PROMPT.version,
+  citations: [],
+  spans,
+});
+
 /**
- * Answers `question` from the evidence. Errors on a security refusal or when the evidence cannot
- * be read; a model that gives no usable answer is a `failed` answer, carrying the model call's
- * error, or an `unsupported` one.
+ * Answers `question` from the evidence. An engagement with no evidence files (`no-files`), or a
+ * question the search finds no evidence for (`no-evidence`), never reaches the model. Errors on a
+ * security refusal or when the evidence cannot be read; a model that gives no usable answer is a
+ * `failed` answer, carrying the model call's error, or an `unsupported` one.
  */
 export async function answerQuestion(input: AskInput, question: string): Promise<Result<Answer>> {
   const { llm, sources } = input;
+  if (sources.files.length === 0) return ok({ ...noAnswer(input, 0), status: "no-files" });
   const hits = await sources.search(question, SPANS_PER_CONTROL);
   if (!hits.ok) return hits;
   const chunks = hits.value.map((hit) => hit.chunk);
-  const fields = {
-    model: input.model,
-    promptVersion: ASK_PROMPT.version,
-    citations: [],
-    spans: chunks.length,
-  };
+  const fields = noAnswer(input, chunks.length);
   if (chunks.length === 0) return ok({ ...fields, status: "no-evidence" });
 
   const paths = new Map(sources.files.map((file) => [file.id, file.originalPath]));

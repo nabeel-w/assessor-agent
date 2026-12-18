@@ -104,4 +104,14 @@ describe("answerQuestion", () => {
     expect(answer.ok && answer.value.status).toBe("no-evidence");
     expect(llm.calls()).toBe(0);
   });
+
+  test("never searches or asks the model when the engagement holds no evidence files", async () => {
+    const llm = throwingLlm();
+    const { sources, searches } = fixtureSources();
+    const empty = { ...sources, files: [] };
+    const answer = await answerQuestion({ llm, sources: empty, model: "synthetic-model" }, "hello");
+    expect(answer.ok && Answer.parse(answer.value)).toMatchObject({ status: "no-files", spans: 0 });
+    expect(searches).toHaveLength(0);
+    expect(llm.calls()).toBe(0);
+  });
 });

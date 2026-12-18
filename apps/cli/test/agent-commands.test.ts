@@ -4,7 +4,7 @@ import { throwingLlm } from "@aa/core/testing";
 import { type MockModelServer, mockModelServer, status } from "@aa/llm/testing";
 import type { ProgramDeps } from "#src/program.ts";
 import { MADE_UP_QUOTE, syntheticModel } from "./agent-support.ts";
-import { auditTrail, jsonErrorCode } from "./engagement-support.ts";
+import { auditTrail, jsonErrorCode, newWorld } from "./engagement-support.ts";
 import { gapsReport, rulesWorld } from "./rules-support.ts";
 
 /**
@@ -176,5 +176,19 @@ describe("aa ask", () => {
     const empty = await setup.aa("ask", " ", "--json");
     expect(empty.code).toBe(1);
     expect(jsonErrorCode(empty)).toBe("USER_INVALID_ARGUMENT");
+  }, 60_000);
+
+  test("says the engagement holds no evidence yet, and asks nothing of the model", async () => {
+    const world = await newWorld();
+    const { engagementId } = await world.init("--endpoint", server.baseUrl);
+    const asked = (...extra: string[]) =>
+      world.run(["ask", "hello", "--engagement", engagementId, ...extra]);
+    const json = await asked("--json");
+    expect(json.code).toBe(0);
+    const report = AskReport.parse(JSON.parse(json.stdout));
+    expect(report).toMatchObject({ status: "no-files", spans: 0 });
+    const text = await asked();
+    expect(text.stdout).toContain("The engagement holds no evidence yet");
+    expect(server.requests).toHaveLength(0);
   }, 60_000);
 });
