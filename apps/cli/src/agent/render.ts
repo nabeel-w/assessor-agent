@@ -35,7 +35,10 @@ export const renderMapText = (report: MapReport): string =>
 
 const ASK_STATUS: Readonly<Record<Exclude<AskReport["status"], "answered">, string>> = {
   unsupported: "The model's answer did not cite the evidence word for word, so it is withheld.",
-  "no-evidence": "No evidence matches the question; the model was not asked.",
+  "no-files":
+    "The engagement holds no evidence yet, so there is nothing to answer from; the model was not asked. Ingest evidence first (aa ingest).",
+  "no-evidence":
+    "No evidence matches the question; the model was not asked. Ask about what the evidence says.",
   failed: "The model gave no usable answer.",
 };
 

@@ -54,14 +54,15 @@ describe("chat in the app", () => {
     expect(trail.filter((action) => action === "model.called")).toHaveLength(1);
   });
 
-  test("with no evidence it says so and never calls the model", async () => {
+  test("with no evidence ingested it points to /ingest and never calls the model", async () => {
     const world = await newWorld();
     const { engagementId } = await world.init("--endpoint", server.baseUrl);
     const terminal = drivenTerminal(async (a) => {
       await opened(a);
-      a.controller.submit("Is multi-factor authentication enforced?");
+      a.controller.submit("hello");
       await a.idle();
-      expect(a.transcript()).toContain("No evidence matches the question");
+      expect(a.transcript()).toContain("This engagement holds no evidence yet");
+      expect(a.transcript()).toContain("Type /ingest");
       a.controller.quit();
     });
     await world.run(["tui", "--engagement", engagementId], { appTerminal: terminal });
