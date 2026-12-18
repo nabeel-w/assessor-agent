@@ -1,13 +1,21 @@
 # CI for Assessor Agent (BUILD-SPEC: Platform matrix, Testing, evaluation and release; task P0-T4).
 #
-#   scope       decides whether the run has anything to check (.github/actions/scope, docs/ci.md):
-#               a push or pull request that changes only documentation skips every job below,
-#               and the nightly skips a commit that passed a nightly in the last 7 days
-#   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5); the
-#               nightly run keeps the full evaluation suite's report as the eval-report artefact
-#   build       cross-compiles every target on one Linux host (Platform matrix, build rules)
+#   scope       decides what the run has to check (.github/actions/scope, docs/ci.md): nothing
+#               for documentation only or for a tree an earlier run already passed, static checks
+#               and tests for files outside the binary, everything otherwise
+#   static      typecheck, Biome, the repo checks and the timed tests (alone, on an idle runner);
+#               the changelog check of a release
+#   test        `bun test --parallel` in three shards (one, with the slow checks, at night)
+#   verify      passes when static and every test shard passed or were not needed; with them it
+#               is `bun run verify` (Guardrails, Always 5)
+#   compile     cross-compiles each target on a Linux host, side by side (Platform matrix)
+#   build       passes when every target compiled or none was needed
 #   smoke       runs each binary on its native runner (Testing: "Platform smoke")
 #   smoke-musl  runs the -musl binaries in Alpine, the servers they are shipped for
+#   passed      leaves the tree's passed marker, so the same tree is not checked again
+#
+# Tests and builds start together; smoke waits only for the builds. verify, build and the smoke
+# jobs keep the names main's ruleset requires.
 #
 # Smoke runners need no Bun and no checkout: they only run the downloaded binary, which is the
 # point of "one executable per platform" (principle P6).
@@ -16,8 +24,9 @@ name: CI
 on:
   pull_request:
     branches: [staging, main]
-  # A merge into staging is checked again, because staging may have moved since the pull request's
-  # run. A merge into main is not: the release pull request was checked on the same tree.
+  # A merge into staging is checked again only when its tree differs from the one its pull request
+  # passed (staging moved in between). A merge into main is not: the release pull request was
+  # checked on the same tree.
   push:
     branches: [staging]
   workflow_dispatch:
@@ -26,14 +35,19 @@ on:
   schedule:
     - cron: "17 16 * * *"
 
-# One run per ref; a newer push to a pull request cancels the older run.
+# One run per ref: a newer push to a pull request or to staging cancels the older run, whose
+# changes the newer commit carries. Nightly and manual runs always finish.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 # Least privilege (principle P3): CI only reads the repo.
 permissions:
   contents: read
+
+env:
+  # The artifact a passed run leaves for its tree (job `passed`); the scope action looks it up.
+  PASSED_MARKER: ci-passed-
 
 jobs:
   scope:
@@ -42,36 +56,39 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # The nightly reads this workflow's earlier scheduled runs.
+      # Earlier runs' passed markers, and the nightly's earlier scheduled runs.
       actions: read
     outputs:
-      run: ${{ steps.scope.outputs.run }}
+      verify: ${{ steps.scope.outputs.verify }}
+      build: ${{ steps.scope.outputs.build }}
+      tree: ${{ steps.scope.outputs.tree }}
+      # Nightly and manual runs add the slow checks: the 500-file ingest memory budget (BUILD-SPEC
+      # Testing: memory budget, nightly) and the full evaluation suite with the stub model (P4-T4).
+      slow: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           # A pull request's merge commit and its base, to list what the pull request changes.
           fetch-depth: 2
-      # Every pull request into main is a release (docs/release.md), with a version bump that is
-      # never documentation only, and its required checks must report: it always runs in full.
       - id: scope
         uses: ./.github/actions/scope
         with:
-          changes: ${{ github.base_ref != 'main' }}
+          passed-marker: ${{ env.PASSED_MARKER }}
 
-  verify:
-    name: verify
+  static:
+    name: static checks
     needs: scope
-    if: needs.scope.outputs.run == 'true'
+    # Every pull request into main is a release (docs/release.md): its changelog check always runs.
+    if: needs.scope.outputs.verify == 'true' || github.base_ref == 'main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       # All actions use majors that run on Node 24 (Node 20 is deprecated on runners).
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          # A pull request into main is a release: the changelog check below compares it with
-          # main and needs the tags, so it fetches the whole history.
+          # The changelog check compares a release with main and needs the tags: full history.
           fetch-depth: ${{ github.base_ref == 'main' && '0' || '1' }}
       # Bun is pinned in .bun-version (Platform matrix, build rules).
       - uses: oven-sh/setup-bun@v2
@@ -84,34 +101,30 @@ jobs:
           restore-keys: bun-install-${{ runner.os }}-
       # Package decisions: install only what the committed lockfile pins.
       - run: bun install --frozen-lockfile
-      # The nightly and manual runs also run the slow checks (AA_SLOW_TESTS): the 500-file ingest
-      # memory budget (BUILD-SPEC Testing: memory budget, nightly) and the full evaluation suite
-      # with the stub model (P4-T4), which writes its run and report to AA_EVAL_REPORT_DIR. Pull
-      # requests and pushes skip them; every run has the evaluation smoke subset.
-      # Every pull request into main is a release from staging: it must add one changelog file
-      # whose bump matches the version change (docs/release.md, Cutting a release). This step is
-      # part of the required verify check, so main's ruleset needs no new check for it.
+      # A release from staging must add one changelog file whose bump matches the version change
+      # (docs/release.md, Cutting a release); this job is part of the required verify check.
       - name: release changelog (pull requests into main)
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         run: bun run release check-pr --base origin/main
-      - run: bun run verify
-        env:
-          AA_SLOW_TESTS: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
-          AA_EVAL_REPORT_DIR: ${{ runner.temp }}/eval-report
-      # P4-T4: the nightly posts the full suite's results as a build artefact. Synthetic pack only.
-      - if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
-        uses: actions/upload-artifact@v7
-        with:
-          name: eval-report
-          path: ${{ runner.temp }}/eval-report/
-          if-no-files-found: error
-          retention-days: 30
+      - if: needs.scope.outputs.verify == 'true'
+        run: bun run static
+      # Tests with a time budget (`*.timed.test.ts`, such as the 300 ms vector search of P3-T2) run
+      # here on their own, on an idle runner, never beside the parallel shards' test files.
+      - if: needs.scope.outputs.verify == 'true'
+        run: bun run test:timed
 
-  build:
-    name: build (all targets)
-    needs: verify
+  test:
+    name: test (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: scope
+    if: needs.scope.outputs.verify == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Bun's --shard takes every Nth test file; each shard runs its files on every core. The
+        # slow run is one shard, so the full evaluation suite's report is in one artefact.
+        shard: ${{ fromJSON(needs.scope.outputs.slow == 'true' && '[1]' || '[1, 2, 3]') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -119,71 +132,112 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      # Bun keeps the per-target runtimes it downloads for --compile in the same cache folder, so
-      # this key also covers them; a Bun upgrade (.bun-version) starts a fresh cache.
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: bun-build-${{ runner.os }}-${{ hashFiles('.bun-version', 'bun.lock') }}
-          restore-keys: bun-build-${{ runner.os }}-
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
       - run: bun install --frozen-lockfile
-      # tools/build runs the exact build command from the spec for each target.
-      - run: bun run build:all
-      # One artefact per target: the binary and its linked source map.
-      - uses: actions/upload-artifact@v7
+      # Every run has the evaluation smoke subset; the slow run's full suite writes its run and
+      # report to AA_EVAL_REPORT_DIR.
+      - run: bun run test:parallel --shard="$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          AA_SLOW_TESTS: ${{ needs.scope.outputs.slow == 'true' && '1' || '0' }}
+          AA_EVAL_REPORT_DIR: ${{ runner.temp }}/eval-report
+      # P4-T4: the nightly posts the full suite's results as a build artefact. Synthetic pack only.
+      - if: always() && needs.scope.outputs.slow == 'true'
+        uses: actions/upload-artifact@v7
         with:
-          name: aa-bun-linux-x64
-          path: dist/bun-linux-x64/
+          name: eval-report
+          path: ${{ runner.temp }}/eval-report/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+  verify:
+    name: verify
+    needs: [scope, static, test]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: scope, static checks and every test shard passed or were not needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]
+
+  compile:
+    name: compile (${{ matrix.target }})
+    needs: scope
+    if: needs.scope.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - bun-linux-x64
+          - bun-linux-arm64
+          - bun-linux-x64-musl
+          - bun-linux-arm64-musl
+          - bun-darwin-x64
+          - bun-darwin-arm64
+          - bun-windows-x64
+          - bun-windows-arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      # Bun keeps the target's runtime it downloads for --compile in the install cache, so each
+      # target has its own key; a Bun upgrade (.bun-version) starts a fresh cache. A first run
+      # starts from the packages the test jobs cached.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-build-${{ matrix.target }}-${{ hashFiles('.bun-version', 'bun.lock') }}
+          restore-keys: |
+            bun-build-${{ matrix.target }}-
+            bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      # tools/build runs the exact build command from the spec for the target.
+      - run: bun run build:target "$TARGET"
+        env:
+          TARGET: ${{ matrix.target }}
+      # The binary and its linked source map.
       - uses: actions/upload-artifact@v7
         with:
-          name: aa-bun-linux-arm64
-          path: dist/bun-linux-arm64/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-linux-x64-musl
-          path: dist/bun-linux-x64-musl/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-linux-arm64-musl
-          path: dist/bun-linux-arm64-musl/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-darwin-x64
-          path: dist/bun-darwin-x64/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-darwin-arm64
-          path: dist/bun-darwin-arm64/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-windows-x64
-          path: dist/bun-windows-x64/
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@v7
-        with:
-          name: aa-bun-windows-arm64
-          path: dist/bun-windows-arm64/
+          name: aa-${{ matrix.target }}
+          path: dist/${{ matrix.target }}/
           if-no-files-found: error
           retention-days: 14
 
+  build:
+    name: build (all targets)
+    needs: [scope, compile]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every target compiled or none was needed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          [[ " $RESULTS " != *" failure "* && " $RESULTS " != *" cancelled "* ]]
+
   # Acceptance criterion (P0-T4): six binaries print a version and pass `aa doctor --offline` on
   # their runners. Runner labels are the "CI runner (smoke tests)" column of the platform matrix.
+  # Main's ruleset requires each smoke check by name, which a skipped matrix job does not report:
+  # a pull request into main whose tree already passed starts them all, and every step skips.
   smoke:
     name: smoke (${{ matrix.target }})
-    needs: build
+    needs: [scope, compile]
+    if: ${{ !cancelled() && !failure() && (needs.scope.outputs.build == 'true' || github.base_ref == 'main') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
@@ -201,13 +255,17 @@ jobs:
         shell: bash
     env:
       AA: bin/${{ matrix.binary }}
+      BUILT: ${{ needs.scope.outputs.build }}
     steps:
-      - uses: actions/download-artifact@v8
+      - if: env.BUILT != 'true'
+        run: echo "This tree passed smoke in an earlier run (see scope), so nothing runs again."
+      - if: env.BUILT == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: aa-${{ matrix.target }}
           path: bin
       # Artefacts do not keep the executable bit.
-      - if: runner.os != 'Windows'
+      - if: env.BUILT == 'true' && runner.os != 'Windows'
         run: chmod +x "$AA"
       # #77 item 4: a darwin-x64 binary cross-compiled on Linux keeps Bun's own Developer ID
       # signature, which no longer matches, so the keychain refuses it (errSecAuthFailed). It is
@@ -215,22 +273,25 @@ jobs:
       # binaries are already ad-hoc signed by the linker. Shipped binaries get their Developer ID
       # signature in the release workflow (release-sign.yml), which this does not touch.
       - name: ad-hoc re-sign (darwin-x64)
-        if: matrix.target == 'bun-darwin-x64'
+        if: env.BUILT == 'true' && matrix.target == 'bun-darwin-x64'
         run: |
           codesign --force --sign - "$AA"
           codesign --display --verbose=2 "$AA" 2>&1 | grep -E '^Signature=adhoc$'
       - name: aa --version
+        if: env.BUILT == 'true'
         run: |
           version="$("$AA" --version)"
           echo "$version"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]
       - name: aa doctor --offline
+        if: env.BUILT == 'true'
         run: |
           out="$("$AA" doctor --offline)"
           echo "$out"
           # Piped output must be plain text (Platform matrix: NO_COLOR and non-TTY).
           if grep -q $'\e\[' <<<"$out"; then echo "colour codes in piped output"; exit 1; fi
       - name: aa doctor --offline --json
+        if: env.BUILT == 'true'
         run: |
           out="$("$AA" doctor --offline --json)"
           echo "$out"
@@ -240,6 +301,7 @@ jobs:
       # #84: the bundled ISM release is read from the embedded files, each checked against the
       # SHA-256 its manifest pins, on every target.
       - name: aa controls list --class NC --json
+        if: env.BUILT == 'true'
         run: |
           out="$("$AA" controls list --class NC --json)"
           head -c 400 <<<"$out"; echo
@@ -249,7 +311,7 @@ jobs:
       # embedded Bun, under a test-only service, with a random synthetic value it never prints; the
       # entry is deleted on every path, a failed write or read included.
       - name: keychain round trip (macOS)
-        if: runner.os == 'macOS'
+        if: env.BUILT == 'true' && runner.os == 'macOS'
         run: |
           BUN_BE_BUN=1 "$AA" -e '
             const entry = { service: "com.assessor-agent.ci-smoke", name: `smoke-${Bun.randomUUIDv7()}` };
@@ -267,7 +329,7 @@ jobs:
           '
       # P2-T5: OCR must start and read with networking blocked (it never downloads).
       - name: aa doctor --offline with networking blocked
-        if: runner.os == 'Linux'
+        if: env.BUILT == 'true' && runner.os == 'Linux'
         run: |
           out="$(sudo unshare --net "$AA" doctor --offline --json)"
           echo "$out"
@@ -277,7 +339,8 @@ jobs:
   # Bun's musl binaries link libstdc++, which Alpine does not install by default.
   smoke-musl:
     name: smoke (${{ matrix.target }}, alpine:3)
-    needs: build
+    needs: [scope, compile]
+    if: ${{ !cancelled() && !failure() && (needs.scope.outputs.build == 'true' || github.base_ref == 'main') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
@@ -289,19 +352,27 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      BUILT: ${{ needs.scope.outputs.build }}
     steps:
-      - uses: actions/download-artifact@v8
+      - if: env.BUILT != 'true'
+        run: echo "This tree passed smoke in an earlier run (see scope), so nothing runs again."
+      - if: env.BUILT == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: aa-${{ matrix.target }}
           path: bin
-      - run: chmod +x bin/aa
+      - if: env.BUILT == 'true'
+        run: chmod +x bin/aa
       # The runtime libraries go into an image first, so aa itself runs with networking off.
       - name: alpine:3 with libstdc++
+        if: env.BUILT == 'true'
         run: |
           docker run --name aa-musl-base alpine:3 apk add --no-cache libstdc++ libgcc >/dev/null
           docker commit aa-musl-base aa-musl-base >/dev/null
           docker rm aa-musl-base >/dev/null
       - name: aa --version and aa doctor --offline in alpine:3, networking blocked
+        if: env.BUILT == 'true'
         run: |
           docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base sh -euc '
             /opt/aa/aa --version
@@ -313,9 +384,31 @@ jobs:
           grep -q '"libc": "musl"' <<<"$out"
           grep -A1 '"name": "ocr"' <<<"$out" | grep -q '"status": "ok"'
       - name: aa controls list --class NC --json in alpine:3, networking blocked
+        if: env.BUILT == 'true'
         run: |
           out="$(docker run --rm --network none -v "$PWD/bin:/opt/aa:ro" aa-musl-base \
             /opt/aa/aa controls list --class NC --json)"
           head -c 400 <<<"$out"; echo
           grep -Eq '"ismVersion": "[0-9]{4}\.[0-9]{2}' <<<"$out"
           grep -q '"ismId": "ISM-' <<<"$out"
+
+  # A run that checked this tree and passed leaves a marker, so a later push or pull request with
+  # the same tree (a merge into staging, a release into main) runs nothing again. A run that only
+  # skipped leaves none.
+  passed:
+    name: record the passed tree
+    needs: [scope, verify, build, smoke, smoke-musl]
+    if: ${{ always() && needs.scope.outputs.verify == 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          TREE: ${{ needs.scope.outputs.tree }}
+        run: printf 'tree %s\ncommit %s\n' "$TREE" "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PASSED_MARKER }}${{ needs.scope.outputs.tree }}
+          path: ${{ runner.temp }}/passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14

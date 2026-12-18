@@ -1,31 +1,78 @@
-# When CI runs
+# When CI runs, and what it runs
 
-CI skips runs that have nothing to check, so a change to documentation alone, or a night with no
-new commit, starts no builds or tests. Each workflow's first job, `scope`, runs the shared
-[`.github/actions/scope`](../.github/actions/scope/action.yml) action and the jobs after it run
-only when it says `run=true`. A skipped job reports as skipped, which GitHub counts as passing.
+CI checks each tree once, runs only the jobs a change needs, and runs those side by side. Each
+workflow's first job, `scope`, runs the shared
+[`.github/actions/scope`](../.github/actions/scope/action.yml) action, and the jobs after it read
+its outputs. A skipped job reports as skipped, which GitHub counts as passing.
 
-## What counts as documentation only
+## Layout of a CI run
 
-[`tools/checks/src/ci-scope.ts`](../tools/checks/src/ci-scope.ts) holds the list, with tests:
+```
+scope ─┬─ static checks ──────┬─ verify ───────────────┐
+       ├─ test (1/3 … 3/3) ───┘                        │
+       └─ compile (8 targets) ─┬─ build (all targets) ─┼─ passed
+                               ├─ smoke (6 runners) ───┤
+                               └─ smoke (2 musl) ──────┘
+```
 
-- everything under `docs/`, `changelog/` and `.github/ISSUE_TEMPLATE/`
-- Markdown files at the repo root, such as `AGENTS.md` and `CONTRIBUTING.md`
-- `.github/pull_request_template.md` and `.github/CODEOWNERS`
+- **static checks**: typecheck, Biome and the repo checks (`bun run static`), the changelog
+  check of a release pull request into `main`, and the timed tests (`bun run test:timed`).
+- **test**: `bun run test:parallel` in three shards; each takes every third test file and runs its
+  files on every core of its runner, with a 15 s default per-test timeout (5 s when run alone)
+  because files share the cores. Nightly and manual runs add the slow checks and use one
+  shard, so the full evaluation suite's report is a single `eval-report` artefact.
+- **verify** and **build (all targets)** only collect results: each passes when the jobs before it
+  passed or were not needed. They, and the smoke jobs, keep the names `main`'s ruleset requires.
+- **compile**: one runner per target, each cross-compiling on Linux, so smoke starts as soon as
+  the slowest target is built. Builds do not wait for tests.
 
-Except the documents that code or tests read, which always run CI: `README.md`,
-`docs/providers.md`, `docs/offline-install.md`, `docs/model-setup.md` and
-`docs/pilot-support.md`. When code starts reading another document, add it to
-`DOCS_READ_BY_CODE` in the same pull request. Markdown inside `packages/`, `apps/` and `tools/`
-is measured by the repo checks, so it always runs CI too.
+**Timed tests.** A test that asserts a time budget, such as the 300 ms search over 200,000
+vectors (P3-T2), would measure a busy machine beside other test files. Its file is named
+`*.timed.test.ts`: the parallel run leaves it out and `bun run test:timed` runs it on its own.
+
+`bun run verify` runs the same checks on your machine: `bun run static`, then `bun run test`
+(every other test file in parallel, then the timed tests alone).
+
+## What a change needs
+
+[`tools/checks/src/ci-scope.ts`](../tools/checks/src/ci-scope.ts) sorts each changed path, with
+tests. The widest need of any path decides:
+
+| The change touches | Runs |
+|---|---|
+| Only documentation: `docs/`, `changelog/`, `.github/ISSUE_TEMPLATE/`, root Markdown, the pull request template, `CODEOWNERS` | Nothing |
+| Only files that cannot change the binary: a package's `test/` folder, `tools/checks`, `tools/release`, `tools/spike`, workflows other than `ci.yml`, `biome.json` | Static checks and tests |
+| Anything else, including any path the lists do not name | Everything |
+
+Documents that code or tests read always run CI: `README.md`, `docs/providers.md`,
+`docs/offline-install.md`, `docs/model-setup.md` and `docs/pilot-support.md`. When code starts
+reading another document, add it to `DOCS_READ_BY_CODE` in the same pull request. Markdown inside
+`packages/`, `apps/` and `tools/` is measured by the repo checks, so it always runs CI too.
+
+## A tree is checked once
+
+A run that checks a tree and passes leaves a small artefact, `ci-passed-<tree>`. A later push or
+pull request whose tree (the files, byte for byte) has one runs nothing again. In practice:
+
+- A pull request into `staging` runs what its changes need.
+- Merging it pushes to `staging` with the same tree, unless `staging` moved in between, so the push
+  run finds the marker and stops after `scope`. If `staging` moved, the merged tree is new and
+  is checked.
+- The release pull request from `staging` into `main` has the tree `staging` already passed, so it
+  runs only its changelog check; the required smoke jobs start and skip every step, because a
+  skipped matrix job would not report the names `main`'s ruleset requires.
+
+Markers come only from runs of this repo's own branches, never a fork's. A re-run (attempt 2 or
+later) and a manual run never skip. A newer push to a pull request or to `staging` cancels the
+older run, whose changes the newer commit carries.
 
 ## Workflows
 
 | Workflow | Runs on | Skips |
 |---|---|---|
-| CI (`ci.yml`) | Pull requests into `staging` and `main`, pushes to `staging`, nightly, by hand | A pull request into `staging` or a push to `staging` whose changes are all documentation. A pull request into `main` always runs in full: it is a release, carries a version bump, and its checks are required by `main`'s ruleset. Merges into `main` start no run, because the release pull request was checked on the same tree. |
-| Release (`release.yml`) | `v*` tags, pull requests that touch release tooling, nightly, by hand | Tag, pull request and manual runs never skip. |
-| LLM contract (`llm-contract.yml`) | Pushes to `staging` and pull requests that touch `packages/llm`, `packages/core`, `bun.lock` or the workflow; nightly; by hand | Path filters on the triggers: other changes start no run. |
+| CI (`ci.yml`) | Pull requests into `staging` and `main`, pushes to `staging`, nightly, by hand | As above. Merges into `main` start no run, because the release pull request was checked on the same tree. |
+| Release (`release.yml`) | `v*` tags, pull requests that touch release tooling, nightly, by hand | A pull request run does not repeat `bun run verify`, which CI runs on the same tree. |
+| LLM contract (`llm-contract.yml`) | Pushes to `staging` and pull requests that touch `packages/llm`, `packages/core`, `bun.lock` or the workflow; nightly; by hand | Path filters on the triggers, and a tree that already passed (`llm-contract-passed-<tree>`). |
 | Evaluation, GPU tuning, platform spike | By hand, or the weekly evaluation | Unchanged. |
 
 **Nightly runs.** CI, Release and LLM contract run nightly on `main`, which changes only when a
@@ -33,4 +80,5 @@ release merges. A nightly run whose commit already passed a nightly run of the s
 the last 7 days is skipped, so an unchanged `main` is still checked once a week. When the earlier
 runs cannot be read, the run goes ahead.
 
-**Manual runs** never skip.
+**When a lookup fails** (changed files, markers, earlier runs), the run goes ahead: skipping is
+only ever a saving, never a risk.

@@ -92,7 +92,10 @@ jobs:
           # Never restore the toolchain from the Actions cache in a release build.
           no-cache: true
       - run: bun install --frozen-lockfile
-      - run: bun run verify
+      # CI's verify checks every pull request on the same tree, so a pull request run does not
+      # repeat it here; tag, nightly and manual runs do.
+      - if: github.event_name != 'pull_request'
+        run: bun run verify
       - name: release version matches the tag
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}

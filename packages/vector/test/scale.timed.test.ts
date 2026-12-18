@@ -19,6 +19,8 @@ import { signTable } from "#src/sign-table.ts";
  * recall at 10 of at least 0.95 against exact search (every stored vector scored, no prefilter).
  * The synthetic corpus is clustered, as real embeddings are: 4,000 random centres with 50
  * vectors each scattered around them, stored in random order; each query is drawn near a centre.
+ * A `.timed.test.ts` file runs on its own (`bun run test:timed`), never beside other test files,
+ * so the budget is measured on an idle machine.
  */
 const VECTORS = 200_000;
 const CLUSTERS = 4_000;

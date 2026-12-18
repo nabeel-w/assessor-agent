@@ -48,6 +48,9 @@ permissions:
   contents: read
 
 env:
+  # The artifact a passed run leaves for its tree (last step of `contract`); the scope action
+  # looks it up, so a merge into staging with the tree its pull request passed runs nothing.
+  PASSED_MARKER: llm-contract-passed-
   LLAMA_CPP_URL: https://github.com/ggml-org/llama.cpp/releases/download/b12939/llama-b12939-bin-ubuntu-x64.tar.gz
   LLAMA_CPP_SHA256: eebe8be35ecdb31d4c34ee1c80bcc3e8b197c5373874a37818e170d60679cdd6
   MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/df5bf01389a39c743ab467d734bf501681e041c5/qwen2.5-0.5b-instruct-q4_k_m.gguf
@@ -59,7 +62,8 @@ env:
   LLAMA_EMBED_PORT: "8081"
 
 jobs:
-  # The nightly skips a commit that passed a nightly in the last 7 days (docs/ci.md).
+  # The nightly skips a commit that passed a nightly in the last 7 days, and a push or pull
+  # request skips a tree that already passed (docs/ci.md).
   scope:
     name: scope
     runs-on: ubuntu-24.04
@@ -69,6 +73,7 @@ jobs:
       actions: read
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -77,6 +82,7 @@ jobs:
         uses: ./.github/actions/scope
         with:
           changes: "false"
+          passed-marker: ${{ env.PASSED_MARKER }}
 
   contract:
     name: contract (llama-server)
@@ -168,3 +174,15 @@ jobs:
           kill "$LLAMA_PID" "${LLAMA_EMBED_PID:-}" || true
           tail -n 200 "$RUNNER_TEMP/llama-server.log"
           tail -n 50 "$RUNNER_TEMP/llama-embed.log" || true
+      # Reached only when the contract tests passed: the tree's marker for later runs.
+      - name: record the passed tree
+        env:
+          TREE: ${{ needs.scope.outputs.tree }}
+        run: printf 'tree %s\ncommit %s\n' "$TREE" "$GITHUB_SHA" > "$RUNNER_TEMP/passed.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.PASSED_MARKER }}${{ needs.scope.outputs.tree }}
+          path: ${{ runner.temp }}/passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
