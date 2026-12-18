@@ -14,7 +14,7 @@ starts the build. Nobody pushes a tag by hand.
   [`.github/workflows/release-sign.yml`](../.github/workflows/release-sign.yml) for the macOS and
   Windows signing jobs; [`.github/workflows/release-publish.yml`](../.github/workflows/release-publish.yml),
   which tags and releases after a release pull request merges; the changelog check in
-  [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)'s verify job
+  [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)'s static checks job
 - Changelog files: [`changelog/`](../changelog/README.md)
 - Tool: [`tools/release`](../tools/release) (`bun run release <command>`)
 
@@ -43,8 +43,9 @@ What stops an unreviewed commit from being signed:
 
 ## Jobs
 
-1. **verify**: `bun run verify`, then the tag and version check, then (on a tag) the check that
-   the tagged commit is reachable from `main` (defence in depth, see above).
+1. **verify**: `bun run verify` (not on pull requests, whose CI run already verifies the same
+   tree), then the tag and version check, then (on a tag) the check that the tagged commit is
+   reachable from `main` (defence in depth, see above).
 2. **build (a) and build (b)**: two clean builds on separate fresh `ubuntu-24.04` runners, with no
    cache (`setup-bun` runs with `no-cache: true` in every release job, so not even the Bun
    executable comes from the Actions cache). Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build (`tools/build`'s
@@ -240,8 +241,8 @@ means and how to write the notes.
 1. On a branch from `staging`, write `changelog/next.md`: front matter `bump: major`, `minor` or
    `patch`, then the release notes. Run `bun run release prepare`: it sets the new version and
    renames the file `changelog/v<version>.md`. Merge that into `staging`.
-2. Open the pull request from `staging` into `main`. The changelog step of CI's verify job (a
-   required check) fails unless the pull request adds exactly one changelog file, for its own
+2. Open the pull request from `staging` into `main`. The changelog step of CI's static checks job
+   (part of the required verify check) fails unless the pull request adds exactly one changelog file, for its own
    version, whose bump takes `main`'s version to that version, and that version's tag does not
    exist. Put `Closes #<issue>` lines in its description for the issues the release finishes:
    GitHub closes them only on a merge into the default branch.

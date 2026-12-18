@@ -1,9 +1,9 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { bundledAssets, OCR_ASSETS, OCR_SELF_TEST_TEXT } from "@aa/assets";
 import { drawText, encodePng, goldenPath, OCR_GOLDEN } from "@aa/parse/testing";
 import { checkOcr } from "#src/doctor/ocr-check.ts";
-import { BINARY, buildBinary } from "./compiled-binary.ts";
+import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { parseFixture, SOURCE } from "./parse-fixtures.ts";
 
 const NO_OCR_PACK: [string, ...string[]] = [
@@ -52,7 +52,7 @@ describe("OCR through the parse sandbox from source", () => {
   }, 60_000);
 });
 
-beforeAll(buildBinary, 120_000);
+withCompiledBinary();
 
 describe("OCR in the compiled binary (worker thread and WASM core embedded)", () => {
   test("reads the image goldens", async () => {
