@@ -27,5 +27,6 @@ export {
   sealManifestText,
   signSealManifest,
 } from "#src/manifest.ts";
+export { checkRows, DIGESTED_TABLES, digestRows, lockedEvent } from "#src/rows.ts";
 export { type AuditTrail, auditTrailJsonl, readAuditTrail } from "#src/trail.ts";
 export { type VerifyOptions, verifyAuditLog } from "#src/verify.ts";

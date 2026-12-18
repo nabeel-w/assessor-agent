@@ -30,6 +30,7 @@ import {
   loadChain,
   MALFORMED_ROW,
 } from "#src/recover.ts";
+import { checkRows } from "#src/rows.ts";
 import { sealText, signSeal } from "#src/seal.ts";
 
 /** The signed head after an append: how many entries the chain holds and its newest hash. */
@@ -199,14 +200,21 @@ export async function createAuditLog(input: CreateAuditLogInput): Promise<Result
  * and checks the stored chain against `audit/seal.json` (recover.ts). A tampered log, a missing
  * seal included, is SECURITY_TAMPER_DETECTED. The unsigned tail a crash can leave is signed again
  * after it is authenticated with DK, recording an `audit.resealed` event that names the head
- * signed before. The signing key is dropped when the session locks; appends are then
- * USER_ENGAGEMENT_LOCKED.
+ * signed before. When the last session closed cleanly, its `engagement.locked` entry recorded a
+ * digest of the stored rows, and the rows must still match it (rows.ts, issue #102): a row
+ * replayed, rolled back or deleted while the engagement was locked is SECURITY_TAMPER_DETECTED.
+ * The signing key is dropped when the session locks; appends are then USER_ENGAGEMENT_LOCKED.
  */
 export async function openAuditLog(input: OpenAuditLogInput): Promise<Result<AuditLog>> {
   const opened = await openSigner(input);
   if (!opened.ok) return opened;
   const loaded = await loadChain(input.store, opened.value);
   if (!loaded.ok) return loaded;
+  const { lockedRows } = loaded.value;
+  if (lockedRows !== null) {
+    const rows = checkRows(input.store, lockedRows);
+    if (!rows.ok) return rows;
+  }
   const { state, created, modelConfig } = loaded.value;
   const log = auditWriter(input, opened.value, state, created, modelConfig);
   const { recovery } = loaded.value;

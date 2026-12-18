@@ -46,7 +46,8 @@ describe("aa tui", () => {
       a.controller.quit();
     });
     const locks = (await auditTrail(w, id)).filter((entry) => entry.action === "engagement.locked");
-    expect(locks.map((entry) => entry.payload)).toContainEqual({ reason: "exit" });
+    const reasons = locks.map((entry) => ("reason" in entry.payload ? entry.payload.reason : null));
+    expect(reasons).toContain("exit");
   });
 
   test("without --engagement the picker lists it by id; Enter opens it", async () => {

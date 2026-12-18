@@ -1,4 +1,4 @@
-import { type AuditHead, type AuditLog, openAuditLog } from "@aa/audit";
+import { type AuditHead, type AuditLog, lockedEvent, openAuditLog } from "@aa/audit";
 import {
   type AaError,
   aaError,
@@ -248,10 +248,8 @@ async function lockAndClose(
   engagement: OpenEngagement,
   reason: LockReason,
 ): Promise<Result<AuditHead>> {
-  const locked = await engagement.log.append("system", {
-    action: "engagement.locked",
-    payload: { reason },
-  });
+  const event = lockedEvent(engagement.store, reason);
+  const locked = event.ok ? await engagement.log.append("system", event.value) : event;
   const closed = await engagement.store.close();
   const dropped = engagement.session.lock();
   instanceLocks.get(engagement)?.release();
