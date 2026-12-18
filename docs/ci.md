@@ -15,18 +15,23 @@ scope ─┬─ static checks ──────┬─ verify ──────
                                └─ smoke (2 musl) ──────┘
 ```
 
-- **static checks**: typecheck, Biome and the repo checks (`bun run static`), and the changelog
-  check of a release pull request into `main`.
-- **test**: `bun test --parallel` in three shards; each takes every third test file and runs its
-  files on every core of its runner. Nightly and manual runs add the slow checks and use one
+- **static checks**: typecheck, Biome and the repo checks (`bun run static`), the changelog
+  check of a release pull request into `main`, and the timed tests (`bun run test:timed`).
+- **test**: `bun run test:parallel` in three shards; each takes every third test file and runs its
+  files on every core of its runner, with a 15 s default per-test timeout (5 s when run alone)
+  because files share the cores. Nightly and manual runs add the slow checks and use one
   shard, so the full evaluation suite's report is a single `eval-report` artefact.
 - **verify** and **build (all targets)** only collect results: each passes when the jobs before it
   passed or were not needed. They, and the smoke jobs, keep the names `main`'s ruleset requires.
 - **compile**: one runner per target, each cross-compiling on Linux, so smoke starts as soon as
   the slowest target is built. Builds do not wait for tests.
 
-`bun run verify` runs the same checks on your machine: `bun run static`, then
-`bun run test` (all files, in parallel).
+**Timed tests.** A test that asserts a time budget, such as the 300 ms search over 200,000
+vectors (P3-T2), would measure a busy machine beside other test files. Its file is named
+`*.timed.test.ts`: the parallel run leaves it out and `bun run test:timed` runs it on its own.
+
+`bun run verify` runs the same checks on your machine: `bun run static`, then `bun run test`
+(every other test file in parallel, then the timed tests alone).
 
 ## What a change needs
 
