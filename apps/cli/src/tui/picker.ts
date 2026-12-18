@@ -46,7 +46,7 @@ export async function pickEngagement(store: ShellStore, dataRoot: string): Promi
   const engagements = await Promise.all(ids.map((id) => engagementChoice(dataRoot, id)));
   const message =
     ids.length === 0
-      ? `No engagement in ${shown(dataRoot)} yet.`
+      ? `No engagement in ${shown(dataRoot)} yet. Choose New engagement… to set one up: each step explains what it asks.`
       : `${ids.length} engagement${ids.length === 1 ? "" : "s"} in ${shown(dataRoot)}.`;
   const answer = await store.ask({
     kind: "select",

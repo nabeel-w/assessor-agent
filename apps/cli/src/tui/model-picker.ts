@@ -17,18 +17,10 @@ import {
 import type { Choice } from "@aa/ui";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 import { activeConfig, engagementPolicy } from "#src/model/config.ts";
+import { askHostedConsent, providerHint } from "#src/model/explain.ts";
 import { renderModelConfigText } from "#src/model/render.ts";
 import { setModel } from "#src/model/set.ts";
 import { type ActionContext, errorText, report, showError } from "#src/tui/action.ts";
-
-/** What each provider is, beside its name in the dropdown. */
-function providerHint(provider: ModelProvider): string {
-  const profile = providerProfile(provider);
-  if (profile.base.kind === "default") return `local server at ${profile.base.url}`;
-  if (profile.base.kind === "user") return "any OpenAI-compatible server, at your base URL";
-  const key = profile.keyVariable === null ? "" : `, key in ${profile.keyVariable}`;
-  return `hosted${key}`;
-}
 
 export const roleChoices = (opened: OpenEngagement): Choice[] => {
   const { config } = activeConfig(opened.log);
@@ -147,10 +139,7 @@ async function hostedAllowed(
     baseUrl,
   );
   if (!gate.ok) return gate;
-  return context.deps.prompter.confirm({
-    message: `${new URL(baseUrl).host} is a hosted service: questions and evidence excerpts would be sent to it. Allow hosted providers for this engagement (--allow-hosted, audited)?`,
-    initialValue: false,
-  });
+  return askHostedConsent(context.deps.prompter, baseUrl);
 }
 
 /**

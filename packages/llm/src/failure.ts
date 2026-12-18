@@ -1,5 +1,6 @@
-import { type AaError, aaError, type ModelCallOutcome } from "@aa/core";
+import { type AaError, aaError, type ModelCallOutcome, type ModelRole } from "@aa/core";
 import { APIConnectionError, APIError } from "openai/core/error";
+import { z } from "zod";
 import type { CallMeter } from "#src/transport.ts";
 
 /** Why one attempt failed, how the audit entry records it, and whether to try again. */
@@ -18,10 +19,43 @@ export const failure = (error: AaError, outcome: ModelCallOutcome, retryable = f
 export const CANCELLED = aaError("USER_CANCELLED", "The model call was cancelled");
 const TIMED_OUT = aaError("INTERNAL_MODEL_UNAVAILABLE", "The model server did not answer in time");
 const UNREACHABLE = aaError("INTERNAL_MODEL_UNAVAILABLE", "Could not connect to the model server");
-export const REPLY_INVALID = aaError(
-  "INTERNAL_MODEL_REPLY_INVALID",
-  "The model server's reply was not in the expected form",
-);
+/** A reply that parsed but cannot be used, and why, in words that carry none of its values. */
+export class ReplyShapeError extends Error {
+  override readonly name = "ReplyShapeError";
+}
+
+/** The most field problems an error message names. */
+const MAX_PROBLEMS = 3;
+
+/**
+ * Why a reply failed its check, by field path and the kind of problem only: zod's messages for
+ * these schemas name the expected and received types, never the values, so no reply text (which
+ * may quote evidence) reaches the message. Null for anything else thrown.
+ */
+export function replyProblem(thrown: unknown): string | null {
+  if (thrown instanceof ReplyShapeError) return thrown.message;
+  if (!(thrown instanceof z.ZodError)) return null;
+  const problems = thrown.issues.slice(0, MAX_PROBLEMS).map((issue) => {
+    const path = issue.path.map(String).join(".");
+    return `${path === "" ? "the reply" : path}: ${issue.message}`;
+  });
+  const more = thrown.issues.length - problems.length;
+  return more > 0 ? `${problems.join("; ")}; and ${more} more` : problems.join("; ");
+}
+
+const ROLE_NAME: Readonly<Record<ModelRole, string>> = {
+  chat: "chat model",
+  embeddings: "embeddings model",
+};
+
+/**
+ * The error for a reply of the `role` model that was not in the expected form, naming what was
+ * wrong when that is known, so the assessor can tell which model and which part of its reply.
+ */
+export function replyInvalid(role: ModelRole, problem: string | null): AaError {
+  const what = `The ${ROLE_NAME[role]} server's reply was not in the expected form`;
+  return aaError("INTERNAL_MODEL_REPLY_INVALID", problem === null ? what : `${what} (${problem})`);
+}
 /** Why a structured reply was unusable, so a failed run says what to change. */
 export const REPLY_CUT_OFF = aaError(
   "INTERNAL_MODEL_REPLY_INVALID",
@@ -67,17 +101,18 @@ function httpError(status: number): AaError {
 const httpFailure = (status: number): CallFailure =>
   failure(httpError(status), "http_error", status >= 500);
 
-/** The signals one attempt watches: the caller's, and the attempt's own timeout. */
+/** What one attempt watches (the caller's signal and its own timeout), and whose model it calls. */
 export interface AttemptSignals {
   readonly caller: AbortSignal | undefined;
   readonly timeout: AbortSignal;
+  readonly role: ModelRole;
 }
 
 /**
  * Classifies what an attempt threw. A refusal the transport recorded comes first, then the
  * caller's cancel and the timeout (neither retried: a slow model would only be asked again), then
  * the client's errors: connection errors and HTTP 5xx are retryable (BUILD-SPEC), other HTTP
- * statuses are not, and anything else is a reply we could not read.
+ * statuses are not, and anything else is a reply we could not read, named by what was wrong.
  */
 export function classify(thrown: unknown, meter: CallMeter, signals: AttemptSignals): CallFailure {
   if (meter.refusal !== undefined) return failure(meter.refusal, "refused");
@@ -87,5 +122,5 @@ export function classify(thrown: unknown, meter: CallMeter, signals: AttemptSign
     return httpFailure(thrown.status);
   }
   if (thrown instanceof APIConnectionError) return failure(UNREACHABLE, "connection_error", true);
-  return failure(REPLY_INVALID, "invalid_reply");
+  return failure(replyInvalid(signals.role, replyProblem(thrown)), "invalid_reply");
 }

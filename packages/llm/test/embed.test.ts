@@ -100,6 +100,52 @@ describe("embed", () => {
     }
   });
 
+  test("a reply with no model, usage or index (as Gemini sends it) is read in the order sent", async () => {
+    const { server, client, outcomes } = setup({ role: "embeddings" });
+    const data = TEXTS.map((_text, position) => ({
+      object: "embedding",
+      embedding: [position, 1],
+    }));
+    server.script(() => Response.json({ object: "list", data }));
+    const reply = await client.embed({ texts: TEXTS });
+    if (!reply.ok) throw new Error(reply.error.message);
+    expect(reply.value.vectors.map((vector) => [...vector])).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
+    expect(outcomes()).toEqual(["ok"]);
+  });
+
+  test("an unusable reply names the embeddings model and what was wrong, never the values", async () => {
+    const cases: [() => Response, string][] = [
+      [
+        () => Response.json({ data: [{ index: 0, embedding: [1, 2] }] }),
+        "1 embeddings came back for 2 texts",
+      ],
+      [
+        () =>
+          Response.json({
+            data: [
+              { index: 0, embedding: "c3ludGhldGlj" },
+              { index: 1, embedding: [1] },
+            ],
+          }),
+        "data.0.embedding",
+      ],
+      [() => Response.json({ error: { message: "synthetic-secret-text" } }), "data: "],
+    ];
+    for (const [handler, problem] of cases) {
+      const { server, client } = setup({ role: "embeddings" });
+      server.script(handler);
+      const reply = await client.embed({ texts: TEXTS });
+      if (reply.ok) throw new Error("an unusable reply was accepted");
+      expect(reply.error.message).toStartWith("The embeddings model server's reply");
+      expect(reply.error.message).toContain(problem);
+      expect(reply.error.message).not.toContain("c3ludGhldGlj");
+      expect(reply.error.message).not.toContain("synthetic-secret-text");
+    }
+  });
+
   test("5xx is retried by the same policy as chat, and the key goes only in the header", async () => {
     const { server, client, outcomes, retry } = setup({ role: "embeddings", apiKey: plantedKey() });
     server.script(status(503), embeddings());
