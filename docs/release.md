@@ -2,20 +2,29 @@
 
 Task P7-T1. The pipeline builds every target twice from clean runners, proves the two builds are
 byte for byte identical, writes a CycloneDX SBOM, a licence report and `SHA256SUMS`, signs what
-the owner has given it keys for, and leaves a **draft release as a workflow artefact**. It never
-publishes anything: creating the GitHub release is a manual step for the owner.
+the owner has given it keys for, and leaves a **draft release as a workflow artefact**. On a tag
+run it then attaches the bundle to the tag's GitHub release.
+
+Releases are driven by a changelog file (see [Cutting a release](#cutting-a-release)): every pull
+request from `staging` into `main` adds `changelog/v<version>.md`, whose `bump` decides the
+version, and merging it tags the merge commit, creates the GitHub release from that file and
+starts the build. Nobody pushes a tag by hand.
 
 - Workflows: [`.github/workflows/release.yml`](../.github/workflows/release.yml), which calls
   [`.github/workflows/release-sign.yml`](../.github/workflows/release-sign.yml) for the macOS and
-  Windows signing jobs
+  Windows signing jobs; [`.github/workflows/release-publish.yml`](../.github/workflows/release-publish.yml),
+  which tags and releases after a release pull request merges; the changelog check in
+  [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)'s verify job
+- Changelog files: [`changelog/`](../changelog/README.md)
 - Tool: [`tools/release`](../tools/release) (`bun run release <command>`)
 
 ## When it runs
 
 | Trigger | What happens |
 |---|---|
-| Push of a tag `v*` (for example `v0.1.0`) | The only run that signs. The tag must equal `v` + the version in `apps/cli/package.json`, and the tagged commit must be reachable from `main`, or the run fails before anything is signed. The signing jobs then wait for a reviewer of the `release` environment. |
-| Manual run (Actions, Release, Run workflow) | Unsigned dry run on whatever ref it is started on: build twice, compare, hardened-runtime check, unsigned draft artefact (the offline bundle) and its offline install check on six platforms. |
+| A release pull request merges into `main` | Publish release tags the merge commit `v<version>`, creates the GitHub release with the changelog file's notes, and starts Release on the tag (a tag made with `GITHUB_TOKEN` starts no push run, so it starts a manual run on the tag). That run is a tag run, as below, and ends by attaching the bundle to the release. |
+| Push of a tag `v*` (for example `v0.1.0`), or a manual run on such a tag | The only runs that sign. The tag must equal `v` + the version in `apps/cli/package.json`, and the tagged commit must be reachable from `main`, or the run fails before anything is signed. The signing jobs then wait for a reviewer of the `release` environment. |
+| Manual run on a branch (Actions, Release, Run workflow) | Unsigned dry run: build twice, compare, hardened-runtime check, unsigned draft artefact (the offline bundle) and its offline install check on six platforms. |
 | Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. No draft artefact. |
 | Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Unsigned dry run, as for a manual run. |
 
@@ -25,8 +34,8 @@ What stops an unreviewed commit from being signed:
 - **The `release` environment** (step 3) holds every signing secret, admits only `v*` tags, and
   makes a second person approve each signing job. That reviewer checks that the run's commit is
   on `main` (Cutting a release, step 3). These two are the gates.
-- **The workflow** signs only on a pushed `v*` tag (`SIGNING_EVENT`), and the signing jobs repeat
-  that test.
+- **The workflow** signs only on a `v*` tag (`SIGNING_EVENT`), and the signing jobs repeat that
+  test.
 - **The `verify` job's main check** fails when the tagged commit is not reachable from `main`.
   This is defence in depth, not a gate: it runs from the tagged commit's own workflow, so a tag
   on an unreviewed commit could carry a workflow without it, and "on `main`" only means
@@ -147,8 +156,11 @@ Do steps 1 to 3 **before the first `v*` tag is pushed**.
 2. **Tag ruleset.** New tag ruleset: target tags matching `v*`, enforcement Active, rules
    "Restrict creations", "Restrict updates" and "Restrict deletions". On a repository owned by a
    user account, not an organisation, the bypass list takes roles, GitHub Apps and deploy keys,
-   not individual people: add only the **Repository admin** role, and give admin permission only
-   to the people who may cut a release. Agents and other contributors then cannot push a `v*` tag.
+   not individual people: add the **Repository admin** role and the **GitHub Actions** app (Publish
+   release creates the tag after a release pull request merges into `main`), and give admin
+   permission only to the people who may cut a release. Agents and other contributors then cannot
+   push a `v*` tag. Without the GitHub Actions app in the bypass list, Publish release fails at
+   the tag and the owner tags the merge commit by hand.
 3. **`release` environment.** Settings, Environments, New environment `release`. Create it before
    the first tag: when a run names an environment that does not exist, GitHub creates it with no
    protection rules, and those jobs run with no reviewer.
@@ -214,25 +226,42 @@ for it rather than weakening the key storage.
 
 ## Cutting a release
 
-1. In a pull request, set `version` in `apps/cli/package.json` (the single source of the version).
-2. After it is merged to `main`, tag that commit and push the tag (only people the tag ruleset
-   allows can): `git tag v0.1.0 && git push origin v0.1.0`. A tag on a commit that is not on
-   `main` fails in `verify`.
-3. Wait for the Release workflow. The reviewer of the `release` deployments, before approving:
+The version lives in `apps/cli/package.json` (and the `apps/cli` entry of `bun.lock`), and
+`main` only receives releases from `staging`. Each release pull request carries its own changelog
+file, which decides the bump; [`changelog/README.md`](../changelog/README.md) says what each bump
+means and how to write the notes.
+
+1. On a branch from `staging`, write `changelog/next.md`: front matter `bump: major`, `minor` or
+   `patch`, then the release notes. Run `bun run release prepare`: it sets the new version and
+   renames the file `changelog/v<version>.md`. Merge that into `staging`.
+2. Open the pull request from `staging` into `main`. The changelog step of CI's verify job (a
+   required check) fails unless the pull request adds exactly one changelog file, for its own
+   version, whose bump takes `main`'s version to that version, and that version's tag does not
+   exist. Put `Closes #<issue>` lines in its description for the issues the release finishes:
+   GitHub closes them only on a merge into the default branch.
+3. Merge it. **Publish release** tags the merge commit `v<version>`, creates the GitHub release
+   with the file's notes, and starts **Release** on the tag. If it fails, fix the cause and run
+   Publish release by hand on `main`: it publishes `main`'s version when its tag or release is
+   missing, and refuses a tag that points at another commit.
+4. The reviewer of the `release` deployments, before approving:
    - confirms that the run's commit is on `main`: open the commit from the run's summary page;
      GitHub lists the branches that contain it under the commit message, and `main` must be one
      (or `git merge-base --is-ancestor <sha> origin/main` after a fetch). Do not rely on the
      `verify` job's own check for this;
    - checks that **verify**, **reproducible** and **hardened-runtime** passed;
    - after the run, reads the notices: any skipped signing step is listed there.
-4. Check that **bundle-check** passed on all six platforms. Download the
-   `assessor-agent-<version>-draft` artefact and check it: `sha256sum --check SHA256SUMS` and,
-   with the public key, `minisign -Vm SHA256SUMS -P <public key>`.
-5. Create the GitHub release by hand as a draft, attach the files, review, then publish. Attach
-   the bundle as one archive per platform plus the shared files, or as the whole folder; either
-   way keep each `bun-<target>/` folder and `SHA256SUMS` side by side (the layout `aa doctor`
-   checks) and pack it with the executable bits set (`chmod 755 bun-*/aa` before `tar`), since
-   the artefact download drops them.
+5. Check that **bundle-check** passed on all six platforms. The **assets** job then attaches one
+   archive per target, `assessor-agent-<version>-<target>.tar.gz` (the target's folder beside
+   `SHA256SUMS`, the guides, the SBOM and the licence files, executable bits set), plus
+   `SHA256SUMS` and `SHA256SUMS.minisig`, to the release. Check them:
+   `sha256sum --check SHA256SUMS` and, with the public key, `minisign -Vm SHA256SUMS -P <public key>`.
+
+Until the signing secrets exist the signing jobs pass the binaries on unsigned, with a notice,
+and the release says nothing about it: add a line to the changelog file's notes when a release
+ships unsigned binaries.
+
+A tag pushed by hand (only people the tag ruleset allows can) still runs the whole pipeline; with
+no release for the tag, the assets job creates a draft release to write notes for and publish.
 
 ## Running it locally
 
@@ -246,6 +275,9 @@ bun run release bundle --out dist/release           # adds INSTALL.md and MODEL-
 bun run release checksums --out dist/release
 bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
 bun run release version --tag v0.1.0
+bun run release prepare                             # bump as changelog/next.md asks; rename it
+bun run release check-pr --base origin/main         # the release pull request check
+bun run release notes                               # the current version's release notes
 ```
 
 Output folders must be under `dist/`. Without `SOURCE_DATE_EPOCH` the tool uses the commit time of

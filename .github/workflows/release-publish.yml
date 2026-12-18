@@ -1,0 +1,103 @@
+# Publishes a release when a release pull request merges into main (docs/release.md, Cutting a
+# release). The pull request already carries the version bump and its changelog file
+# (changelog/v<version>.md), and CI's verify job refused it unless the file's bump takes main's
+# version to the new one. So nothing here decides a version: it tags the merge commit
+# v<version>, creates the GitHub release with the changelog file's notes, and starts the Release
+# workflow on the tag, which builds, signs what it has keys for and attaches the bundle.
+#
+# Why the bump is not committed here, as in a bot-driven flow: main's ruleset requires a pull
+# request with passing checks, and a pull request opened with GITHUB_TOKEN starts no checks, so a
+# bot commit could never reach main. The version reaches main the same way every change does.
+name: Publish release
+
+on:
+  # A push event carries a commit, not the pull request; `closed` hands over the merge commit.
+  # A pull request closed without merging releases nothing (the job's `if`).
+  pull_request:
+    types: [closed]
+    branches: [main]
+  # Recovery: publishes main's current version if its tag or release is missing, for example
+  # after a failed run. A run on any other branch does nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Releases one at a time, and never cancels one: a cancelled run may have tagged already.
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: tag and release
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      || github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      # The tag and the release.
+      contents: write
+      # Starting the Release workflow on the tag: a tag created with GITHUB_TOKEN starts no push
+      # run, but a workflow_dispatch does.
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ env.SHA }}
+          # The tags, so an existing tag can be checked against the merge commit.
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - name: version and release notes
+        id: release
+        run: |
+          set -euo pipefail
+          version="$(bun tools/release/src/cli.ts version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          notes="$RUNNER_TEMP/release-notes.md"
+          bun tools/release/src/cli.ts notes > "$notes"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          { echo "### Release notes for v$version"; echo; cat "$notes"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: tag the merge commit and create the release
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          NOTES: ${{ steps.release.outputs.notes }}
+        run: |
+          set -euo pipefail
+          if tagged="$(git rev-parse -q --verify "refs/tags/$TAG^{commit}")"; then
+            if [ "$tagged" != "$SHA" ]; then
+              echo "::error title=Tag exists::$TAG points at $tagged, not the merge commit $SHA. The version was not bumped, or it was tagged by hand; fix it by hand."
+              exit 1
+            fi
+            echo "$TAG already points at $SHA"
+          fi
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice title=Already released::$TAG has a release; nothing to create."
+          else
+            # Creates the tag at the merge commit when it does not exist yet.
+            gh release create "$TAG" --target "$SHA" --title "assessor-agent $TAG" \
+              --notes-file "$NOTES" --latest
+          fi
+      - name: start the Release workflow on the tag
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --ref "$TAG"
+          {
+            echo "## Released $TAG"
+            echo
+            echo "Tagged $SHA. The Release workflow is building on $TAG; its signing jobs wait for"
+            echo "a reviewer of the \`release\` environment, then it attaches the bundle."
+          } >> "$GITHUB_STEP_SUMMARY"

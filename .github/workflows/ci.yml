@@ -40,6 +40,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          # A pull request into main is a release: the changelog check below compares it with
+          # main and needs the tags, so it fetches the whole history.
+          fetch-depth: ${{ github.base_ref == 'main' && '0' || '1' }}
       # Bun is pinned in .bun-version (Platform matrix, build rules).
       - uses: oven-sh/setup-bun@v2
         with:
@@ -55,6 +58,12 @@ jobs:
       # memory budget (BUILD-SPEC Testing: memory budget, nightly) and the full evaluation suite
       # with the stub model (P4-T4), which writes its run and report to AA_EVAL_REPORT_DIR. Pull
       # requests and pushes skip them; every run has the evaluation smoke subset.
+      # Every pull request into main is a release from staging: it must add one changelog file
+      # whose bump matches the version change (docs/release.md, Cutting a release). This step is
+      # part of the required verify check, so main's ruleset needs no new check for it.
+      - name: release changelog (pull requests into main)
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: bun run release check-pr --base origin/main
       - run: bun run verify
         env:
           AA_SLOW_TESTS: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && '1' || '0' }}
