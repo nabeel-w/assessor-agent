@@ -4,6 +4,8 @@ import { aaError, err, type Result } from "@aa/core";
 export interface Choice<T extends string> {
   readonly value: T;
   readonly label: string;
+  /** A short, dimmer note beside the label: what choosing it means. */
+  readonly hint?: string;
 }
 
 /**
@@ -14,22 +16,28 @@ export interface Choice<T extends string> {
 export interface Prompter {
   /** True when there is a terminal to ask on; commands then ask for what no flag gave. */
   readonly interactive: boolean;
+  /** Every question may carry `help`: a sentence or two under it saying why it is asked. */
   text(options: {
     readonly message: string;
+    readonly help?: string;
     readonly defaultValue?: string;
     /** A message to show when the answer is refused, or undefined to accept it. */
     readonly validate?: (value: string) => string | undefined;
   }): Promise<Result<string>>;
   select<T extends string>(options: {
     readonly message: string;
+    readonly help?: string;
     readonly choices: readonly Choice<T>[];
     readonly initialValue?: T;
   }): Promise<Result<T>>;
   /** Masked input, for a passphrase or a recovery code; the answer is never echoed. */
-  password(options: { readonly message: string }): Promise<Result<string>>;
+  password(options: { readonly message: string; readonly help?: string }): Promise<Result<string>>;
   confirm(options: {
     readonly message: string;
+    readonly help?: string;
     readonly initialValue?: boolean;
+    /** The answer sends data away or cannot be undone: shown in the warning colour where it can be. */
+    readonly danger?: boolean;
   }): Promise<Result<boolean>>;
 }
 

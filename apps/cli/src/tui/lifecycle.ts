@@ -76,7 +76,8 @@ export async function createInto(
   const moveOn = await store.ask({
     kind: "select",
     title: "The engagement is ready",
-    message: "Write down the recovery code above first: it is not shown again.",
+    message:
+      "Write down the recovery code above first: it is not shown again. Then open the engagement, add evidence with /ingest, and ask questions about it in the input box.",
     choices: [
       { value: OPEN_NOW, label: "Open it now" },
       { value: BACK, label: "Back to the engagements" },

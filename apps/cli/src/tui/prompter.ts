@@ -20,29 +20,43 @@ const text = (answer: DialogAnswer): Result<string> => {
 export function tuiPrompter(store: ShellStore): Prompter {
   return {
     interactive: true,
-    async text({ message, defaultValue, validate }) {
+    async text({ message, help, defaultValue, validate }) {
       return text(
-        await store.ask({ kind: "text", title: message, initial: defaultValue, validate }),
+        await store.ask({
+          kind: "text",
+          title: message,
+          message: help,
+          initial: defaultValue,
+          validate,
+        }),
       );
     },
-    async select({ message, choices, initialValue }) {
+    async select({ message, help, choices, initialValue }) {
       const answer = text(
-        await store.ask({ kind: "select", title: message, choices, initial: initialValue }),
+        await store.ask({
+          kind: "select",
+          title: message,
+          message: help,
+          choices,
+          initial: initialValue,
+        }),
       );
       if (!answer.ok) return answer;
       const picked = choices.find((choice) => choice.value === answer.value);
       return picked === undefined ? err(CANCELLED) : ok(picked.value);
     },
-    async password({ message }) {
-      return text(await store.ask({ kind: "text", title: message, mask: true }));
+    async password({ message, help }) {
+      return text(await store.ask({ kind: "text", title: message, message: help, mask: true }));
     },
-    async confirm({ message, initialValue }) {
+    async confirm({ message, help, initialValue, danger }) {
+      // With help, the question is the title and the help explains it below.
       const answer = answerOf(
         await store.ask({
           kind: "confirm",
-          title: "Confirm",
-          message,
+          title: help === undefined ? "Confirm" : message,
+          message: help ?? message,
           initial: initialValue ?? true,
+          danger,
         }),
       );
       if (!answer.ok) return answer;

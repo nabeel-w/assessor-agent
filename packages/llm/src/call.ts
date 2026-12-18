@@ -140,7 +140,7 @@ async function once<T>(
   try {
     return ok(await attempt(client, signal, progress));
   } catch (thrown) {
-    const failed = classify(thrown, meter, { caller, timeout });
+    const failed = classify(thrown, meter, { caller, timeout, role: settings.role });
     return err(progress.emitted ? { ...failed, retryable: false } : failed);
   }
 }

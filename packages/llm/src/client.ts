@@ -35,7 +35,7 @@ import {
   runCall,
 } from "#src/call.ts";
 import { checkEmbedRequest, embedAttempt } from "#src/embed.ts";
-import { REPLY_CUT_OFF, REPLY_EMPTY, REPLY_INVALID, REPLY_OFF_SCHEMA } from "#src/failure.ts";
+import { REPLY_CUT_OFF, REPLY_EMPTY, REPLY_OFF_SCHEMA } from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
 import { checkEmbeddingsProvider, providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
@@ -75,7 +75,7 @@ const UNREPRESENTABLE = aaError(
 function checkOutput(schema: z.ZodType | undefined, content: string | null) {
   if (schema === undefined) return { output: undefined, issue: null };
   const parsed = parseJson(schema, unfenced(content ?? ""), (cause) =>
-    aaError(REPLY_INVALID.code, "", cause),
+    aaError("INTERNAL_MODEL_REPLY_INVALID", "", cause),
   );
   if (parsed.ok) return { output: parsed.value, issue: null };
   const cause = parsed.error.cause;

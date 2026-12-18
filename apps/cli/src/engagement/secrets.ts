@@ -103,6 +103,9 @@ async function readPassphraseFile(path: string): Promise<Result<string>> {
   }
 }
 
+const NEW_PASSPHRASE_HELP =
+  "It protects the engagement's keys. Where the OS keychain works, the keychain unlocks the engagement for you, so you are rarely asked; the passphrase is still needed to destroy it and where there is no keychain. If it is lost, only the recovery code opens the engagement.";
+
 /**
  * The passphrase: from `AA_PASSPHRASE_FILE` when it is set (with a warning on stderr), else asked
  * at the terminal. A new passphrase (`aa init`) is asked twice and must be at least
@@ -120,6 +123,7 @@ export async function readPassphrase(
   if (purpose === "unlock") return deps.prompter.password({ message: "Passphrase" });
   const first = await deps.prompter.password({
     message: `New passphrase (at least ${MIN_PASSPHRASE_LENGTH} characters)`,
+    help: NEW_PASSPHRASE_HELP,
   });
   if (!first.ok) return first;
   const again = await deps.prompter.password({ message: "The same passphrase again" });
