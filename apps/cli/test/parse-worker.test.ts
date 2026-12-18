@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -6,7 +6,7 @@ import { firstImport } from "@aa/core/testing";
 import { parseInSandbox } from "@aa/sandbox";
 import { parseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
-import { BINARY, buildBinary } from "./compiled-binary.ts";
+import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { entrySummary, parseFixture, SAMPLE_ZIP_ENTRIES } from "./parse-fixtures.ts";
 
 const MAIN = resolve(import.meta.dir, "..", "src", "main.ts");
@@ -85,7 +85,7 @@ describe("aa __parse from source", () => {
   });
 });
 
-beforeAll(buildBinary, 120_000);
+withCompiledBinary();
 
 describe("aa __parse in the compiled binary (self-exec)", () => {
   test("the binary starts itself as the worker and parses", async () => {

@@ -1,16 +1,16 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { AuditVerifyReport, IngestReport, InitReport, MB, MiB } from "@aa/core";
 import { tempDataRoot } from "@aa/store/testing";
 import { filesWithCanary } from "./canary-scan.ts";
-import { BINARY, buildBinary } from "./compiled-binary.ts";
+import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { NAME, PASSPHRASE, privateFile } from "./engagement-support.ts";
 import { evidencePack, fixturePack, PACK_FILES } from "./ingest-support.ts";
 import { childStarted, peakTreeRss } from "./process-tree-rss.ts";
 import { runCommand } from "./run-aa.ts";
 
-beforeAll(buildBinary, 120_000);
+withCompiledBinary();
 
 const POSIX = process.platform !== "win32";
 /**

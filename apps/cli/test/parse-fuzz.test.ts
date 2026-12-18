@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { err, MB, ParseOutput } from "@aa/core";
 import {
@@ -11,7 +11,7 @@ import {
 } from "@aa/parse/testing";
 import { parseInSandbox, SANDBOX_ERRORS } from "@aa/sandbox";
 import fc from "fast-check";
-import { BINARY, buildBinary } from "./compiled-binary.ts";
+import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { SOURCE } from "./parse-fixtures.ts";
 
 const COMMANDS = {
@@ -22,7 +22,7 @@ const COMMANDS = {
 /** What a parser may answer with through the sandbox: text, or one of its own closed failures. */
 const PARSER_FAILURES = [SANDBOX_ERRORS.parse_failed, SANDBOX_ERRORS.limit_exceeded];
 
-beforeAll(buildBinary, 120_000);
+withCompiledBinary();
 
 describe("every parser runs in the sandbox child", () => {
   for (const [kind, command] of Object.entries(COMMANDS)) {

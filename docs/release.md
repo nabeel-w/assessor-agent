@@ -14,7 +14,7 @@ starts the build. Nobody pushes a tag by hand.
   [`.github/workflows/release-sign.yml`](../.github/workflows/release-sign.yml) for the macOS and
   Windows signing jobs; [`.github/workflows/release-publish.yml`](../.github/workflows/release-publish.yml),
   which tags and releases after a release pull request merges; the changelog check in
-  [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)'s verify job
+  [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)'s static checks job
 - Changelog files: [`changelog/`](../changelog/README.md)
 - Tool: [`tools/release`](../tools/release) (`bun run release <command>`)
 
@@ -43,8 +43,9 @@ What stops an unreviewed commit from being signed:
 
 ## Jobs
 
-1. **verify**: `bun run verify`, then the tag and version check, then (on a tag) the check that
-   the tagged commit is reachable from `main` (defence in depth, see above).
+1. **verify**: `bun run verify` (not on pull requests, whose CI run already verifies the same
+   tree), then the tag and version check, then (on a tag) the check that the tagged commit is
+   reachable from `main` (defence in depth, see above).
 2. **build (a) and build (b)**: two clean builds on separate fresh `ubuntu-24.04` runners, with no
    cache (`setup-bun` runs with `no-cache: true` in every release job, so not even the Bun
    executable comes from the Actions cache). Each sets `SOURCE_DATE_EPOCH` to the commit time, runs the BUILD-SPEC build (`tools/build`'s
@@ -86,7 +87,7 @@ What stops an unreviewed commit from being signed:
    Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound firewall rule for
    the binary on Windows). The `bundle`, `sandbox` and `ocr` checks must be `ok`. This is the
    P7-T2 acceptance criterion "installs and verifies on all six platforms with networking off".
-9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign
+9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign 2.0.1
    (pinned by SHA-256), signs `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
    in this job; only the signing step sees the key, which is removed by a trap set before it is
    written.
@@ -182,22 +183,26 @@ then `sign-sums` after `draft`. Approve only after the checks in Cutting a relea
 
 ### minisign (signature over `SHA256SUMS`)
 
-1. On a trusted machine: `minisign -G -p minisign.pub -s minisign.key` (choose a password), or
-   `minisign -G -W ...` for a key without a password.
-2. Secret `MINISIGN_SECRET_KEY`: the whole content of `minisign.key`.
+1. On a trusted machine, with minisign 2.0 or later: `minisign -G` (choose a password) makes a
+   post-quantum SLH-DSA pair, `~/.minisign/minisign2.key` and `minisign2.pub`; add `-W` for a key
+   without a password. An Ed25519 pair from `minisign -G -E` (or from minisign 0.12) works too.
+2. Secret `MINISIGN_SECRET_KEY`: the whole content of the secret key file (`minisign2.key` or
+   `minisign.key`).
 3. Secret `MINISIGN_PASSWORD`: its password (leave unset for a `-W` key).
-4. Environment variable (not secret) `MINISIGN_PUBLIC_KEY`: the public key line from `minisign.pub` (the second
-   line, starting `RW`). The workflow verifies the new signature with it. A secret of the same name
+4. Environment variable (not secret) `MINISIGN_PUBLIC_KEY`: the public key line from the `.pub` file
+   (the second line, starting `U0` for SLH-DSA or `RW` for Ed25519). The workflow verifies the new signature with it. A secret of the same name
    is read too, but the public key is not secret, so a variable is the right place.
 5. Publish the public key where users will find it (for example `SECURITY.md`) in a separate pull
-   request, and keep `minisign.key` offline.
+   request, and keep the secret key file offline. An SLH-DSA signature needs minisign 2.0 or later
+   to verify; say so beside the key.
 
 The workflow passes the password on standard input. Before minisign runs, the sign step checks
 the secret's shape and fails with what to change, never printing any of it: a first line other
 than `untrusted comment: ...`, a key line that is not base64, a public key saved in place of the
-secret key, a key that is not a minisign Ed25519 secret key (minisign's own message for this is
-`Unsupported signature algorithm`, as in the first signed run of v0.1.2), or a password-protected
-key with no `MINISIGN_PASSWORD`. Windows line ends, and a secret holding only the key line, are
+secret key, a key that is neither an SLH-DSA nor an Ed25519 minisign secret key (minisign's own
+message for this is `Unsupported signature algorithm`, as in the first signed run of v0.1.2), or a password-protected
+key with no `MINISIGN_PASSWORD`. The signature is always named `SHA256SUMS.minisig` (`-x`), though
+minisign 2.0 would name an SLH-DSA one `SHA256SUMS.minisig2`. Windows line ends, and a secret holding only the key line, are
 accepted. After fixing the secret, rerun the release with **Run workflow** on the tag.
 
 ### macOS code signing and notarisation
@@ -240,8 +245,8 @@ means and how to write the notes.
 1. On a branch from `staging`, write `changelog/next.md`: front matter `bump: major`, `minor` or
    `patch`, then the release notes. Run `bun run release prepare`: it sets the new version and
    renames the file `changelog/v<version>.md`. Merge that into `staging`.
-2. Open the pull request from `staging` into `main`. The changelog step of CI's verify job (a
-   required check) fails unless the pull request adds exactly one changelog file, for its own
+2. Open the pull request from `staging` into `main`. The changelog step of CI's static checks job
+   (part of the required verify check) fails unless the pull request adds exactly one changelog file, for its own
    version, whose bump takes `main`'s version to that version, and that version's tag does not
    exist. Put `Closes #<issue>` lines in its description for the issues the release finishes:
    GitHub closes them only on a merge into the default branch.
@@ -260,7 +265,8 @@ means and how to write the notes.
    archive per target, `assessor-agent-<version>-<target>.tar.gz` (the target's folder beside
    `SHA256SUMS`, the guides, the SBOM and the licence files, executable bits set), plus
    `SHA256SUMS` and `SHA256SUMS.minisig`, to the release. Check them:
-   `sha256sum --check SHA256SUMS` and, with the public key, `minisign -Vm SHA256SUMS -P <public key>`.
+   `sha256sum --check SHA256SUMS` and, with the public key and minisign 2.0 or later,
+   `minisign -Vm SHA256SUMS -x SHA256SUMS.minisig -P <public key>`.
 
 Until the signing secrets exist the signing jobs pass the binaries on unsigned, with a notice,
 and the release says nothing about it: add a line to the changelog file's notes when a release

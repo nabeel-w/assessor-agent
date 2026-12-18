@@ -1,11 +1,11 @@
-import { beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { AuditVerifyReport, DestroyReport, InitReport, LockReport, UnlockReport } from "@aa/core";
 import { tempDataRoot } from "@aa/store/testing";
-import { BINARY, buildBinary } from "./compiled-binary.ts";
+import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { engagementFolders, NAME, PASSPHRASE, privateFile } from "./engagement-support.ts";
 import { runCommand } from "./run-aa.ts";
 
-beforeAll(buildBinary, 120_000);
+withCompiledBinary();
 
 /**
  * The compiled binary, with a data root of its own and the passphrase from a private file. The

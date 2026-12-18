@@ -1,25 +1,43 @@
-# Decides whether a workflow run has anything to check (docs/ci.md). The caller checks out the
-# repo first with fetch-depth 2, so a pull request's merge commit has its base as first parent.
+# Decides which jobs of a workflow run have anything to check (docs/ci.md). The caller checks out
+# the repo first; with `changes`, at fetch-depth 2, so a pull request's merge commit has its base
+# as first parent.
 #
-# - push and pull_request, when `changes` is true: runs only if a changed file is not
-#   documentation only (tools/checks/src/ci-scope.ts holds the list).
+# - push and pull_request, with `passed-marker`: nothing runs when a run of the same repo already
+#   passed on the same tree (the same files, byte for byte) and left the artifact
+#   `<passed-marker><tree>`. This is what stops a merge into staging, or a release pull request
+#   into main, from checking again a tree its pull request already checked. A re-run never skips.
+# - push and pull_request, with `changes`: the changed files decide (tools/checks/src/ci-scope.ts):
+#   documentation only runs nothing, files outside the binary run only static checks and tests
+#   (verify=true, build=false), anything else runs everything.
 # - schedule: runs only if this workflow has no successful scheduled run on the same commit in
-#   the last 7 days, so an unchanged main is checked weekly rather than every night. Needs the
-#   job's `actions: read` permission.
+#   the last 7 days, so an unchanged main is checked weekly rather than every night.
 # - anything else (manual runs, tags): always runs.
-# When a lookup fails, the run goes ahead: skipping is only ever a saving, never a risk.
+# The lookups need the job's `actions: read` permission. When a lookup fails, the run goes ahead:
+# skipping is only ever a saving, never a risk.
 name: CI scope
-description: Outputs run=true when the run has something to check
+description: Outputs which jobs the run needs (verify, build) and the tree it checks
 
 inputs:
   changes:
-    description: "Skip a push or pull request that changes only documentation"
+    description: "Scope a push or pull request by the files it changes"
     default: "true"
+  passed-marker:
+    description: "Artifact name prefix a passed run leaves for its tree; empty turns the lookup off"
+    default: ""
 
 outputs:
   run:
-    description: "true or false"
-    value: ${{ steps.decide.outputs.run }}
+    description: "true when anything runs (the same as verify)"
+    value: ${{ steps.decide.outputs.verify }}
+  verify:
+    description: "true when static checks and tests run"
+    value: ${{ steps.decide.outputs.verify }}
+  build:
+    description: "true when the binaries are built and smoke tested"
+    value: ${{ steps.decide.outputs.build }}
+  tree:
+    description: "The tree the run checks, for the caller's passed marker"
+    value: ${{ steps.decide.outputs.tree }}
 
 runs:
   using: composite
@@ -33,39 +51,81 @@ runs:
       env:
         EVENT: ${{ github.event_name }}
         CHANGES: ${{ inputs.changes }}
+        MARKER: ${{ inputs.passed-marker }}
         BEFORE: ${{ github.event.before }}
         REPO: ${{ github.repository }}
+        REPO_ID: ${{ github.repository_id }}
         RUN_ID: ${{ github.run_id }}
+        ATTEMPT: ${{ github.run_attempt }}
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        run=true
-        if [[ "$EVENT" == schedule ]]; then
-          since="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
-          if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
-            done="$(gh api -X GET "repos/$REPO/actions/workflows/$workflow/runs" \
-              -f event=schedule -f status=success -f head_sha="$GITHUB_SHA" \
-              -f created=">=$since" -f per_page=1 --jq .total_count)"; then
-            if [[ "$done" -gt 0 ]]; then
-              run=false
-              echo "This commit passed a scheduled run in the last 7 days."
-            fi
-          else
-            echo "::warning::Could not read earlier scheduled runs, so this one runs."
+        verify=true
+        build=true
+        tree="$(git rev-parse 'HEAD^{tree}')"
+
+        skip_all() {
+          verify=false
+          build=false
+          echo "$1"
+        }
+
+        # True when a first-attempt run here may trust a passed marker for this tree: one left by
+        # a run of this repo's own branches (never a fork's), not yet expired.
+        tree_passed() {
+          [[ -n "$MARKER" && "$ATTEMPT" == 1 && "$REPO_ID" =~ ^[0-9]+$ ]] || return 1
+          local count
+          if ! count="$(gh api -X GET "repos/$REPO/actions/artifacts" \
+            -f name="$MARKER$tree" -f per_page=20 \
+            --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == $REPO_ID)] | length")"; then
+            echo "::warning::Could not look up earlier runs of tree $tree, so this run goes ahead."
+            return 1
           fi
-        elif [[ "$CHANGES" == true && ( "$EVENT" == push || "$EVENT" == pull_request ) ]]; then
-          base=""
+          [[ "$count" -gt 0 ]]
+        }
+
+        # The files the push or pull request changes, or nothing when they cannot be listed.
+        changed_files() {
+          local base=""
           if [[ "$EVENT" == pull_request ]]; then
             base="HEAD^1"
           elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git fetch -q --depth=1 origin "$BEFORE"; then
             base="$BEFORE"
           fi
-          if [[ -n "$base" ]] && files="$(git diff --name-only "$base" HEAD)" &&
-            scope="$(bun tools/checks/src/ci-scope.ts <<<"$files")" && [[ "$scope" == run=false ]]; then
-            run=false
-          elif [[ -z "${scope:-}" ]]; then
-            echo "::warning::Could not list the changed files, so this run goes ahead."
-          fi
-        fi
-        echo "run=$run" >> "$GITHUB_OUTPUT"
-        echo "run=$run"
+          [[ -n "$base" ]] && git diff --name-only "$base" HEAD
+        }
+
+        case "$EVENT" in
+          schedule)
+            since="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+            if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
+              done="$(gh api -X GET "repos/$REPO/actions/workflows/$workflow/runs" \
+                -f event=schedule -f status=success -f head_sha="$GITHUB_SHA" \
+                -f created=">=$since" -f per_page=1 --jq .total_count)"; then
+              if [[ "$done" -gt 0 ]]; then
+                skip_all "This commit passed a scheduled run in the last 7 days."
+              fi
+            else
+              echo "::warning::Could not read earlier scheduled runs, so this one runs."
+            fi
+            ;;
+          push | pull_request)
+            if tree_passed; then
+              skip_all "Tree $tree already passed this workflow in an earlier run."
+            elif [[ "$CHANGES" == true ]]; then
+              if files="$(changed_files)" && scope="$(bun tools/checks/src/ci-scope.ts <<<"$files")" &&
+                [[ "$scope" =~ ^verify=(true|false)$'\n'build=(true|false)$ ]]; then
+                verify="${BASH_REMATCH[1]}"
+                build="${BASH_REMATCH[2]}"
+              else
+                echo "::warning::Could not list the changed files, so everything runs."
+              fi
+            fi
+            ;;
+        esac
+        {
+          echo "verify=$verify"
+          echo "build=$build"
+          echo "tree=$tree"
+        } >> "$GITHUB_OUTPUT"
+        echo "verify=$verify build=$build tree=$tree"
