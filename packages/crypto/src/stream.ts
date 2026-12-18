@@ -7,7 +7,7 @@ import {
   NONCE_BYTES,
   TAG_BYTES,
 } from "#src/aead.ts";
-import { ByteReader } from "#src/byte-reader.ts";
+import { ByteReader, SourceError } from "#src/byte-reader.ts";
 import type { FileKey } from "#src/file-key.ts";
 import { randomBytes } from "#src/random.ts";
 import { zeroise } from "#src/zeroise.ts";
@@ -29,7 +29,8 @@ import { zeroise } from "#src/zeroise.ts";
  *
  * Output is streamed: at most one chunk of plaintext and one of ciphertext are held at a time.
  * Decrypted chunks are authentic, but the file is only complete once the stream ends with no
- * error, so a caller must not act on (commit, index or show) a file before then.
+ * error, so product code reads files with `decryptFileTo`, which reports success only after the
+ * final chunk verified; `decryptFile` stays internal to this package.
  */
 
 /** Plaintext bytes in every chunk but the last. */
@@ -39,13 +40,30 @@ const PREFIX_BYTES = 7;
 export const STREAM_HEADER_BYTES = 1 + PREFIX_BYTES;
 const SEALED_CHUNK_BYTES = FILE_CHUNK_BYTES + TAG_BYTES;
 /** The chunk counter is 32 bits: 2^32 chunks of 64 KiB, 256 TiB, far above any evidence file. */
-const MAX_CHUNKS = 2 ** 32;
+export const MAX_CHUNKS = 2 ** 32;
 
 const READ_FAILED = aaError("INTERNAL_IO", "Reading the file stream failed");
+const STREAM_BROKEN = aaError("INTERNAL_UNEXPECTED", "The file stream failed unexpectedly");
+const SINK_FAILED = "Writing the decrypted file failed";
 const TOO_LARGE = aaError("SECURITY_LIMIT_EXCEEDED", "File is too large to encrypt");
 
 /** One piece of output; the stream ends after the first error. */
 export type FileStream = AsyncGenerator<Result<Uint8Array<ArrayBuffer>>, void, undefined>;
+
+/**
+ * Receives a file's plaintext one verified chunk at a time. The chunk is zeroised when the sink
+ * returns, so copy what must be kept, and do not commit, index or show what the sink received
+ * unless the read returned ok: only then is the file known to be complete.
+ */
+export type PlaintextSink = (chunk: Uint8Array<ArrayBuffer>) => void | Promise<void>;
+
+/** Chunks a stream may hold; at most the 32-bit counter's 2^32, so a nonce never repeats. */
+function chunkLimit(maxChunks: number): number {
+  if (!Number.isSafeInteger(maxChunks) || maxChunks < 1 || maxChunks > MAX_CHUNKS) {
+    throw new TypeError("maxChunks must be an integer from 1 to 2^32");
+  }
+  return maxChunks;
+}
 
 /** nonceᵢ for chunk `counter` of the file with `header`. */
 export function chunkNonce(
@@ -74,10 +92,11 @@ async function* transformChunks(
   reader: ByteReader,
   header: Uint8Array<ArrayBuffer>,
   blockBytes: number,
+  maxChunks: number,
   tooMany: Result<never>,
   transform: ChunkTransform,
 ): FileStream {
-  for (let counter = 0; counter < MAX_CHUNKS; counter++) {
+  for (let counter = 0; counter < maxChunks; counter++) {
     const block = await reader.read(blockBytes);
     const last = await reader.atEnd();
     const output = await transform(block, chunkNonce(header, counter, last));
@@ -87,7 +106,10 @@ async function* transformChunks(
   yield tooMany;
 }
 
-/** Runs `body` over `source`, turning a source error into INTERNAL_IO. */
+/**
+ * Runs `body` over `source`, turning an error the source threw into INTERNAL_IO and any other
+ * throw (a programmer error, such as a wrong key type) into INTERNAL_UNEXPECTED.
+ */
 async function* guarded(
   source: AsyncIterable<Uint8Array>,
   body: (reader: ByteReader) => FileStream,
@@ -95,8 +117,8 @@ async function* guarded(
   const reader = new ByteReader(source);
   try {
     yield* body(reader);
-  } catch {
-    yield err(READ_FAILED);
+  } catch (cause) {
+    yield err(cause instanceof SourceError ? READ_FAILED : STREAM_BROKEN);
   } finally {
     await reader.close();
   }
@@ -111,18 +133,24 @@ const sealChunk =
     return sealed;
   };
 
-/** Encrypts under a given header. Exported for known-answer tests; use `encryptFile`. */
+/**
+ * Encrypts under a given header, with at most `maxChunks` chunks. Exported for known-answer and
+ * limit tests; use `encryptFile`.
+ */
 export function encryptFileWithHeader(
   key: FileKey,
   source: AsyncIterable<Uint8Array>,
   header: Uint8Array<ArrayBuffer>,
+  maxChunks = MAX_CHUNKS,
 ): FileStream {
+  const limit = chunkLimit(maxChunks);
   return guarded(source, async function* (reader) {
     yield ok(header.slice());
     yield* transformChunks(
       reader,
       header,
       FILE_CHUNK_BYTES,
+      limit,
       err(TOO_LARGE),
       sealChunk(key, header),
     );
@@ -152,9 +180,15 @@ const openChunk =
  * Decrypts a file written by `encryptFile`, yielding its plaintext one chunk at a time. A wrong
  * key, a changed byte, a missing, extra, moved or foreign chunk, or a short or unknown header all
  * end the stream with SECURITY_DECRYPT_FAILED; a failing source ends it with INTERNAL_IO. The
- * plaintext pieces are the caller's to zeroise.
+ * plaintext pieces are the caller's to zeroise. Not exported from the package: product code uses
+ * `decryptFileTo`, which cannot report a truncated stream as complete.
  */
-export function decryptFile(key: FileKey, source: AsyncIterable<Uint8Array>): FileStream {
+export function decryptFile(
+  key: FileKey,
+  source: AsyncIterable<Uint8Array>,
+  maxChunks = MAX_CHUNKS,
+): FileStream {
+  const limit = chunkLimit(maxChunks);
   return guarded(source, async function* (reader) {
     const header = await reader.read(STREAM_HEADER_BYTES);
     if (header.byteLength !== STREAM_HEADER_BYTES || header[0] !== STREAM_VERSION) {
@@ -165,8 +199,34 @@ export function decryptFile(key: FileKey, source: AsyncIterable<Uint8Array>): Fi
       reader,
       header,
       SEALED_CHUNK_BYTES,
+      limit,
       err(DECRYPT_FAILED),
       openChunk(key, header),
     );
   });
+}
+
+/**
+ * Decrypts a file written by `encryptFile` into `sink`, one verified chunk at a time, zeroising
+ * each chunk once the sink returns. Returns ok only after the final chunk verified, so a cut
+ * stream can never be taken for a whole file: a changed, cut or foreign file is
+ * SECURITY_DECRYPT_FAILED, a failing source INTERNAL_IO, and a sink that throws INTERNAL_IO with
+ * its error as the cause.
+ */
+export async function decryptFileTo(
+  key: FileKey,
+  source: AsyncIterable<Uint8Array>,
+  sink: PlaintextSink,
+): Promise<Result<void>> {
+  for await (const piece of decryptFile(key, source)) {
+    if (!piece.ok) return piece;
+    try {
+      await sink(piece.value);
+    } catch (cause) {
+      return err(aaError("INTERNAL_IO", SINK_FAILED, cause));
+    } finally {
+      zeroise(piece.value);
+    }
+  }
+  return ok(undefined);
 }

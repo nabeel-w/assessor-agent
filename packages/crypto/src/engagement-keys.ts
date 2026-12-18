@@ -82,15 +82,49 @@ async function recoveryWrap(dataKey: Uint8Array<ArrayBuffer>, engagementId: Enga
 /** The keychain wrap, or why there is none (the keychain is unavailable: headless Linux). */
 type KeychainOutcome = { readonly sealed: string } | { readonly unavailable: AaError };
 
-/** Removes a KEK that create stored but cannot use, so no orphan entry is left behind. */
-async function dropKek(keyStore: KeyStorePort, engagementId: EngagementId): Promise<void> {
-  await keyStore.delete(kekEntryName(engagementId));
+/**
+ * Removes a KEK that create stored but cannot use, so no orphan entry is left behind. Never
+ * throws: a delete that throws comes back as an error, like one that returns an error.
+ */
+async function dropKek(keyStore: KeyStorePort, engagementId: EngagementId): Promise<Result<void>> {
+  try {
+    const deleted = await keyStore.delete(kekEntryName(engagementId));
+    return deleted.ok ? ok(undefined) : deleted;
+  } catch (cause) {
+    return err(aaError("INTERNAL_UNEXPECTED", "Deleting the keychain entry threw", cause));
+  }
+}
+
+/**
+ * `original`, reported with a failed delete when there was one: the delete never hides the error
+ * that made create drop the KEK, and the assessor learns the keychain may still hold it.
+ */
+function withDropFailure(original: AaError, dropped: Result<void>): Result<never> {
+  if (dropped.ok) return err(original);
+  const message = `${original.message}; removing the unused key from the keychain also failed`;
+  return err(aaError(original.code, message, { original, delete: dropped.error }));
+}
+
+/** Stores `kek` and wraps DK under it; an unavailable keychain is an outcome, not an error. */
+async function storeAndWrap(
+  kek: Uint8Array<ArrayBuffer>,
+  dataKey: Uint8Array<ArrayBuffer>,
+  engagementId: EngagementId,
+  keyStore: KeyStorePort,
+): Promise<Result<KeychainOutcome>> {
+  const stored = await keyStore.set(kekEntryName(engagementId), kek.toBase64());
+  if (!stored.ok && isKeychainUnavailable(stored.error)) return ok({ unavailable: stored.error });
+  if (!stored.ok) return stored;
+  const key = await importAndWipe(kek, importAeadKey);
+  const wrapped = key.ok ? await wrapDataKey(key.value, dataKey, engagementId, "keychain") : key;
+  return map(wrapped, (sealed) => ({ sealed }));
 }
 
 /**
  * A fresh KEK in the keychain and DK wrapped under it. An unavailable keychain is an outcome, not
- * an error; any other failure after the KEK was stored deletes it again and is returned. The KEK's
- * base64 text, like every JavaScript string, cannot be zeroised and lives until collected.
+ * an error; any other failure from the `set` call on deletes the entry again (it may exist) and is
+ * returned, and a programmer error is thrown on after the delete. The KEK's base64 text, like
+ * every JavaScript string, cannot be zeroised and lives until collected.
  */
 async function keychainWrap(
   dataKey: Uint8Array<ArrayBuffer>,
@@ -98,39 +132,45 @@ async function keychainWrap(
   keyStore: KeyStorePort,
 ): Promise<Result<KeychainOutcome>> {
   const kek = randomBytes(KEY_BYTES);
-  // From the `set` call on, the entry may exist: it is deleted unless the wrap is made (or the
-  // keychain was unavailable, so nothing was stored).
-  let keep = false;
+  let outcome: Result<KeychainOutcome>;
   try {
-    const stored = await keyStore.set(kekEntryName(engagementId), kek.toBase64());
-    if (!stored.ok && isKeychainUnavailable(stored.error)) {
-      keep = true;
-      return ok({ unavailable: stored.error });
-    }
-    if (!stored.ok) return stored;
-    const key = await importAndWipe(kek, importAeadKey);
-    const wrapped = key.ok ? await wrapDataKey(key.value, dataKey, engagementId, "keychain") : key;
-    keep = wrapped.ok;
-    return map(wrapped, (sealed) => ({ sealed }));
+    outcome = await storeAndWrap(kek, dataKey, engagementId, keyStore);
+  } catch (thrown) {
+    await dropKek(keyStore, engagementId);
+    throw thrown;
   } finally {
     zeroise(kek);
-    if (!keep) await dropKek(keyStore, engagementId);
   }
+  if (outcome.ok) return outcome;
+  return withDropFailure(outcome.error, await dropKek(keyStore, engagementId));
 }
 
-/** USER_CONFLICT when the keychain already holds this engagement's KEK: never replace it. */
-async function refuseExistingKek(
+/**
+ * Whether the keychain may be written: USER_CONFLICT when it already holds this engagement's KEK
+ * (never replace it), and `unavailable` when it cannot be read (headless Linux), so the keychain
+ * wrap is skipped rather than risk replacing a KEK that could not be seen.
+ */
+async function keychainWritable(
   engagementId: EngagementId,
   keyStore: KeyStorePort,
-): Promise<Result<void>> {
+): Promise<Result<{ readonly unavailable?: AaError }>> {
   const existing = await keyStore.get(kekEntryName(engagementId));
-  if (!existing.ok) return isKeychainUnavailable(existing.error) ? ok(undefined) : existing;
-  return existing.value === null ? ok(undefined) : err(KEK_EXISTS);
+  if (!existing.ok) {
+    return isKeychainUnavailable(existing.error) ? ok({ unavailable: existing.error }) : existing;
+  }
+  return existing.value === null ? ok({}) : err(KEK_EXISTS);
+}
+
+/** The create request, read once: a getter cannot answer one check and then hand over another. */
+interface ReadRequest {
+  readonly engagementId: EngagementId;
+  readonly passphrase: string;
+  readonly recovery: boolean;
 }
 
 async function wrapNewDataKey(
-  request: NewEngagementKeysRequest,
-  deps: KeyHierarchyDeps,
+  request: ReadRequest,
+  keychain: KeyStorePort | AaError,
   kdf: PassphraseKdf,
   dataKey: Uint8Array<ArrayBuffer>,
 ): Promise<Result<NewEngagementKeys>> {
@@ -140,14 +180,16 @@ async function wrapNewDataKey(
   if (!passphraseKey.ok) return passphraseKey;
   const passphrase = await wrapDataKey(passphraseKey.value, dataKey, engagementId, "passphrase");
   if (!passphrase.ok) return passphrase;
-  const recovery =
-    request.recovery === false ? undefined : await recoveryWrap(dataKey, engagementId);
+  const recovery = request.recovery ? await recoveryWrap(dataKey, engagementId) : undefined;
   if (recovery && !recovery.ok) return recovery;
   const root = await importRootKey(dataKey);
   if (!root.ok) return root;
-  const keychain = await keychainWrap(dataKey, engagementId, deps.keyStore);
-  if (!keychain.ok) return keychain;
-  const outcome = keychain.value;
+  const wrapped =
+    "code" in keychain
+      ? ok({ unavailable: keychain })
+      : await keychainWrap(dataKey, engagementId, keychain);
+  if (!wrapped.ok) return wrapped;
+  const outcome: KeychainOutcome = wrapped.value;
   const wraps: EngagementKeyWraps = {
     formatVersion: KEY_WRAPS_FORMAT_VERSION,
     ...("sealed" in outcome ? { keychain: outcome.sealed } : {}),
@@ -175,15 +217,19 @@ export async function createEngagementKeysWith(
   deps: KeyHierarchyDeps,
   kdf: PassphraseKdf,
 ): Promise<Result<NewEngagementKeys>> {
-  if (!EngagementId.safeParse(request.engagementId).success) return err(BAD_ENGAGEMENT_ID);
-  if ([...request.passphrase.normalize("NFC")].length < MIN_PASSPHRASE_LENGTH) {
+  const { engagementId, passphrase, recovery } = request;
+  const read: ReadRequest = { engagementId, passphrase, recovery: recovery !== false };
+  if (!EngagementId.safeParse(read.engagementId).success) return err(BAD_ENGAGEMENT_ID);
+  if (typeof read.passphrase !== "string") return err(SHORT_PASSPHRASE);
+  if ([...read.passphrase.normalize("NFC")].length < MIN_PASSPHRASE_LENGTH) {
     return err(SHORT_PASSPHRASE);
   }
-  const fresh = await refuseExistingKek(request.engagementId, deps.keyStore);
-  if (!fresh.ok) return fresh;
+  const writable = await keychainWritable(read.engagementId, deps.keyStore);
+  if (!writable.ok) return writable;
+  const keychain = writable.value.unavailable ?? deps.keyStore;
   const dataKey = randomBytes(KEY_BYTES);
   try {
-    return await wrapNewDataKey(request, deps, kdf, dataKey);
+    return await wrapNewDataKey(read, keychain, kdf, dataKey);
   } finally {
     zeroise(dataKey);
   }
@@ -192,11 +238,12 @@ export async function createEngagementKeysWith(
 /**
  * Creates an engagement's data key (DK) and wraps it under the passphrase key (Argon2id at the
  * spec's cost, always `derivePassphraseKey`), a recovery key and a keychain KEK (BUILD-SPEC, Key
- * hierarchy). When the keychain cannot be used (headless Linux), the KEK wrap is skipped and
- * `keychainError` says why; the passphrase wrap is always made, so a broken keychain never loses
- * data. An id whose KEK is already in the keychain is USER_CONFLICT, so a live engagement's KEK
- * is never replaced. DK's bytes are zeroised before this returns; the returned session holds DK
- * only as a non-extractable key. Only `deps.keyStore` is read from `deps`.
+ * hierarchy). When the keychain cannot be read or written (headless Linux), the KEK wrap is
+ * skipped and `keychainError` says why; the passphrase wrap is always made, so a broken keychain
+ * never loses data. An id whose KEK is already in the keychain is USER_CONFLICT, so a live engagement's KEK
+ * is never replaced. The request is read once. DK's bytes are zeroised before this returns; the
+ * returned session holds DK only as a non-extractable key. Only `deps.keyStore` is read from
+ * `deps`.
  */
 export function createEngagementKeys(
   request: NewEngagementKeysRequest,

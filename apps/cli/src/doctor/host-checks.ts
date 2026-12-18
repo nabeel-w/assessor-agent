@@ -1,9 +1,23 @@
-import { KeyStoreEntryName, type KeyStorePort } from "@aa/core";
+import { type AaError, KeyStoreEntryName, type KeyStorePort, TERMINAL_UNSAFE_RUN } from "@aa/core";
 import { probeSqlite, widePaths } from "@aa/store";
 import type { DoctorCheck } from "#src/doctor/report.ts";
 
 /** An entry no engagement uses; reading it shows whether the keychain answers, and writes nothing. */
 const PROBE_ENTRY = KeyStoreEntryName.parse("doctor/probe");
+
+/** Longest platform message shown for a keychain error. */
+const CAUSE_CHARS = 200;
+
+/**
+ * The platform's own reason behind a keychain error, on one line, for the doctor report (#93):
+ * " (reason)", or nothing when the error kept no message. The probe entry holds no secret, so the
+ * platform's message names none.
+ */
+function causeOf(error: AaError): string {
+  const cause = error.cause instanceof Error ? error.cause.message : "";
+  const line = cause.replace(TERMINAL_UNSAFE_RUN, " ").trim().slice(0, CAUSE_CHARS);
+  return line === "" ? "" : `: ${line}`;
+}
 
 /**
  * Reads one unused keychain entry. On macOS and Windows a keychain that does not answer fails the
@@ -19,16 +33,20 @@ export async function checkKeychain(
     return {
       name: "keychain",
       status: "failed",
-      detail: `keychain read failed (${read.error.code})`,
+      detail: `keychain read failed (${read.error.code})${causeOf(read.error)}`,
     };
   }
   return platform === "linux"
     ? {
         name: "keychain",
         status: "skipped",
-        detail: "no Secret Service here: each unlock asks for the passphrase",
+        detail: `no Secret Service here${causeOf(read.error)}; each unlock asks for the passphrase`,
       }
-    : { name: "keychain", status: "failed", detail: "the OS keychain did not answer" };
+    : {
+        name: "keychain",
+        status: "failed",
+        detail: `the OS keychain did not answer${causeOf(read.error)}`,
+      };
 }
 
 /** Checks this SQLite in memory: every setting the engagement database needs, STRICT and FTS5. */

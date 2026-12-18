@@ -50,6 +50,10 @@ export async function shardToFill(
   if (sealed.value === null) return err(SHARD_MISSING);
   const opened = await openVectorShard(key, shard, sealed.value);
   if (!opened.ok) return opened;
+  if (opened.value.count !== count || opened.value.dimensions !== dimensions) {
+    zeroise(bytesOf(opened.value.vectors));
+    return err(SHARD_MISSING);
+  }
   vectors.set(opened.value.vectors.subarray(0, count * dimensions));
   zeroise(bytesOf(opened.value.vectors));
   return ok({ shard, count, vectors });

@@ -33,7 +33,8 @@ function shardAd(shard: number, part: "vectors" | "sign_codes"): AssociatedData 
 
 /**
  * Seals shard number `shard` under the vector key (HKDF(DK, `index/vectors`)) as two blobs: the
- * int8 vectors and their sign codes. The encoded plaintext copies are zeroised.
+ * int8 vectors and their sign codes. The sign codes and the encoded plaintext copies are
+ * zeroised.
  */
 export async function sealVectorShard(
   key: AeadKey,
@@ -41,7 +42,9 @@ export async function sealVectorShard(
   vectors: VectorShard,
 ): Promise<Result<SealedVectorShard>> {
   const plainVectors = encodeVectorShard(vectors);
-  const plainSigns = encodeSignCodes(signCodesOf(vectors));
+  const signs = signCodesOf(vectors);
+  const plainSigns = encodeSignCodes(signs);
+  zeroise(signs.codes);
   const [sealedVectors, sealedSigns] = await Promise.all([
     seal(key, plainVectors, shardAd(shard, "vectors")),
     seal(key, plainSigns, shardAd(shard, "sign_codes")),

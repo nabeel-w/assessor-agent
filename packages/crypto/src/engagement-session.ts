@@ -69,3 +69,23 @@ export function openSession(engagementId: EngagementId, root: RootKey): Engageme
     },
   };
 }
+
+/**
+ * Keeps `value` (a subkey of DK, or plaintext opened with one) only while `session` is unlocked:
+ * at lock it is dropped and `clear` runs on it once (to zeroise buffers). The returned getter
+ * gives the value while unlocked and USER_ENGAGEMENT_LOCKED afterwards, so an index or cache that
+ * outlives the lock hands nothing out.
+ */
+export function heldUntilLock<T>(
+  session: EngagementSession,
+  value: T,
+  clear?: (value: T) => void,
+): () => Result<T> {
+  let held: { readonly value: T } | undefined = { value };
+  session.onLock(() => {
+    const dropped = held;
+    held = undefined;
+    if (dropped !== undefined) clear?.(dropped.value);
+  });
+  return () => (held !== undefined && session.rootKey().ok ? ok(held.value) : err(LOCKED));
+}

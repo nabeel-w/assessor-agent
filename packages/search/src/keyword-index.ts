@@ -16,6 +16,7 @@ import {
   blindToken,
   deriveIndexKey,
   type EngagementSession,
+  heldUntilLock,
   type IndexKey,
 } from "@aa/crypto";
 import { CHUNKS_TABLE, type EngagementStore, type IndexEntry, MAX_QUERY_LIMIT } from "@aa/store";
@@ -46,8 +47,8 @@ export interface SyncOptions {
 
 /**
  * The keyword leg of search over one unlocked engagement (P3-T1). Holds the engagement's index
- * key, HKDF(DK, `index/tokens`); use it only while the session that opened it is unlocked (the
- * store refuses every call once it locks).
+ * key, HKDF(DK, `index/tokens`), until the session that opened it locks: the key is dropped then,
+ * and every call is USER_ENGAGEMENT_LOCKED.
  */
 export interface KeywordIndex {
   readonly backend: SearchBackend;
@@ -185,11 +186,18 @@ export async function openKeywordIndex(
 ): Promise<Result<KeywordIndex>> {
   const root = session.rootKey();
   if (!root.ok) return root;
-  const key = await deriveIndexKey(root.value);
-  if (!key.ok) return key;
+  const derived = await deriveIndexKey(root.value);
+  if (!derived.ok) return derived;
+  const indexKey = heldUntilLock(session, derived.value);
   return ok({
     backend: store.searchIndex.backend,
-    sync: (options) => sync(store, key.value, options),
-    search: (query, options) => search(store, key.value, query, options),
+    async sync(options) {
+      const key = indexKey();
+      return key.ok ? sync(store, key.value, options) : key;
+    },
+    async search(query, options) {
+      const key = indexKey();
+      return key.ok ? search(store, key.value, query, options) : key;
+    },
   });
 }

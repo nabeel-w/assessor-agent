@@ -22,6 +22,14 @@ export const locationOf = (position: number) => ({
   slot: position % VECTOR_SHARD_CAPACITY,
 });
 
+/**
+ * Vectors in shard `shard` of an index holding `total`: every shard is full but the last. Both
+ * sealed parts of a shard must hold exactly this many, so a part put back from an older state of
+ * the index (fewer vectors, same shard number) is refused.
+ */
+export const shardCountOf = (total: number, shard: number): number =>
+  Math.min(VECTOR_SHARD_CAPACITY, Math.max(0, total - shard * VECTOR_SHARD_CAPACITY));
+
 export function signTable(width: number): SignTable {
   let buffer = new Uint8Array(0);
   let count = 0;

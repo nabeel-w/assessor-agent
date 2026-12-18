@@ -1,8 +1,10 @@
 import { argon2Sync } from "node:crypto";
 import {
   ARGON2_SALT_BYTES,
+  ARGON2ID_CEILING,
+  ARGON2ID_FLOOR,
   ARGON2ID_PARAMS,
-  Argon2idParams,
+  type Argon2idParams,
   aaError,
   err,
   type Result,
@@ -34,8 +36,8 @@ export interface Argon2idInput {
  * Raw Argon2id (RFC 9106, version 0x13) through `node:crypto` `argon2Sync`, the only
  * implementation that returns raw bytes (P0-T5: `Bun.password` returns a PHC string). It enforces
  * no minimum cost, so it is not exported from the package: product code reaches Argon2id only
- * through `derivePassphraseKey`, whose parameters must pass `Argon2idParams`. Throws on invalid
- * input; blocks the thread for the whole computation.
+ * through `derivePassphraseKey`, whose parameters must lie within the frozen floor and ceiling.
+ * Throws on invalid input; blocks the thread for the whole computation.
  */
 export function argon2id(input: Argon2idInput): Uint8Array<ArrayBuffer> {
   const tag = argon2Sync("argon2id", {
@@ -49,6 +51,32 @@ export function argon2id(input: Argon2idInput): Uint8Array<ArrayBuffer> {
     ...(input.associatedData ? { associatedData: input.associatedData } : {}),
   });
   return new Uint8Array(tag.buffer, tag.byteOffset, tag.byteLength);
+}
+
+const COST_FIELDS = ["memoryKiB", "passes", "parallelism"] as const;
+
+/**
+ * A fresh, frozen copy of `params`, each field read once and compared as a plain number against
+ * the frozen floor and ceiling, or null when one is out of bounds. It does not go through the
+ * shared `Argon2idParams` schema, so neither reassigning that schema's methods nor a getter that
+ * answers differently on a second read can weaken the cost Argon2id runs with.
+ */
+function checkedCost(params: Argon2idParams): Argon2idCost | null {
+  if (typeof params !== "object" || params === null) return null;
+  const cost = {
+    memoryKiB: params.memoryKiB,
+    passes: params.passes,
+    parallelism: params.parallelism,
+  };
+  const valid = COST_FIELDS.every((field) => {
+    const value = cost[field];
+    return (
+      Number.isSafeInteger(value) &&
+      value >= ARGON2ID_FLOOR[field] &&
+      value <= ARGON2ID_CEILING[field]
+    );
+  });
+  return valid ? Object.freeze(cost) : null;
 }
 
 const REFUSED = aaError("SECURITY_REFUSED", "Argon2id parameters or salt are not acceptable");
@@ -77,13 +105,13 @@ export async function derivePassphraseKey(
   salt: Uint8Array<ArrayBuffer>,
   params: Argon2idParams = ARGON2ID_PARAMS,
 ): Promise<Result<AeadKey>> {
-  const cost = Argon2idParams.safeParse(params);
-  if (!cost.success || salt.byteLength !== ARGON2_SALT_BYTES) return err(REFUSED);
+  const cost = checkedCost(params);
+  if (cost === null || salt.byteLength !== ARGON2_SALT_BYTES) return err(REFUSED);
   if (!passphrase.isWellFormed()) return err(MALFORMED_PASSPHRASE);
   const password = new TextEncoder().encode(passphrase.normalize("NFC"));
   let raw: Uint8Array<ArrayBuffer> | undefined;
   try {
-    raw = argon2id({ password, salt, cost: cost.data, tagLength: KEY_BYTES });
+    raw = argon2id({ password, salt, cost, tagLength: KEY_BYTES });
     return await importAeadKey(raw);
   } catch {
     return err(DERIVE_FAILED);

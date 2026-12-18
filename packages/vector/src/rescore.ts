@@ -2,6 +2,7 @@ import { aaError, type ChunkId, err, ok, type Result } from "@aa/core";
 import { type AeadKey, openVectorShard, zeroise } from "@aa/crypto";
 import type { EngagementStore } from "@aa/store";
 import { int8Similarity } from "#src/embed.ts";
+import { shardCountOf } from "#src/sign-table.ts";
 
 /** A candidate of the prefilter: its position, shard, slot and chunk. */
 export interface Candidate {
@@ -33,6 +34,7 @@ async function scoreShard(
   key: AeadKey,
   unit: Float32Array,
   shard: number,
+  expectedCount: number,
   candidates: readonly Candidate[],
 ): Promise<Result<Scored[]>> {
   const sealed = store.vectorIndex.vectors(shard);
@@ -43,7 +45,7 @@ async function scoreShard(
   const { vectors, dimensions, count } = opened.value;
   const scored: Scored[] = [];
   for (const { position, slot, chunkId } of candidates) {
-    if (slot >= count || dimensions !== unit.length) {
+    if (count !== expectedCount || slot >= count || dimensions !== unit.length) {
       zeroise(new Uint8Array(vectors.buffer));
       return err(SHARD_MISSING);
     }
@@ -56,12 +58,14 @@ async function scoreShard(
 /**
  * The exact int8 rescore (BUILD-SPEC search pipeline step 3): decrypts only the shards that hold
  * a candidate, a few at a time, and scores each candidate against the unit query vector. Best
- * first; equal scores in position order.
+ * first; equal scores in position order. `total` is the vectors the sign codes hold: a shard whose
+ * vectors part holds another count (put back from an older state) is refused as tampered.
  */
 export async function rescore(
   store: EngagementStore,
   key: AeadKey,
   unit: Float32Array,
+  total: number,
   candidates: readonly Candidate[],
 ): Promise<Result<Scored[]>> {
   const byShard = Map.groupBy(candidates, (candidate) => candidate.shard);
@@ -70,7 +74,9 @@ export async function rescore(
   for (let at = 0; at < shards.length; at += PARALLEL_SHARDS) {
     const batch = shards.slice(at, at + PARALLEL_SHARDS);
     const results = await Promise.all(
-      batch.map((shard) => scoreShard(store, key, unit, shard, byShard.get(shard) ?? [])),
+      batch.map((shard) =>
+        scoreShard(store, key, unit, shard, shardCountOf(total, shard), byShard.get(shard) ?? []),
+      ),
     );
     for (const result of results) {
       if (!result.ok) return result;
