@@ -3,8 +3,8 @@
 # CI may download a pinned llama.cpp build and a small model and cache both; they are used only
 # for these contract tests, never for evaluation.
 #
-# Not part of `verify` and not required on every pull request: it runs on pushes to staging, on
-# pull requests that touch packages/llm or this file, nightly and by hand. The tests skip when
+# Not part of `verify` and not required on every pull request: it runs on pushes to staging and
+# pull requests that touch the paths below, nightly and by hand. The tests skip when
 # AA_LLAMA_SERVER_URL is not set, so `bun run verify` stays offline.
 #
 # Pinned downloads (the only place they are recorded). Both are checked against these SHA-256
@@ -18,13 +18,22 @@
 # follows the values, so a stale cache is never reused.
 name: LLM contract (llama-server)
 
+# Push and pull request runs share one path list: @aa/llm, @aa/core (which it builds on), the
+# lockfile and this file. A merge or pull request that changes none of them starts no run.
 on:
   push:
     branches: [staging]
+    paths:
+      - packages/llm/**
+      - packages/core/**
+      - bun.lock
+      - .github/workflows/llm-contract.yml
   pull_request:
     branches: [staging, main]
     paths:
       - packages/llm/**
+      - packages/core/**
+      - bun.lock
       - .github/workflows/llm-contract.yml
   schedule:
     - cron: "47 3 * * *"
@@ -50,8 +59,29 @@ env:
   LLAMA_EMBED_PORT: "8081"
 
 jobs:
+  # The nightly skips a commit that passed a nightly in the last 7 days (docs/ci.md).
+  scope:
+    name: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: scope
+        uses: ./.github/actions/scope
+        with:
+          changes: "false"
+
   contract:
     name: contract (llama-server)
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

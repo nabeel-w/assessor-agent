@@ -48,6 +48,53 @@ Every command supports `--json` and stable exit codes (0 success, 1 user error, 
 
 One binary per target, built with `bun build --compile`: Linux x64 and arm64 (plus musl), macOS x64 and arm64, Windows x64 and arm64.
 
+## Install
+
+Download the latest release build for your platform; there is nothing to clone or build. Each
+release on the [releases page](https://github.com/nabeel-w/assessor-agent/releases/latest) has one
+archive per platform, `assessor-agent-<version>-<target>.tar.gz`, holding the binary, a
+`SHA256SUMS` file and `INSTALL.md`, the full install guide (also for machines with no network).
+
+| Target | Platform |
+|---|---|
+| `bun-linux-x64` / `bun-linux-arm64` | Linux, glibc (add `-musl` for Alpine) |
+| `bun-darwin-arm64` / `bun-darwin-x64` | macOS, Apple silicon / Intel |
+| `bun-windows-x64` / `bun-windows-arm64` | Windows |
+
+Linux and macOS (on macOS use `shasum -a 256 --check` in place of `sha256sum --check --strict`):
+
+```sh
+TARGET=bun-linux-x64   # your platform, from the table above
+REPO=nabeel-w/assessor-agent
+VERSION=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p')
+curl -fLO "https://github.com/$REPO/releases/download/v$VERSION/assessor-agent-$VERSION-$TARGET.tar.gz"
+mkdir -p ~/.local/opt/assessor-agent
+tar -xzf "assessor-agent-$VERSION-$TARGET.tar.gz" -C ~/.local/opt/assessor-agent
+(cd ~/.local/opt/assessor-agent && grep " $TARGET/" SHA256SUMS | sha256sum --check --strict)
+echo "export PATH=\"\$HOME/.local/opt/assessor-agent/$TARGET:\$PATH\"" >> ~/.profile   # ~/.zprofile on macOS
+```
+
+Windows (PowerShell):
+
+```powershell
+$target = "bun-windows-x64"   # bun-windows-arm64 on ARM64
+$repo = "nabeel-w/assessor-agent"
+$version = (Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest").tag_name.TrimStart("v")
+$archive = "assessor-agent-$version-$target.tar.gz"
+Invoke-WebRequest "https://github.com/$repo/releases/download/v$version/$archive" -OutFile $archive
+$dest = Join-Path $env:LOCALAPPDATA "Programs\assessor-agent"
+New-Item -ItemType Directory -Force -Path $dest | Out-Null
+tar -xzf $archive -C $dest
+Get-ChildItem -Recurse $dest | Unblock-File
+[Environment]::SetEnvironmentVariable("Path", (Join-Path $dest $target) + ";" + [Environment]::GetEnvironmentVariable("Path", "User"), "User")
+```
+
+Open a new terminal, then check the install with `aa --version` and `aa doctor --offline`. Run
+`aa` to open the interactive app, or `aa --help` for the commands. To upgrade, run the same
+steps again. Keep the binary's folder next to `SHA256SUMS`, as the archive unpacks it: `aa doctor`
+checks the binary against that file. `INSTALL.md` in the archive covers checking a signed
+release's signature and the macOS and Windows details.
+
 ## Model server
 
 Assessor Agent does not bundle a model. It talks to an OpenAI-compatible server you trust, such as [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server` (default), Ollama, or vLLM on a GPU server. Embeddings use Qwen3-Embedding-0.6B through the same server.

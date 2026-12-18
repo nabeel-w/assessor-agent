@@ -1,5 +1,8 @@
 # CI for Assessor Agent (BUILD-SPEC: Platform matrix, Testing, evaluation and release; task P0-T4).
 #
+#   scope       decides whether the run has anything to check (.github/actions/scope, docs/ci.md):
+#               a push or pull request that changes only documentation skips every job below,
+#               and the nightly skips a commit that passed a nightly in the last 7 days
 #   verify      typecheck, Biome and tests through `bun run verify` (Guardrails, Always 5); the
 #               nightly run keeps the full evaluation suite's report as the eval-report artefact
 #   build       cross-compiles every target on one Linux host (Platform matrix, build rules)
@@ -13,8 +16,10 @@ name: CI
 on:
   pull_request:
     branches: [staging, main]
+  # A merge into staging is checked again, because staging may have moved since the pull request's
+  # run. A merge into main is not: the release pull request was checked on the same tree.
   push:
-    branches: [staging, main]
+    branches: [staging]
   workflow_dispatch:
   # Nightly, with the slow checks (BUILD-SPEC Testing: memory budget, nightly). GitHub runs a
   # schedule on the default branch only.
@@ -31,8 +36,33 @@ permissions:
   contents: read
 
 jobs:
+  scope:
+    name: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # The nightly reads this workflow's earlier scheduled runs.
+      actions: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # A pull request's merge commit and its base, to list what the pull request changes.
+          fetch-depth: 2
+      # Every pull request into main is a release (docs/release.md), with a version bump that is
+      # never documentation only, and its required checks must report: it always runs in full.
+      - id: scope
+        uses: ./.github/actions/scope
+        with:
+          changes: ${{ github.base_ref != 'main' }}
+
   verify:
     name: verify
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

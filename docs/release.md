@@ -25,7 +25,7 @@ starts the build. Nobody pushes a tag by hand.
 | A release pull request merges into `main` | Publish release tags the merge commit `v<version>`, creates the GitHub release with the changelog file's notes, and starts Release on the tag (a tag made with `GITHUB_TOKEN` starts no push run, so it starts a manual run on the tag). That run is a tag run, as below, and ends by attaching the bundle to the release. |
 | Push of a tag `v*` (for example `v0.1.0`), or a manual run on such a tag | The only runs that sign. The tag must equal `v` + the version in `apps/cli/package.json`, and the tagged commit must be reachable from `main`, or the run fails before anything is signed. The signing jobs then wait for a reviewer of the `release` environment. |
 | Manual run on a branch (Actions, Release, Run workflow) | Unsigned dry run: build twice, compare, hardened-runtime check, unsigned draft artefact (the offline bundle) and its offline install check on six platforms. |
-| Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. No draft artefact. |
+| Nightly (02:23 UTC, on `main`) | Unsigned: build twice, compare and run the hardened-runtime check, so a product change that breaks reproducibility shows up the next day, not at tag time. Skipped when the same commit passed a nightly in the last 7 days ([When CI runs](ci.md)). No draft artefact. |
 | Pull request to `staging` or `main` that changes `tools/release`, `tools/build`, `tools/checks`, `bun.lock` or the workflow | Unsigned dry run, as for a manual run. |
 
 What stops an unreviewed commit from being signed:
