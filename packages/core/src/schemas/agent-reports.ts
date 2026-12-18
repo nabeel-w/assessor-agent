@@ -35,9 +35,10 @@ export type AnswerDraft = z.infer<typeof AnswerDraft>;
 /**
  * How asking ended: an answer whose citations all verified (`answered`); a draft that still cited
  * nothing, or a quote not in its span, after the one retry (`unsupported`, its words withheld);
- * no evidence found for the question (`no-evidence`, the model not asked); or a model error.
+ * an engagement with no evidence ingested yet (`no-files`) or no evidence found for the question
+ * (`no-evidence`), the model not asked either way; or a model error.
  */
-export const AskStatus = z.enum(["answered", "unsupported", "no-evidence", "failed"]);
+export const AskStatus = z.enum(["answered", "unsupported", "no-files", "no-evidence", "failed"]);
 export type AskStatus = z.infer<typeof AskStatus>;
 
 /** A verified citation of an answer, with the stored path of the file it quotes. */

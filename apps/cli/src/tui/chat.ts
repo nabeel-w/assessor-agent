@@ -11,6 +11,10 @@ import { errorText } from "#src/tui/action.ts";
 const byLine = (report: AskReport): string =>
   `${report.model} · prompt ${report.promptVersion} · ${report.spans} span${report.spans === 1 ? "" : "s"}`;
 
+/** Why an engagement with no evidence gets no answer, and what to do; the model was not asked. */
+const NO_FILES =
+  "This engagement holds no evidence yet, so there is nothing to answer from and the model was not asked. Type /ingest and a folder or file to add evidence, then ask again.";
+
 /**
  * Shows `aa ask`'s report as a turn of the conversation: an answer with each verified quote and
  * its file (FR-21), or, when there is none, why, as the CLI says it. Client text is made
@@ -27,6 +31,10 @@ export function showAnswer(store: ShellStore, report: AskReport): void {
       })),
       by: byLine(report),
     });
+    return;
+  }
+  if (report.status === "no-files") {
+    store.append({ kind: "output", title: "No evidence yet", text: NO_FILES, tone: "warning" });
     return;
   }
   const tone = report.status === "no-evidence" ? "warning" : "error";
