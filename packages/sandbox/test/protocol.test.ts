@@ -72,6 +72,17 @@ describe("request", () => {
       decodeRequest(frame({ v: 1, mediaType: "text/plain", sizeBytes: 3, path: "/x" }, body)),
     ).toBeUndefined();
   });
+
+  test("takes a header frame of 4,096 bytes and refuses one of 4,097", () => {
+    const json = JSON.stringify({ v: 1, mediaType: "text/plain", sizeBytes: 1 });
+    const request = (headerBytes: number) =>
+      new Uint8Array([
+        ...encodeFrame(new TextEncoder().encode(json.padEnd(headerBytes, " "))),
+        ...encodeFrame(new Uint8Array([7])),
+      ]);
+    expect(decodeRequest(request(4_096))?.bytes).toEqual(new Uint8Array([7]));
+    expect(decodeRequest(request(4_097))).toBeUndefined();
+  });
 });
 
 describe("response", () => {

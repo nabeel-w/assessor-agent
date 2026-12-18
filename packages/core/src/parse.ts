@@ -236,10 +236,12 @@ export const ParseFailure = z.enum([
   "timeout",
   "memory_limit",
   "watchdog_unavailable",
+  "containment_unavailable",
   "output_limit",
   "crashed",
   "malformed_output",
   "spawn_failed",
+  "cancelled",
   "unexpected",
 ]);
 export type ParseFailure = z.infer<typeof ParseFailure>;

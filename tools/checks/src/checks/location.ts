@@ -90,6 +90,12 @@ const OCR_THREAD_FILES = [
   "packages/parse/src/ocr/ocr-worker.ts",
 ];
 
+/**
+ * The one file that may use `bun:ffi` (decision 0007, #85): the Windows Job Object that contains
+ * the parse worker's process tree. Exempt by file, so no other sandbox file can load native code.
+ */
+const JOB_OBJECT_FILE = "packages/sandbox/src/job-object.ts";
+
 /** Worker threads run a module that no import names; `Worker` in any value use. */
 const WORKER_TOKEN = new RegExp(`${valueUse("Worker")}|${GLOBAL}Worker\\b`, "g");
 
@@ -131,8 +137,9 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
   },
   {
     rule: "location/native",
-    message: "bun:ffi, native addons (.node files) and process.dlopen are banned in product code",
+    message: `bun:ffi, native addons (.node files) and process.dlopen are banned in product code outside ${JOB_OBJECT_FILE}`,
     productOnly: true,
+    exempt: [JOB_OBJECT_FILE],
     ref: (ref) => ref.specifier === "bun:ffi" || (ref.specifier?.endsWith(".node") ?? false),
     token: /\bprocess\s*\??\.\s*dlopen\b/g,
     hostApi: { process: ["dlopen"] },

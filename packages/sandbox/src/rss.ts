@@ -9,6 +9,8 @@ import { readCapped } from "#src/read-capped.ts";
 export type RssProbe = (pid: number) => Promise<number | undefined>;
 
 const MAX_COMMAND_OUTPUT_BYTES = 64 * KiB;
+/** How long `ps` or `tasklist` may take before it is killed and the sample counts as failed. */
+export const COMMAND_DEADLINE_MS = 2_000;
 
 const kibToBytes = (digits: string | undefined): number | undefined => {
   const kib = digits === undefined || digits === "" ? Number.NaN : Number(digits);
@@ -37,18 +39,33 @@ export function parseTasklistRss(output: string, pid: number): number | undefine
 
 /**
  * Runs a system tool by its absolute path in a fixed folder, never by a name looked up on PATH or
- * in the current folder (during ingest that may be a client's evidence folder).
+ * in the current folder (during ingest that may be a client's evidence folder). A tool that has
+ * not answered by `deadlineMs` is killed and gives no output, so a stuck probe cannot leave the
+ * worker unwatched (#86).
  */
-async function commandOutput(argv: readonly string[], cwd: string): Promise<string | undefined> {
+export async function commandOutput(
+  argv: readonly string[],
+  cwd: string,
+  deadlineMs: number = COMMAND_DEADLINE_MS,
+): Promise<string | undefined> {
+  const late = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const child = Bun.spawn([...argv], { cwd, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    timer = setTimeout(() => {
+      late.abort();
+      child.kill("SIGKILL");
+    }, deadlineMs);
     const [read, code] = await Promise.all([
-      readCapped(child.stdout, MAX_COMMAND_OUTPUT_BYTES),
+      readCapped(child.stdout, MAX_COMMAND_OUTPUT_BYTES, late.signal),
       child.exited,
     ]);
+    if (late.signal.aborted) return undefined;
     return code === 0 && read.ok ? new TextDecoder().decode(read.bytes) : undefined;
   } catch {
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -190,6 +190,21 @@ describe("check:location", () => {
     ]);
   });
 
+  test("lets only the sandbox's Job Object file use bun:ffi", () => {
+    const ffi = 'import { dlopen } from "bun:ffi";\n';
+    const report = checkLocation(
+      repoWith({
+        "packages/sandbox/src/job-object.ts": ffi,
+        "packages/sandbox/src/runner.ts": ffi,
+        "packages/parse/src/job-object.ts": ffi,
+      }),
+    );
+    expect(report.violations.map((v) => `${v.file}:${v.line} ${v.rule}`)).toEqual([
+      "packages/parse/src/job-object.ts:1 location/native",
+      "packages/sandbox/src/runner.ts:1 location/native",
+    ]);
+  });
+
   test("lets test code use import.meta.require and Worker", () => {
     const code = 'import.meta.require("./x.ts");\nnew Worker("./w.ts");\n';
     expect(checkLocation(repoWith({ "packages/search/test/w.test.ts": code })).violations).toEqual(

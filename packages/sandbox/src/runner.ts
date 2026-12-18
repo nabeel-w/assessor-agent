@@ -1,7 +1,9 @@
 import { dirname } from "node:path";
 import { type AaError, err, ok, type ParseOutput, type Result } from "@aa/core";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
+import { containInJob, usesJobObject, type WorkerJob } from "#src/job-object.ts";
 import { DEFAULT_RSS_SAMPLE_MS, DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from "#src/limits.ts";
+import { dataLimitedCommand, LIMIT_REFUSED_EXIT } from "#src/os-limits.ts";
 import { trackProcessGroup, usesProcessGroup } from "#src/process-group.ts";
 import { decodeResponse, encodeRequest, type ParseJob } from "#src/protocol.ts";
 import { readCapped } from "#src/read-capped.ts";
@@ -41,10 +43,12 @@ async function probeWorks(probe: RssProbe): Promise<boolean> {
 /**
  * Parses one file in a separate, killable process (principle P3). The file's bytes go to the
  * child over stdin and the text comes back over stdout; nothing touches disk. The parent refuses
- * to start a child whose memory it cannot read; kills the child, and on Linux and macOS its whole
- * process group, on timeout, on memory over the limit, when the memory reading fails and on
- * output over the limit; always returns by the time limit; accepts only one well-formed,
- * schema-valid reply from a child that exited 0; and never throws.
+ * to start a child whose memory it cannot read; starts it under an OS memory limit (`RLIMIT_DATA`
+ * on Linux and macOS, a Job Object on Windows, which must be in place before the child gets any
+ * input); kills the child's whole tree (its process group, or its job) on timeout, on memory over
+ * the limit, when the memory reading fails and on output over the limit; always returns by the
+ * time limit; accepts only one well-formed, schema-valid reply from a child that exited 0; and
+ * never throws.
  */
 export async function parseInSandbox(
   job: ParseJob,
@@ -63,16 +67,21 @@ export async function parseInSandbox(
 
 /**
  * The request as a stream, so the file's bytes reach the pipe without a combined copy, and the
- * function that ends it early so nothing more is queued for a child that was killed.
+ * function that ends it early so nothing more is queued for a child that was killed. Nothing is
+ * sent before `contained` resolves, so the child is in its job before it can act on any input.
  */
-function requestStream(job: ParseJob): { stream: ReadableStream<Uint8Array>; stop: () => void } {
+function requestStream(
+  job: ParseJob,
+  contained: Promise<void>,
+): { stream: ReadableStream<Uint8Array>; stop: () => void } {
   const parts = [...encodeRequest(job)];
   let source: ReadableStreamDefaultController<Uint8Array> | undefined;
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       source = controller;
     },
-    pull(controller) {
+    async pull(controller) {
+      await contained;
       const part = parts.shift();
       if (part === undefined) controller.close();
       else controller.enqueue(part);
@@ -97,11 +106,16 @@ async function runChild(
   options: SandboxOptions & { readonly rssProbe: RssProbe },
   limits: SandboxLimits,
 ): Promise<Result<ParseOutput>> {
-  const request = requestStream(job);
+  const contained = Promise.withResolvers<void>();
+  const request = requestStream(job, contained.promise);
   const grouped = usesProcessGroup();
+  const jobbed = usesJobObject();
+  const command = jobbed
+    ? [...options.command]
+    : dataLimitedCommand(options.command, limits.osMemoryLimitBytes, WORKER_ENV);
   let child: Bun.Subprocess<ReadableStream<Uint8Array>, "pipe", "ignore">;
   try {
-    child = Bun.spawn([...options.command], {
+    child = Bun.spawn(command, {
       stdin: request.stream,
       stdout: "pipe",
       stderr: "ignore",
@@ -115,14 +129,28 @@ async function runChild(
     return err(SANDBOX_ERRORS.spawn_failed);
   }
 
-  const killGroup = grouped ? trackProcessGroup(child.pid) : () => undefined;
+  let workerJob: WorkerJob | undefined;
+  if (jobbed) {
+    workerJob = containInJob(child.pid, limits.osMemoryLimitBytes);
+    if (workerJob === undefined) {
+      request.stop();
+      child.kill("SIGKILL");
+      return err(SANDBOX_ERRORS.containment_unavailable);
+    }
+  }
+  contained.resolve();
+
+  let killedFor: SandboxFailure | undefined;
+  const killGroup = grouped
+    ? trackProcessGroup(child.pid, () => kill("cancelled"))
+    : () => undefined;
   const isAlive = () => child.exitCode === null && child.signalCode === null;
   const killTree = () => {
     killGroup();
+    workerJob?.close();
     if (isAlive()) child.kill("SIGKILL");
   };
   const abort = new AbortController();
-  let killedFor: SandboxFailure | undefined;
   const kill = (reason: SandboxFailure) => {
     if (killedFor !== undefined) return;
     killedFor = reason;
@@ -147,7 +175,7 @@ async function runChild(
     const stdout = await readCapped(child.stdout, limits.maxOutputBytes, abort.signal);
     if (!stdout.ok && stdout.reason === "over_limit") kill("output_limit");
     const exitCode = await child.exited;
-    return settle(killedFor, exitCode, stdout.ok ? stdout.bytes : undefined);
+    return settle(killedFor, exitCode, stdout.ok ? stdout.bytes : undefined, jobbed);
   } finally {
     clearTimeout(timer);
     stopWatchdog();
@@ -155,14 +183,26 @@ async function runChild(
   }
 }
 
+/** `env`'s exit codes for a command it found but could not run (126) or did not find (127). */
+const NOT_STARTED_EXITS: ReadonlySet<number> = new Set([126, 127]);
+/** How Windows ends a console process on Ctrl-C (STATUS_CONTROL_C_EXIT), unsigned and signed. */
+const CONTROL_C_EXITS: ReadonlySet<number> = new Set([0xc000_013a, 0xc000_013a - 2 ** 32]);
+
 function settle(
   killedFor: SandboxFailure | undefined,
   exitCode: number,
   stdout: Uint8Array | undefined,
+  jobbed: boolean,
 ): Result<ParseOutput> {
   const fail = (reason: SandboxFailure): Result<ParseOutput, AaError> =>
     err(SANDBOX_ERRORS[reason]);
   if (killedFor !== undefined) return fail(killedFor);
+  // The shell that sets the data limit could not set it, or `env` could not start the worker
+  // (126, 127): either way the worker never ran.
+  if (!jobbed && exitCode === LIMIT_REFUSED_EXIT) return fail("containment_unavailable");
+  if (!jobbed && NOT_STARTED_EXITS.has(exitCode)) return fail("spawn_failed");
+  // On Windows, Ctrl-C reaches the worker through the console, not through the parent.
+  if (jobbed && CONTROL_C_EXITS.has(exitCode)) return fail("cancelled");
   if (exitCode !== 0 || stdout === undefined) return fail("crashed");
   const response = decodeResponse(stdout);
   if (response === undefined) return fail("malformed_output");

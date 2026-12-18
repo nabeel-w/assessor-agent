@@ -3,6 +3,7 @@
  * "honest" runs the real worker loop with a test parser; every other mode misbehaves in one way
  * a compromised or broken parser child could. All data is synthetic.
  */
+import { closeSync } from "node:fs";
 import { MiB, ok, type ParserPort } from "@aa/core";
 import { encodeFrame, framePrefix } from "#src/framing.ts";
 import { encodeResponse, successResponse } from "#src/protocol.ts";
@@ -112,6 +113,18 @@ const modes: Record<string, () => unknown> = {
     const hold: Uint8Array[] = [];
     for (let i = 0; i < 16; i += 1) hold.push(new Uint8Array(64 * MiB).fill(i + 1));
     (globalThis as { hold?: unknown }).hold = hold;
+    hang();
+  },
+  // Allocates until the OS refuses, then keeps what it got and hangs.
+  "alloc-forever": () => {
+    const hold: Uint8Array[] = [];
+    (globalThis as { hold?: unknown }).hold = hold;
+    for (let i = 0; i < 1_024; i += 1) hold.push(new Uint8Array(64 * MiB).fill(i + 1));
+    hang();
+  },
+  // Closes its stdout at once, then keeps running.
+  "close-stdout": () => {
+    closeSync(1);
     hang();
   },
   crash: () => process.exit(70),
