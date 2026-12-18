@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MiB } from "@aa/core";
 import { containInJob, usesJobObject } from "#src/job-object.ts";
-import { dataLimitedCommand, LIMIT_REFUSED_EXIT } from "#src/os-limits.ts";
+import { dataLimitedCommand, LIMIT_REFUSED_EXIT, usesDataLimit } from "#src/os-limits.ts";
 
 describe("the OS limit on Linux and macOS", () => {
   test("starts the worker through /bin/sh and env -i, under ulimit -d in KiB", () => {
@@ -29,6 +29,12 @@ describe("the OS limit on Linux and macOS", () => {
       expect(await child.exited).toBe(0);
     },
   );
+});
+
+test("the data limit is set on Linux only, not on macOS or Windows", () => {
+  expect(usesDataLimit("linux")).toBe(true);
+  expect(usesDataLimit("darwin")).toBe(false);
+  expect(usesDataLimit("win32")).toBe(false);
 });
 
 describe("the Job Object on Windows", () => {

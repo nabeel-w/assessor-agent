@@ -3,7 +3,7 @@ import { type AaError, err, ok, type ParseOutput, type Result } from "@aa/core";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
 import { containInJob, usesJobObject, type WorkerJob } from "#src/job-object.ts";
 import { DEFAULT_RSS_SAMPLE_MS, DEFAULT_SANDBOX_LIMITS, type SandboxLimits } from "#src/limits.ts";
-import { dataLimitedCommand, LIMIT_REFUSED_EXIT } from "#src/os-limits.ts";
+import { dataLimitedCommand, LIMIT_REFUSED_EXIT, usesDataLimit } from "#src/os-limits.ts";
 import { trackProcessGroup, usesProcessGroup } from "#src/process-group.ts";
 import { decodeResponse, encodeRequest, type ParseJob } from "#src/protocol.ts";
 import { readCapped } from "#src/read-capped.ts";
@@ -44,8 +44,8 @@ async function probeWorks(probe: RssProbe): Promise<boolean> {
  * Parses one file in a separate, killable process (principle P3). The file's bytes go to the
  * child over stdin and the text comes back over stdout; nothing touches disk. The parent refuses
  * to start a child whose memory it cannot read; starts it under an OS memory limit (`RLIMIT_DATA`
- * on Linux and macOS, a Job Object on Windows, which must be in place before the child gets any
- * input); kills the child's whole tree (its process group, or its job) on timeout, on memory over
+ * on Linux, a Job Object on Windows, which must be in place before the child gets any input; none
+ * on macOS); kills the child's whole tree (its process group, or its job) on timeout, on memory over
  * the limit, when the memory reading fails and on output over the limit; always returns by the
  * time limit; accepts only one well-formed, schema-valid reply from a child that exited 0; and
  * never throws.
@@ -110,9 +110,10 @@ async function runChild(
   const request = requestStream(job, contained.promise);
   const grouped = usesProcessGroup();
   const jobbed = usesJobObject();
-  const command = jobbed
-    ? [...options.command]
-    : dataLimitedCommand(options.command, limits.osMemoryLimitBytes, WORKER_ENV);
+  const limited = usesDataLimit();
+  const command = limited
+    ? dataLimitedCommand(options.command, limits.osMemoryLimitBytes, WORKER_ENV)
+    : [...options.command];
   let child: Bun.Subprocess<ReadableStream<Uint8Array>, "pipe", "ignore">;
   try {
     child = Bun.spawn(command, {
@@ -175,7 +176,7 @@ async function runChild(
     const stdout = await readCapped(child.stdout, limits.maxOutputBytes, abort.signal);
     if (!stdout.ok && stdout.reason === "over_limit") kill("output_limit");
     const exitCode = await child.exited;
-    return settle(killedFor, exitCode, stdout.ok ? stdout.bytes : undefined, jobbed);
+    return settle(killedFor, exitCode, stdout.ok ? stdout.bytes : undefined, { jobbed, limited });
   } finally {
     clearTimeout(timer);
     stopWatchdog();
@@ -192,15 +193,15 @@ function settle(
   killedFor: SandboxFailure | undefined,
   exitCode: number,
   stdout: Uint8Array | undefined,
-  jobbed: boolean,
+  { jobbed, limited }: { readonly jobbed: boolean; readonly limited: boolean },
 ): Result<ParseOutput> {
   const fail = (reason: SandboxFailure): Result<ParseOutput, AaError> =>
     err(SANDBOX_ERRORS[reason]);
   if (killedFor !== undefined) return fail(killedFor);
   // The shell that sets the data limit could not set it, or `env` could not start the worker
   // (126, 127): either way the worker never ran.
-  if (!jobbed && exitCode === LIMIT_REFUSED_EXIT) return fail("containment_unavailable");
-  if (!jobbed && NOT_STARTED_EXITS.has(exitCode)) return fail("spawn_failed");
+  if (limited && exitCode === LIMIT_REFUSED_EXIT) return fail("containment_unavailable");
+  if (limited && NOT_STARTED_EXITS.has(exitCode)) return fail("spawn_failed");
   // On Windows, Ctrl-C reaches the worker through the console, not through the parent.
   if (jobbed && CONTROL_C_EXITS.has(exitCode)) return fail("cancelled");
   if (exitCode !== 0 || stdout === undefined) return fail("crashed");

@@ -185,8 +185,15 @@ other permission bit (POSIX; links are not followed; Windows is skipped and reli
 profile's inherited ACL). It reports a wide path and does not change it; the store narrows an
 engagement's own files each time it opens them (`packages/store/src/host-check.ts`,
 `apps/cli/src/doctor/host-checks.ts`). Not yet done: the spec's refusal to create an engagement on a Windows network share without
-`--allow-network-share` is not implemented. Rows in tables other than the audit log can be
-replayed or rolled back to an older sealed value without detection (#102).
+`--allow-network-share` is not implemented.
+
+Rows in the other tables (#102, decision 0006): each lock records, in its `engagement.locked`
+entry, a count and a SHA-256 over the sealed bytes of every row of each table the engagement
+keeps rows in, and the next unlock checks the stored rows against it. A row replayed from an
+older copy, rolled back or deleted while the engagement was locked is
+`SECURITY_TAMPER_DETECTED` (`packages/audit/src/rows.ts`). Limit: a session that ends with no
+lock (a crash, a kill) leaves no record, so a change made after it and before the next clean
+lock is not found.
 
 ### 5.3 The audit log (`packages/audit`)
 
@@ -213,12 +220,16 @@ replayed or rolled back to an older sealed value without detection (#102).
   reported, prompt version, chunk ids, memory item ids, request and response bytes and token
   counts; never the prompt, the reply or a key.
 
-Known gaps, tracked:
-
-- Putting back an older database together with its matching older seal passes every offline
-  check. The fix is an anchor outside the folder, such as a recorded head (#100).
-- The log assumes one writer per engagement. Two `aa` processes on the same engagement are not
-  yet stopped by a lock (#103).
+- Rollback (#100, decision 0006): putting back an older database together with its matching
+  older seal passes every check made inside the folder, so the anchor is kept outside it.
+  `aa audit verify` prints a `record` line, `<entries>:<head>`, and `--expect-head` checks a
+  recorded one later: a log with fewer entries, or a different hash at that entry, is
+  `rolled_back` (exit 2). `aa seal` writes the same pair into the signed manifest.
+- One writer (#103, decision 0006): opening an engagement takes an OS lock on
+  `<data root>/locks/<engagement id>.lock` (SQLite's exclusive locking mode, so `fcntl` or
+  `LockFileEx`) and holds it until the session locks; a second `aa` process is refused with
+  `USER_CONFLICT`. The OS drops the lock when the process ends, a crash included
+  (`packages/store/src/instance-lock.ts`).
 
 ### 5.4 The parse sandbox (`packages/sandbox`, `packages/parse`)
 
@@ -226,9 +237,18 @@ Known gaps, tracked:
   an environment of `AA_PARSE=1` only. Bytes go in over stdin and structured text comes back over
   stdout in length-prefixed frames, so the parser writes no files (`runner.ts`, `framing.ts`).
 - On Linux and macOS the child leads its own process group and every kill is `SIGKILL` to the
-  whole group, so a grandchild cannot outlive it (`process-group.ts`).
+  whole group, so a grandchild cannot outlive it (`process-group.ts`). A kill never goes to pid
+  0 or 1. On Windows the child is put in a Job Object of its own before it is sent any input,
+  and closing the job kills the whole tree (`job-object.ts`, #85, decision 0007).
+- OS memory limit (#85): on Linux the child starts under `RLIMIT_DATA` of 2 GiB, set by
+  `/bin/sh` just before it execs the worker and inherited by every process it starts
+  (`os-limits.ts`); on Windows the job caps the whole tree's committed memory at the same figure.
+  macOS gets none: its shell refuses `ulimit -d` and its kernel does not apply `RLIMIT_DATA` to
+  `mmap`. Where the limit cannot be set the parse is refused (`containment_unavailable`).
 - Limits enforced by the parent (`limits.ts`): 60 seconds wall clock, 512 MB resident memory
-  (sampled every 100 ms by a watchdog that fails closed), 200 MB in, 256 MiB out.
+  (sampled every 100 ms by a watchdog that fails closed; a sample that takes over 2.5 seconds
+  fails, and a stuck `ps` or `tasklist` is killed), 200 MB in, 256 MiB out. The parent holds the
+  file and the reply once each, and the child holds the request once (#86).
 - Limits enforced while parsing (`packages/core/src/parse-limits.ts`): 10,000 entries and 2 GB
   uncompressed across the whole tree, compression ratio 100:1 per entry and per file with one
   100 KiB grace per file, nesting depth 3, 5,000 PDF pages; for OCR, 20 million pixels and 16,384
@@ -246,9 +266,13 @@ Known gaps, tracked:
 Residual risk: the child is the same binary running as the same user, with no operating-system
 sandbox. A parser exploit that gets code execution could read files the user can read, or reach
 the network through APIs the refusal does not cover (`node:net`, `node:http`, `node:tls`, Bun's
-built-in `undici`, a worker started from a Blob URL; listed in `offline.ts`). The memory watchdog
-samples, so a fast allocation can overshoot between samples. OS-level limits (rlimit, a Windows
-Job Object) are a later, separately approved step (BUILD-SPEC, Parser isolation).
+built-in `undici`, a worker started from a Blob URL; listed in `offline.ts`). The watchdog
+samples the child alone, so a fast allocation can overshoot between samples, and a grandchild's
+memory is not sampled. Behind it, the OS limit holds without sampling on Linux (per process: a
+tree of grandchildren can each use up to it until the time limit) and on Windows (over the whole
+tree). macOS has no OS memory limit on the child, so there the watchdog stays the memory
+limit. On Linux and macOS a grandchild that calls `setsid` leaves the group and
+escapes the kill, though not the data limit.
 
 ### 5.5 Egress (`packages/llm` only)
 
@@ -418,8 +442,9 @@ opens any surviving copy of the data. `aa destroy` says so when it finishes.
   exports and a `manifest.json` signed with the audit key that lists every file's SHA-256 and
   size and the audit head; recorded as `engagement.sealed` (`packages/export/src/seal.ts`).
   `aa seal verify` checks a pack offline with only the public key: a changed, missing, renamed
-  or added file is found (`verify.ts`). The pack is in clear, like any `--out` folder. It does
-  not yet carry an outside anchor for the audit head (#100).
+  or added file is found (`verify.ts`). The pack is in clear, like any `--out` folder. Its
+  manifest records the audit head and entry count, which `aa audit verify --expect-head` can
+  check against a later log (#100).
 - **Idle lock (P6-T4, #56).** Each `aa` process is one session and locks when its command ends.
   The review screen, the one command that waits on the assessor, also locks after 15 minutes
   with no key (`AA_IDLE_LOCK_MINUTES`, 1 to 1,440): it records `engagement.locked` with reason
@@ -464,9 +489,11 @@ for the security owner to tick:
 1. The out-of-scope list in section 4, especially malware running as the assessor while unlocked.
 2. The accepted leakage in section 5.2.
 3. Keychain-only unlock on machines with a keychain (section 5.1).
-4. The parse child having no OS-level sandbox (section 5.4).
-5. Shipping without the network-share refusal, the single-writer lock (#103), the rollback anchor
-   (#100) and row-level replay detection (#102), or making them blockers for v0.1.0.
+4. The parse child having no OS-level sandbox beyond its process group or Job Object and the OS
+   memory limit, and macOS relying on the watchdog for memory (section 5.4, decision 0007).
+5. Shipping without the network-share refusal, or making it a blocker for v0.1.0; and the
+   limits of the single-writer lock (#103), the rollback anchor kept by the assessor (#100) and
+   row checks made only at a clean lock (#102), decision 0006.
 6. The residual risk of hosted providers on NC engagements (section 5.6).
 7. The limits of crypto-shredding with older copies of `engagement.toml` (section 5.10).
 8. The hardening pass (P6-T4, #56): the idle lock covering only the review screen, the

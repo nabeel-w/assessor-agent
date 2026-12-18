@@ -5,6 +5,7 @@ import {
   err,
   type LockReason,
   ok,
+  type RecordSchema,
   type Result,
   type TableRowsDigest,
 } from "@aa/core";
@@ -23,6 +24,7 @@ import {
   RULE_SETTINGS_TABLE,
   type SealedRow,
   SCOPE_MARKS_TABLE,
+  type TableCodec,
 } from "@aa/store";
 import { encodeFields, type Field, isField } from "#src/canonical.ts";
 
@@ -33,7 +35,7 @@ import { encodeFields, type Field, isField } from "#src/canonical.ts";
  * engagement keeps rows in, and the next unlock checks the stored rows against it (decision 0006).
  * The search indexes are left out: they are derived from the chunks and rebuilt from them.
  */
-export const DIGESTED_TABLES = [
+export const DIGESTED_TABLES: readonly TableCodec<RecordSchema>[] = [
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
   CHUNKS_TABLE,
@@ -45,7 +47,7 @@ export const DIGESTED_TABLES = [
   SCOPE_MARKS_TABLE,
   PROPOSALS_TABLE,
   DECISIONS_TABLE,
-] as const;
+];
 
 const ROW_TAG = "aa1-row";
 const TABLE_TAG = "aa1-table-rows";
@@ -55,7 +57,7 @@ export const ROWS_CHANGED = aaError(
   "Stored rows do not match what the audit log recorded at the last lock: rows were replayed, rolled back or deleted",
 );
 
-type Table = (typeof DIGESTED_TABLES)[number];
+type Table = TableCodec<RecordSchema>;
 
 /**
  * The hash of one stored row: the engagement id, the table, then every column in table order with

@@ -1,15 +1,21 @@
 import { KiB } from "@aa/core";
 
 /**
- * The OS memory limit on Linux and macOS (#85): the worker starts under `RLIMIT_DATA`, set by
- * `/bin/sh` (`ulimit -d`) just before it execs the worker, so the limit is in place before the
- * worker runs any code and every process the worker starts inherits it, a grandchild that left
- * the process group included. No native code is needed for this.
+ * The OS memory limit on Linux (#85): the worker starts under `RLIMIT_DATA`, set by `/bin/sh`
+ * (`ulimit -d`) just before it execs the worker, so the limit is in place before the worker runs
+ * any code and every process the worker starts inherits it, a grandchild that left the process
+ * group included. No native code is needed for this. Linux enforces it on every private writable
+ * mapping, so it holds without the watchdog's sampling.
  *
- * Linux enforces it on every private writable mapping, so it holds without the watchdog's
- * sampling. macOS accepts the limit but does not apply it to `mmap`, where Bun allocates, so on
- * macOS the watchdog stays the memory limit (threat model, Parser isolation).
+ * macOS gets no such limit: its shell refuses `ulimit -d`, and the kernel would not apply it to
+ * `mmap`, where Bun allocates, anyway. There the worker starts directly, and the watchdog and the
+ * process group stay the memory limit (threat model, Parser isolation). Windows uses a Job Object
+ * (`job-object.ts`).
  */
+
+/** True where the worker starts under the data limit: Linux and the other POSIX systems. */
+export const usesDataLimit = (platform: NodeJS.Platform = process.platform): boolean =>
+  platform !== "win32" && platform !== "darwin";
 
 /** The shell's exit code when it could not set the limit; the worker never started. */
 export const LIMIT_REFUSED_EXIT = 125;

@@ -58,7 +58,7 @@ describe("parseInSandbox: a worker's children", () => {
 /**
  * The OS memory limit holds with the watchdog blind (#85): the probe always reads a small figure,
  * and the worker allocates until the OS refuses, so it fails long before the time limit. macOS
- * accepts `RLIMIT_DATA` but does not apply it to `mmap`; there the watchdog is the limit.
+ * sets no OS memory limit; there the watchdog is the limit.
  */
 describe("parseInSandbox: the OS memory limit", () => {
   const blind: RssProbe = async () => 1;

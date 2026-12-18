@@ -34,11 +34,32 @@ describe("parseInSandbox: an honest worker", () => {
 
   test("gives the child no environment but AA_PARSE=1", async () => {
     const result = await runHostile("env");
-    expect(result.ok && JSON.parse(result.value.segments[0]?.text ?? "")).toEqual(["AA_PARSE"]);
+    const names: string[] = result.ok ? JSON.parse(result.value.segments[0]?.text ?? "[]") : [];
+    expect(names).toContain("AA_PARSE");
+    // Windows itself gives every process its system variables: none of them is the parent's.
+    const allowed = process.platform === "win32" ? WINDOWS_SYSTEM_ENV : new Set<string>();
+    const extra = names.filter((name) => name !== "AA_PARSE" && !allowed.has(name.toUpperCase()));
+    expect(extra).toEqual([]);
     expect(isParseWorkerEnv({ AA_PARSE: "1" })).toBe(true);
     expect(isParseWorkerEnv({})).toBe(false);
   });
 });
+
+/** The variables Windows adds to a process started with an environment of its own, in capitals. */
+const WINDOWS_SYSTEM_ENV: ReadonlySet<string> = new Set([
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOGONSERVER",
+  "PATH",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "TMP",
+  "USERDOMAIN",
+  "USERNAME",
+  "USERPROFILE",
+  "WINDIR",
+]);
 
 describe("parseInSandbox: a rejection nobody handles in the worker", () => {
   test("one left behind while the parse runs fails the parse", async () => {

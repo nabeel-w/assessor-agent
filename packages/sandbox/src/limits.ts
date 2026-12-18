@@ -8,7 +8,7 @@ export interface SandboxLimits {
   readonly maxRssBytes: number;
   /**
    * Memory the OS lets the worker's tree have, without sampling (#85): `RLIMIT_DATA` on each
-   * process on Linux (accepted but not applied to `mmap` on macOS), and the whole tree's
+   * process on Linux (none on macOS, where the watchdog is the limit), and the whole tree's
    * committed memory through its Job Object on Windows. A hard backstop behind the watchdog, set
    * well above `maxRssBytes` because Bun reserves part of it at start.
    */
