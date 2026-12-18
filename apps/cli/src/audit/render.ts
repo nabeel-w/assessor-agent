@@ -1,4 +1,4 @@
-import type { AuditProblemKind, AuditVerifyReport } from "@aa/core";
+import { type AuditProblemKind, type AuditVerifyReport, expectedHeadText } from "@aa/core";
 
 /** One plain sentence per problem, for the text output; `--json` gives the kind itself. */
 const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
@@ -13,7 +13,11 @@ const PROBLEM_TEXT: Record<AuditProblemKind, string> = {
   head_mismatch: "the last signed entry does not match the signed head (edited)",
   truncated: "entries the seal signed are missing from the end",
   unsigned_entries: "entries follow the signed head (an interrupted write or an older seal)",
+  rolled_back: "the log does not reach the head recorded earlier (an older state put back)",
 };
+
+/** What to do with the head printed as `record` (issue #100). */
+const RECORD_HINT = "(keep outside the data folder; check with --expect-head)";
 
 /** One labelled line of a report. */
 export const row = (label: string, value: string): string => `  ${label.padEnd(12)}${value}\n`;
@@ -41,6 +45,10 @@ export function renderAuditVerifyText(report: AuditVerifyReport): string {
   const signed = report.signedEntries === null ? "" : `, ${report.signedEntries} signed`;
   lines.push(row("entries", `${report.entries}${signed}`));
   if (report.head !== null) lines.push(row("head", report.head));
+  if (report.problem === null && report.head !== null && report.signedEntries !== null) {
+    const head = expectedHeadText({ entries: report.signedEntries, head: report.head });
+    lines.push(row("record", `${head} ${RECORD_HINT}`));
+  }
   if (report.signedAt !== null) lines.push(row("signed at", report.signedAt));
   if (report.publicKeyFingerprint !== null) {
     const source = report.pinned

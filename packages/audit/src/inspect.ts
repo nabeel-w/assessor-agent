@@ -2,6 +2,7 @@ import {
   type AuditProblemKind,
   type AuditVerifyReport,
   type EngagementId,
+  type ExpectedHead,
   ok,
   type Result,
 } from "@aa/core";
@@ -21,14 +22,18 @@ export interface Inspection {
  * the seal (its form, its engagement, its key, its signature), then the chain (chain.ts), then the
  * two together: the signed head must be the hash of the entry it counts, no signed entry may be
  * missing (truncation) and no entry may follow the signed head (a crashed append, or an older
- * seal put back). The first problem found is reported. With no public key pinned, a log that
- * passes is only `consistent`: its seal was checked with the seal's own key.
+ * seal put back). Last, when a head recorded outside the data folder is `expected` (issue #100),
+ * the signed log must reach it: at least that many signed entries, and that hash at that place.
+ * An older database and its seal put back pass every other check, so only this catches them.
+ * The first problem found is reported. With no public key pinned, a log that passes is only
+ * `consistent`: its seal was checked with the seal's own key.
  */
 export async function inspect(
   engagementId: EngagementId,
   rows: readonly SealedRow[],
   seal: string | null,
   pinned: Uint8Array | undefined,
+  expected?: ExpectedHead,
 ): Promise<Inspection> {
   const sealed = await checkSeal(seal, engagementId, pinned);
   const chain = checkChain(engagementId, rows);
@@ -41,7 +46,10 @@ export async function inspect(
     if (chain.hashes[entries - 1]?.toHex() !== head)
       return { kind: "head_mismatch", seq: entries - 1 };
     if (rows.length > entries) return { kind: "unsigned_entries", seq: entries };
-    return null;
+    if (expected === undefined) return null;
+    if (entries < expected.entries) return { kind: "rolled_back", seq: entries };
+    const at = expected.entries - 1;
+    return chain.hashes[at]?.toHex() === expected.head ? null : { kind: "rolled_back", seq: at };
   })();
   const report: AuditVerifyReport = {
     engagementId,

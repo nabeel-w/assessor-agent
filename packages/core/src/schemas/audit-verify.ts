@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { aaError } from "#src/errors.ts";
 import { EngagementId } from "#src/ids.ts";
+import { err, ok, type Result } from "#src/result.ts";
 import { Count, IsoInstant, Sha256Hex } from "#src/schemas/records.ts";
 
 /** What `aa audit verify` found wrong, first problem only. */
@@ -29,6 +31,12 @@ export const AuditProblemKind = z.enum([
    * signs at most one such entry, plus the `audit.resealed` entries of a crashed recovery.
    */
   "unsigned_entries",
+  /**
+   * The log does not reach the head recorded outside the data folder (`--expect-head`): it has
+   * fewer signed entries than were recorded, or another entry at that place. An older database
+   * and its seal were put back (a rollback), or the history was rewritten.
+   */
+  "rolled_back",
 ]);
 export type AuditProblemKind = z.infer<typeof AuditProblemKind>;
 
@@ -56,3 +64,27 @@ export const AuditVerifyReport = z.strictObject({
   problem: z.strictObject({ kind: AuditProblemKind, seq: Count.nullable() }).nullable(),
 });
 export type AuditVerifyReport = z.infer<typeof AuditVerifyReport>;
+
+/**
+ * A signed head recorded outside the data folder (issue #100): the entry count and the head hash
+ * that `aa audit verify` printed, or that a sealed pack's manifest holds (`audit.entries`,
+ * `audit.head`). Written `<entries>:<hash>`.
+ */
+export const ExpectedHead = z.strictObject({ entries: Count.min(1), head: Sha256Hex });
+export type ExpectedHead = z.infer<typeof ExpectedHead>;
+
+const BAD_EXPECTED_HEAD = aaError(
+  "USER_INVALID_ARGUMENT",
+  "--expect-head must be <entries>:<hash>: the entry count and the 64-character head hash",
+);
+
+/** Parses `<entries>:<hash>`, as `aa audit verify` prints it. */
+export function parseExpectedHead(text: string): Result<ExpectedHead> {
+  const match = /^([1-9][0-9]{0,15}):([0-9a-f]{64})$/.exec(text.trim());
+  if (match === null) return err(BAD_EXPECTED_HEAD);
+  const parsed = ExpectedHead.safeParse({ entries: Number(match[1]), head: match[2] });
+  return parsed.success ? ok(parsed.data) : err(BAD_EXPECTED_HEAD);
+}
+
+/** The text form of a head, `<entries>:<hash>`, for the assessor to record. */
+export const expectedHeadText = (head: ExpectedHead): string => `${head.entries}:${head.head}`;
