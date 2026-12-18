@@ -1,10 +1,10 @@
-import { EXIT_CODE, type KeyStorePort, ok } from "@aa/core";
+import { EXIT_CODE, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom, type Env } from "#src/data-root.ts";
 import { checkEndpoint } from "#src/doctor/endpoint-check.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
 import { type DoctorReport, hasFailedCheck } from "#src/doctor/report.ts";
-import { runDoctor } from "#src/doctor/run.ts";
+import { type DoctorDeps, doctorDepsOf, runDoctor } from "#src/doctor/run.ts";
 import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
 import { configReport } from "#src/model/config.ts";
 import { ENGAGEMENT_HELP } from "#src/options.ts";
@@ -13,9 +13,8 @@ import type { CommandDeps } from "#src/program.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 
 /** What `aa doctor` reads beyond the data folder. */
-export interface DiagnoseRun {
+export interface DiagnoseRun extends DoctorDeps {
   readonly offline: boolean;
-  readonly keyStore: KeyStorePort;
   readonly env: Env;
 }
 
@@ -33,6 +32,8 @@ export async function diagnose(
   const report = await runDoctor({
     offline: run.offline,
     keyStore: run.keyStore,
+    parseCommand: run.parseCommand,
+    sandboxCheck: run.sandboxCheck,
     dataRoot,
     ...(endpoint !== undefined && { endpoint }),
   });
@@ -59,7 +60,7 @@ export function registerDoctor(program: Command, deps: CommandDeps): void {
     .option("--json", "print the report as JSON")
     .action(async (options) => {
       const engagementId = options.engagement;
-      const run = { offline: options.offline === true, keyStore: deps.keyStore, env: deps.env };
+      const run = { ...doctorDepsOf(deps), offline: options.offline === true, env: deps.env };
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const diagnosed =
         engagementId === undefined

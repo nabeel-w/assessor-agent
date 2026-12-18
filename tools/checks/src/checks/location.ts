@@ -21,6 +21,18 @@ const CRYPTO_BUN_APIS = [
   "MD5",
 ];
 
+/** The one workspace that may start a child process (owner decision, docs/decisions/0005). */
+const SANDBOX_WORKSPACE = "packages/sandbox";
+
+/** Bun's APIs that start or replace a process. */
+const SPAWN_BUN_APIS = ["spawn", "spawnSync", "$", "openInEditor"];
+
+/**
+ * The module that refuses the network in the parse child pins properties of `Bun` and
+ * `globalThis` by passing each object to one helper, which is a host escape by design.
+ */
+const OFFLINE_GUARD_FILE = "packages/core/src/offline.ts";
+
 const GLOBAL = String.raw`\b(?:globalThis|window|self)\s*\??\.\s*`;
 
 /** eval and the Function constructor, called, constructed or passed as a value. */
@@ -31,6 +43,11 @@ const EVAL_TOKEN = new RegExp(
     String.raw`(?<![\w$.])Function\s*\(`,
     String.raw`\bnew\s+Function\b`,
     String.raw`\bReflect\s*\??\.\s*(?:construct|apply)\s*\(\s*Function\b`,
+    // Every function's constructor is Function: `[].constructor.constructor("…")()`,
+    // `const { constructor: F } = f`. Product code has no other reason to name it.
+    String.raw`\.\s*constructor\b`,
+    String.raw`(?<![\w$.])constructor\s*:`,
+    String.raw`(?<=[{,]\s*)constructor\s*[,}]`,
   ].join("|"),
   "g",
 );
@@ -90,7 +107,7 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
       `${valueUse("subtle")}|\\bcrypto\\s*\\??\\.\\s*subtle\\b|\\bSubtleCrypto\\b`,
       "g",
     ),
-    bunApi: CRYPTO_BUN_APIS,
+    hostApi: { Bun: CRYPTO_BUN_APIS },
   },
   {
     rule: "location/crypto",
@@ -103,13 +120,14 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     message: "bun:sqlite and Bun's SQL client (Bun.SQL, Bun.sql) belong in packages/store",
     exempt: [STORE_WORKSPACE],
     ref: (ref) => ref.specifier === "bun:sqlite",
-    bunApi: ["SQL", "sql"],
+    hostApi: { Bun: ["SQL", "sql"] },
   },
   {
     rule: "location/eval",
     message: "eval and the Function constructor are banned in product code",
     productOnly: true,
     token: EVAL_TOKEN,
+    hostApi: { globalThis: ["eval", "Function"] },
   },
   {
     rule: "location/native",
@@ -117,6 +135,7 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     productOnly: true,
     ref: (ref) => ref.specifier === "bun:ffi" || (ref.specifier?.endsWith(".node") ?? false),
     token: /\bprocess\s*\??\.\s*dlopen\b/g,
+    hostApi: { process: ["dlopen"] },
   },
   {
     rule: "location/require",
@@ -125,6 +144,10 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     productOnly: true,
     token: REQUIRE_TOKEN,
     ref: nodeModule("module"),
+    hostApi: {
+      globalThis: ["require", "module"],
+      process: ["getBuiltinModule", "mainModule"],
+    },
   },
   {
     rule: "location/worker",
@@ -133,13 +156,14 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     exempt: OCR_THREAD_FILES,
     token: WORKER_TOKEN,
     ref: nodeModule("worker_threads"),
+    hostApi: { globalThis: ["Worker"] },
   },
   {
     // Same rule as threads (a plugin, like a thread, loads code no import names), no exemption.
     rule: "location/worker",
     message: "Bun.plugin is banned in product code: it changes how modules resolve",
     productOnly: true,
-    bunApi: ["plugin"],
+    hostApi: { Bun: ["plugin"] },
   },
   {
     rule: "location/computed-import",
@@ -152,6 +176,23 @@ export const LOCATION_PATTERNS: readonly BannedPattern[] = [
     message: "process.binding is banned in product code",
     productOnly: true,
     token: /\bprocess\s*\??\.\s*(?:binding|_linkedBinding)\b/g,
+    hostApi: { process: ["binding", "_linkedBinding"] },
+  },
+  {
+    rule: "location/spawn",
+    message: `child processes (node:child_process, ${SPAWN_BUN_APIS.map((name) => `Bun.${name}`).join(", ")}, process.execve) are only allowed in ${SANDBOX_WORKSPACE}`,
+    productOnly: true,
+    exempt: [SANDBOX_WORKSPACE],
+    ref: nodeModule("child_process"),
+    hostApi: { Bun: SPAWN_BUN_APIS, process: ["execve"] },
+  },
+  {
+    rule: "location/host-escape",
+    message:
+      "Bun, process and globalThis may only be used by naming a property (`Bun.file`, `const { argv } = process`); aliases, computed keys, spreads and passing them on hide which API is reached",
+    productOnly: true,
+    exempt: [OFFLINE_GUARD_FILE],
+    hostEscape: ["Bun", "process", "globalThis"],
   },
 ];
 
