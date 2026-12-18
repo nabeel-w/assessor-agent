@@ -53,8 +53,29 @@ env:
   SIGNING_EVENT: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') }}
 
 jobs:
+  # The nightly skips a commit that passed a nightly in the last 7 days (docs/ci.md).
+  scope:
+    name: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: scope
+        uses: ./.github/actions/scope
+        with:
+          changes: "false"
+
   verify:
     name: verify
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:

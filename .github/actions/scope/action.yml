@@ -1,0 +1,71 @@
+# Decides whether a workflow run has anything to check (docs/ci.md). The caller checks out the
+# repo first with fetch-depth 2, so a pull request's merge commit has its base as first parent.
+#
+# - push and pull_request, when `changes` is true: runs only if a changed file is not
+#   documentation only (tools/checks/src/ci-scope.ts holds the list).
+# - schedule: runs only if this workflow has no successful scheduled run on the same commit in
+#   the last 7 days, so an unchanged main is checked weekly rather than every night. Needs the
+#   job's `actions: read` permission.
+# - anything else (manual runs, tags): always runs.
+# When a lookup fails, the run goes ahead: skipping is only ever a saving, never a risk.
+name: CI scope
+description: Outputs run=true when the run has something to check
+
+inputs:
+  changes:
+    description: "Skip a push or pull request that changes only documentation"
+    default: "true"
+
+outputs:
+  run:
+    description: "true or false"
+    value: ${{ steps.decide.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.changes == 'true' && (github.event_name == 'push' || github.event_name == 'pull_request')
+      uses: oven-sh/setup-bun@v2
+      with:
+        bun-version-file: .bun-version
+    - id: decide
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        CHANGES: ${{ inputs.changes }}
+        BEFORE: ${{ github.event.before }}
+        REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        run=true
+        if [[ "$EVENT" == schedule ]]; then
+          since="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
+            done="$(gh api -X GET "repos/$REPO/actions/workflows/$workflow/runs" \
+              -f event=schedule -f status=success -f head_sha="$GITHUB_SHA" \
+              -f created=">=$since" -f per_page=1 --jq .total_count)"; then
+            if [[ "$done" -gt 0 ]]; then
+              run=false
+              echo "This commit passed a scheduled run in the last 7 days."
+            fi
+          else
+            echo "::warning::Could not read earlier scheduled runs, so this one runs."
+          fi
+        elif [[ "$CHANGES" == true && ( "$EVENT" == push || "$EVENT" == pull_request ) ]]; then
+          base=""
+          if [[ "$EVENT" == pull_request ]]; then
+            base="HEAD^1"
+          elif [[ -n "$BEFORE" && ! "$BEFORE" =~ ^0+$ ]] && git fetch -q --depth=1 origin "$BEFORE"; then
+            base="$BEFORE"
+          fi
+          if [[ -n "$base" ]] && files="$(git diff --name-only "$base" HEAD)" &&
+            scope="$(bun tools/checks/src/ci-scope.ts <<<"$files")" && [[ "$scope" == run=false ]]; then
+            run=false
+          elif [[ -z "${scope:-}" ]]; then
+            echo "::warning::Could not list the changed files, so this run goes ahead."
+          fi
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"
+        echo "run=$run"
