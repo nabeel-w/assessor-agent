@@ -9,13 +9,7 @@ import {
   STREAM_VERSION,
 } from "#src/stream.ts";
 import { expectErr, unwrap } from "./support/bytes.ts";
-import {
-  collect,
-  encryptBytes,
-  patternBytes,
-  piecesOf,
-  randomFileKey,
-} from "./support/stream.ts";
+import { collect, encryptBytes, patternBytes, piecesOf, randomFileKey } from "./support/stream.ts";
 
 const C = FILE_CHUNK_BYTES;
 const key = await randomFileKey();
