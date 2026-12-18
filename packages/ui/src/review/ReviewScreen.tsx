@@ -33,6 +33,11 @@ export interface ReviewScreenProps {
   readonly onActivity?: () => void;
   /** Aborted when the engagement locks (the idle lock fired): the screen then closes. */
   readonly locked?: AbortSignal;
+  /**
+   * Called in place of ending the app when the assessor quits or the engagement locks, so the
+   * screen can be shown inside the interactive app (`aa tui`) and hand back to it.
+   */
+  readonly onQuit?: () => void;
 }
 
 /** Ink's key, as the screen's pure key handling reads it. */
@@ -92,8 +97,10 @@ export function ReviewScreen({
   onDecide,
   onActivity,
   locked,
+  onQuit,
 }: ReviewScreenProps) {
-  const { exit } = useApp();
+  const app = useApp();
+  const exit = onQuit ?? app.exit;
   const { rows, columns } = useWindowSize();
   const height = Math.max(3, rows - CHROME_ROWS);
   const [state, setState] = useState(() => initialState(items, height));

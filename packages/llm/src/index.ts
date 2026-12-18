@@ -7,6 +7,7 @@ export { createLlmClient, type LlmClientOptions } from "#src/client.ts";
 export * from "#src/endpoint-host.ts";
 export * from "#src/hosted-policy.ts";
 export { DEFAULT_PARALLEL } from "#src/limiter.ts";
+export * from "#src/models-list.ts";
 export * from "#src/probe.ts";
 export * from "#src/provider-hosts.ts";
 export * from "#src/provider-registry.ts";

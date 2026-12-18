@@ -10,14 +10,14 @@ import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 
 /** The longest question taken, in characters. */
-const MAX_QUESTION_CHARS = 2000;
+export const MAX_QUESTION_CHARS = 2000;
 
-const BAD_QUESTION = aaError(
+export const BAD_QUESTION = aaError(
   "USER_INVALID_ARGUMENT",
   `Ask a question of 1 to ${MAX_QUESTION_CHARS} characters`,
 );
 
-async function ask(
+export async function askQuestion(
   opened: OpenEngagement,
   deps: CommandDeps,
   question: string,
@@ -55,7 +55,7 @@ export function registerAsk(program: Command, deps: CommandDeps): void {
       }
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
-        ask(opened, deps, question),
+        askQuestion(opened, deps, question),
       );
       writeResult(result, options, renderAskText);
       // A failed model call is shown with its reason and exits as that error does.

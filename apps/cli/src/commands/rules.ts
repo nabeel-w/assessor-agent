@@ -16,10 +16,10 @@ import { renderSettingsText } from "#src/rules/render.ts";
 import { optionOf, readSetting } from "#src/rules/settings-files.ts";
 
 /** The settings read from a file, each `--<name> <file>`; the assessment date is typed in. */
-const FILE_SETTINGS = RuleSettingName.options.filter((name) => name !== "assessmentDate");
+export const FILE_SETTINGS = RuleSettingName.options.filter((name) => name !== "assessmentDate");
 
 /** What each file holds, for `--help`. */
-const FILE_HELP: Readonly<Record<(typeof FILE_SETTINGS)[number], string>> = {
+export const FILE_HELP: Readonly<Record<(typeof FILE_SETTINGS)[number], string>> = {
   expectedDocuments: "FR-41 expected documents: [{ documentId, title }]",
   scope: "FR-43 controls in scope (default: the classification's baseline): [ISM ids]",
   columnMappings: "FR-42 confirmed column mappings: [{ path, columns }]",
@@ -30,7 +30,7 @@ const FILE_HELP: Readonly<Record<(typeof FILE_SETTINGS)[number], string>> = {
 };
 
 /** Reads every setting a file option names, before anything is unlocked. */
-async function changesOf(
+export async function changesOf(
   options: Readonly<Record<string, unknown>>,
 ): Promise<Result<RuleSettingValues>> {
   const changes: Record<string, unknown> = {};
@@ -46,7 +46,7 @@ async function changesOf(
 }
 
 /** Stores the settings with `changes` set and `unset` removed; records which changed, by name. */
-async function setSettings(
+export async function setSettings(
   opened: OpenEngagement,
   changes: RuleSettingValues,
   unset: readonly RuleSettingName[],

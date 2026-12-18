@@ -1,9 +1,8 @@
-import { ModelRole, map, ok, TIER_DEFAULTS } from "@aa/core";
+import { ModelRole, ok, TIER_DEFAULTS } from "@aa/core";
 import { type Command, Option } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { withEngagement } from "#src/engagement/session.ts";
-import { askModelChoice } from "#src/model/choice.ts";
-import { activeConfig, configReport, engagementPolicy } from "#src/model/config.ts";
+import { configReport } from "#src/model/config.ts";
 import {
   allowHostedOption,
   baseUrlOption,
@@ -11,12 +10,12 @@ import {
   modelOption,
   providerOption,
 } from "#src/model/options.ts";
-import { prepareConfig, recordConfig } from "#src/model/record.ts";
 import {
   renderModelConfigText,
   renderModelTestText,
   renderTierDefaultsText,
 } from "#src/model/render.ts";
+import { setModel } from "#src/model/set.ts";
 import { testChatModel } from "#src/model/test-call.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { writeResult } from "#src/output.ts";
@@ -50,21 +49,15 @@ export function registerModel(program: Command, deps: CommandDeps): void {
     .option("--json", JSON_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await withEngagement(dataRoot, options.engagement, deps, async (opened) => {
-        const choice = await askModelChoice(options.provider, options, deps.prompter);
-        if (!choice.ok) return choice;
-        const prepared = prepareConfig(
-          activeConfig(opened.log).config,
-          options.role,
-          choice.value,
-          options.allowHosted === true,
-          engagementPolicy(opened),
-          deps.warn,
-        );
-        if (!prepared.ok) return prepared;
-        const recorded = await recordConfig(prepared.value, opened.log, deps.keyStore);
-        return map(recorded, () => configReport(opened));
-      });
+      const request = {
+        role: options.role,
+        provider: options.provider,
+        options,
+        allowHosted: options.allowHosted === true,
+      };
+      const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
+        setModel(opened, deps, request),
+      );
       writeResult(result, options, renderModelConfigText);
     });
 

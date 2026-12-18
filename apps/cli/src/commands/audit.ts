@@ -1,12 +1,19 @@
 import { verifyAuditLog } from "@aa/audit";
-import { type AuditVerifyReport, EXIT_CODE, ok } from "@aa/core";
+import {
+  type AuditExportReport,
+  type AuditVerifyReport,
+  EXIT_CODE,
+  type KeyStorePort,
+  ok,
+  type Result,
+} from "@aa/core";
 import { exportAuditTrail } from "@aa/export";
 import type { Command } from "@commander-js/extra-typings";
 import { renderAuditVerifyText } from "#src/audit/render.ts";
 import { renderAuditExportText } from "#src/audit/seal-render.ts";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { PUBLIC_KEY_HELP, parsePublicKey, readPinnedAuditKey } from "#src/engagement/pin.ts";
-import { withEngagement } from "#src/engagement/session.ts";
+import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
 import { auditSigner } from "#src/engagement/signer.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
@@ -18,6 +25,29 @@ export const EXIT_FOR_STATUS: Record<AuditVerifyReport["status"], number> = {
   consistent: EXIT_CODE.user,
   tampered: EXIT_CODE.security,
 };
+
+/** Checks the log against `given`, else the key `aa init` pinned in the OS keychain, else its own. */
+export async function verifyTrail(
+  dataRoot: string,
+  engagementId: string,
+  given: Uint8Array | undefined,
+  keyStore: KeyStorePort,
+): Promise<Result<AuditVerifyReport>> {
+  const pinned = given === undefined ? await readPinnedAuditKey(keyStore, engagementId) : ok(given);
+  if (!pinned.ok) return pinned;
+  return verifyAuditLog(dataRoot, engagementId, { publicKey: pinned.value });
+}
+
+/** Writes the audit trail, decrypted, as JSON Lines to the new file `out` (`aa audit export`). */
+export async function exportTrail(
+  opened: OpenEngagement,
+  out: string,
+): Promise<Result<AuditExportReport>> {
+  const signer = await auditSigner(opened.manifest, opened.session);
+  if (!signer.ok) return signer;
+  const { store, log } = opened;
+  return exportAuditTrail({ store, log, publicKey: signer.value.publicKey, out });
+}
 
 /**
  * `aa audit verify --engagement <id> [--public-key <base64>] [--data-dir <path>] [--json]`:
@@ -55,18 +85,8 @@ export function registerAudit(program: Command, deps: CommandDeps): void {
         reportError(key.error, options);
         return;
       }
-      const pinned =
-        key.value === undefined
-          ? await readPinnedAuditKey(deps.keyStore, options.engagement)
-          : ok(key.value);
-      if (!pinned.ok) {
-        reportError(pinned.error, options);
-        return;
-      }
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await verifyAuditLog(dataRoot, options.engagement, {
-        publicKey: pinned.value,
-      });
+      const result = await verifyTrail(dataRoot, options.engagement, key.value, deps.keyStore);
       writeResult(result, options, renderAuditVerifyText);
       if (result.ok) process.exitCode = EXIT_FOR_STATUS[result.value.status];
     });
@@ -79,17 +99,9 @@ export function registerAudit(program: Command, deps: CommandDeps): void {
     .option("--json", JSON_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await withEngagement(dataRoot, options.engagement, deps, async (opened) => {
-        const signer = await auditSigner(opened.manifest, opened.session);
-        if (!signer.ok) return signer;
-        const { store, log } = opened;
-        return exportAuditTrail({
-          store,
-          log,
-          publicKey: signer.value.publicKey,
-          out: options.out,
-        });
-      });
+      const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
+        exportTrail(opened, options.out),
+      );
       writeResult(result, options, renderAuditExportText);
     });
 }
