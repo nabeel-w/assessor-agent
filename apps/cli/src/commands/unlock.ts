@@ -1,11 +1,11 @@
-import { map, ok } from "@aa/core";
+import { errorJson, map, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { loadManifest } from "#src/engagement/manifest.ts";
 import { renderLockText, renderUnlockText } from "#src/engagement/render.ts";
 import { closeEngagement, openEngagement } from "#src/engagement/session.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
-import { errorJson, reportError, writeResult } from "#src/output.ts";
+import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 
 /**

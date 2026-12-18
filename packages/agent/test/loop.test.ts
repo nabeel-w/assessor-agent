@@ -49,6 +49,8 @@ describe("assessControl: gather, propose, verify, record", () => {
     const { model, searches } = await run([{ draft: GOOD }], { tools: false });
     const [request] = model.requests;
     expect(request?.messages[0]).toEqual({ role: "system", content: PROPOSE_PROMPT.text });
+    // Room for a reasoning model's thinking before its JSON reply.
+    expect(request?.maxTokens).toBe(8192);
     const user = request?.messages[1];
     const data = JSON.parse(user?.role === "user" ? user.content : "{}");
     expect(data.control).toEqual({
@@ -130,6 +132,21 @@ describe("assessControl: gather, propose, verify, record", () => {
     expect(result.ok ? null : result.error.code).toBe("USER_NOT_FOUND");
     expect(searches).toEqual([]);
     expect(audit.entries).toEqual([]);
+  });
+
+  test("assessControls gives the model's error when every control's call failed", async () => {
+    const down = aaError("INTERNAL_MODEL_UNAVAILABLE", "down");
+    const { loop, recorded } = fixtureLoop([{ error: down }, { error: down }], { tools: false });
+    const result = await assessControls(loop, [ISM, ISM]);
+    expect(result).toEqual({ ok: false, error: down });
+    expect(recorded.map((proposal) => proposal.status)).toEqual(["failed", "failed"]);
+  });
+
+  test("assessControls is not an error when the model answered for some control", async () => {
+    const down = aaError("INTERNAL_MODEL_UNAVAILABLE", "down");
+    const { loop } = fixtureLoop([{ error: down }, { draft: GOOD }], { tools: false });
+    const result = await assessControls(loop, [ISM, ISM]);
+    expect(result.ok && result.value.map((p) => p.status)).toEqual(["failed", "proposed"]);
   });
 
   test("assessControls runs each control in turn", async () => {

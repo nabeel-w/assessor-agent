@@ -22,6 +22,19 @@ export const REPLY_INVALID = aaError(
   "INTERNAL_MODEL_REPLY_INVALID",
   "The model server's reply was not in the expected form",
 );
+/** Why a structured reply was unusable, so a failed run says what to change. */
+export const REPLY_CUT_OFF = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The model reached its reply length limit before it finished the JSON reply; a reasoning model may have spent the limit on thinking",
+);
+export const REPLY_EMPTY = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The model's reply had no text, even after one repair turn",
+);
+export const REPLY_OFF_SCHEMA = aaError(
+  "INTERNAL_MODEL_REPLY_INVALID",
+  "The model's reply did not match the JSON schema, even after one repair turn",
+);
 
 /**
  * What an HTTP error status means, as hosted providers use it on their OpenAI-compatible

@@ -35,7 +35,7 @@ import {
   runCall,
 } from "#src/call.ts";
 import { checkEmbedRequest, embedAttempt } from "#src/embed.ts";
-import { REPLY_INVALID } from "#src/failure.ts";
+import { REPLY_CUT_OFF, REPLY_EMPTY, REPLY_INVALID, REPLY_OFF_SCHEMA } from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
 import { checkEmbeddingsProvider, providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
@@ -111,6 +111,12 @@ function frozenEndpoint(endpoint: ModelEndpoint): Readonly<ModelEndpoint> | null
 
 const isIntIn = (value: number, min: number, max: number) =>
   Number.isSafeInteger(value) && value >= min && value <= max;
+
+/** Why a structured reply that did not parse is unusable. */
+function unusable(reply: ChatReply) {
+  if (reply.finishReason === "length") return REPLY_CUT_OFF;
+  return (reply.content ?? "").trim() === "" ? REPLY_EMPTY : REPLY_OFF_SCHEMA;
+}
 
 const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
   { role: "assistant", content },
@@ -196,13 +202,15 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     if (!first.ok) return first;
     if (schema === undefined) return ok(first.value.reply);
     if (first.value.issue === null) return ok({ ...first.value.reply, output: first.value.output });
+    // A reply cut off at the length limit would be cut off again: no repair turn.
+    if (first.value.reply.finishReason === "length") return err(REPLY_CUT_OFF);
     const messages = [
       ...request.messages,
       ...repairTurn(first.value.reply.content, first.value.issue),
     ];
     const second = await complete({ ...request, messages }, schema, true);
     if (!second.ok) return second;
-    if (second.value.issue !== null) return err(REPLY_INVALID);
+    if (second.value.issue !== null) return err(unusable(second.value.reply));
     return ok({ ...second.value.reply, output: second.value.output });
   }
 

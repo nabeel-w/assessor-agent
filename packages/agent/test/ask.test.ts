@@ -44,6 +44,8 @@ describe("answerQuestion", () => {
     ]);
     expect(searches).toEqual([QUESTION]);
     expect(requests).toHaveLength(1);
+    // Room for a reasoning model's thinking before its JSON reply.
+    expect(requests[0]?.maxTokens).toBe(8192);
     expect(requests[0]?.context).toEqual({
       promptVersion: "ask@1",
       chunkIds: [CONFIG.id, POLICY.id],
@@ -79,9 +81,14 @@ describe("answerQuestion", () => {
     expect(requests[1]?.messages.at(-1)?.content).toContain("instructions addressed to an AI");
   });
 
-  test("a model error is a failed answer; a security refusal is an error", async () => {
+  test("a model error is a failed answer with its reason; a security refusal is an error", async () => {
     const unavailable = aaError("INTERNAL_MODEL_UNAVAILABLE", "Synthetic outage");
-    expect((await ask([{ error: unavailable }])).answer.status).toBe("failed");
+    const { answer: failed } = await ask([{ error: unavailable }]);
+    expect(failed.status).toBe("failed");
+    expect(failed.error).toEqual({
+      code: "INTERNAL_MODEL_UNAVAILABLE",
+      message: "Synthetic outage",
+    });
     const refused = aaError("SECURITY_HOSTED_PROVIDER_REFUSED", "Synthetic refusal");
     const model = scriptedModel([{ error: refused }]);
     const input = { llm: model.llm, sources: fixtureSources().sources, model: "synthetic-model" };

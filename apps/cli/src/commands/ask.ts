@@ -1,5 +1,5 @@
 import { answerQuestion } from "@aa/agent";
-import { type AskReport, aaError, ok, type Result } from "@aa/core";
+import { type AskReport, aaError, exitCodeFor, ok, type Result } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { engagementAgent } from "#src/agent/engagement.ts";
 import { renderAskText } from "#src/agent/render.ts";
@@ -35,7 +35,8 @@ async function ask(
  * free-form question from the engagement's evidence. The spans the evidence search finds go to
  * the model as data; the answer is shown only when every quote it cites is verified word for word
  * in its span (FR-21), and each quote is shown with its file. The model is never asked without
- * evidence to answer from.
+ * evidence to answer from. When the model call fails, the reason is shown and the exit code is
+ * that error's.
  */
 export function registerAsk(program: Command, deps: CommandDeps): void {
   program
@@ -57,5 +58,9 @@ export function registerAsk(program: Command, deps: CommandDeps): void {
         ask(opened, deps, question),
       );
       writeResult(result, options, renderAskText);
+      // A failed model call is shown with its reason and exits as that error does.
+      if (result.ok && result.value.error !== undefined) {
+        process.exitCode = exitCodeFor(result.value.error.code);
+      }
     });
 }
