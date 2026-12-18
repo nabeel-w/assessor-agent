@@ -41,11 +41,12 @@ The first six are the supported platforms; the two musl builds are for Alpine-st
 
 Do this where you downloaded the bundle, before you copy it to the offline machine.
 
-1. Check the signature of `SHA256SUMS` with minisign and the project's public key (published in
-   the project's `SECURITY.md`):
+1. Check the signature of `SHA256SUMS` with minisign 2.0 or later and the project's public key
+   (published in the project's `SECURITY.md`). Releases are signed with a post-quantum SLH-DSA key,
+   which minisign 0.12 and earlier cannot verify:
 
    ```sh
-   minisign -Vm SHA256SUMS -P <public key>
+   minisign -Vm SHA256SUMS -x SHA256SUMS.minisig -P <public key>
    ```
 
    It must print `Signature and comment signature verified`. A bundle without
