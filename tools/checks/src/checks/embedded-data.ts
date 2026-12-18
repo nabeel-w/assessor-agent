@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { EMBEDDED_DATA, type EmbeddedData } from "#src/embedded-data.ts";
 import { extractImports } from "#src/imports.ts";
+import { lexOptionsFor } from "#src/lexer.ts";
 import { ALLOWED_LICENCES } from "#src/licences.ts";
 import { installedManifestPath, LOCKFILE, readLockedPackages } from "#src/lockfile.ts";
 import type { Repo } from "#src/repo.ts";
@@ -50,7 +51,7 @@ type ImportRef = ReturnType<typeof extractImports>[number];
 /** Every import from the record's package, in each product source file that has one. */
 function importersOf(files: readonly SourceFile[], record: EmbeddedData) {
   return files.flatMap((file) => {
-    const refs = extractImports(file.text).filter((ref) =>
+    const refs = extractImports(file.text, lexOptionsFor(file.path)).filter((ref) =>
       fromPackage(ref.specifier, record.package),
     );
     return refs.length > 0 ? [{ path: file.path, refs }] : [];

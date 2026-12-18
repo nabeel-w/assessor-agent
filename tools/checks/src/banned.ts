@@ -1,13 +1,14 @@
-import { bunApiUses } from "#src/bun-api.ts";
+import { type Host, hostApiReport } from "#src/host-api.ts";
 import { extractImports, type ImportRef } from "#src/imports.ts";
-import { lex, lineAt } from "#src/lexer.ts";
+import { lex, lexOptionsFor, lineAt } from "#src/lexer.ts";
 import type { Repo } from "#src/repo.ts";
 import { listSourceFiles, type SourceFile } from "#src/sources.ts";
 import type { Violation } from "#src/types.ts";
 
 /**
  * Something workspace code must not contain. A pattern matches code tokens (with comments and
- * string contents removed), module references, named Bun APIs, or any of these.
+ * string contents removed), module references, properties of a host object (`Bun`, `process`,
+ * `globalThis`), uses that hide which property of a host is reached, or any of these.
  */
 export interface BannedPattern {
   readonly rule: string;
@@ -18,10 +19,17 @@ export interface BannedPattern {
   readonly productOnly?: boolean;
   /** A token in code. Must have the `g` flag. */
   readonly token?: RegExp;
+  /** Token matches that are not violations, given the bare view, the match's index and length. */
+  readonly tokenExcept?: (bare: string, index: number, length: number) => boolean;
   /** A module reference that is banned. */
   readonly ref?: (ref: ImportRef) => boolean;
-  /** Bun APIs that are banned, by name: `Bun.x`, `Bun["x"]` or `x` imported from "bun". */
-  readonly bunApi?: readonly string[];
+  /**
+   * Host properties that are banned, by host and name: `Bun.x`, `Bun["x"]`, `x` imported from
+   * "bun", `const { x } = Bun`, the same through an alias, and `globalThis.x` for the global.
+   */
+  readonly hostApi?: Partial<Record<Host, readonly string[]>>;
+  /** Hosts whose uses that hide which property is reached (an alias, an argument) are banned. */
+  readonly hostEscape?: readonly Host[];
 }
 
 /** Matches a module or one of its subpaths, with or without the `node:` prefix. */
@@ -48,9 +56,10 @@ function fileViolations(file: SourceFile, patterns: readonly BannedPattern[]): V
       !(p.productOnly && file.area === "test"),
   );
   if (active.length === 0) return [];
-  const views = lex(file.text);
-  const refs = extractImports(file.text);
-  const bunUses = bunApiUses(file.text, views, refs);
+  const options = lexOptionsFor(file.path);
+  const views = lex(file.text, options);
+  const refs = extractImports(file.text, options);
+  const hosts = hostApiReport(file.text, views, refs);
   const found = new Map<string, Violation>();
   const add = (pattern: BannedPattern, line: number) => {
     const key = `${line}\u0000${pattern.rule}`;
@@ -61,15 +70,24 @@ function fileViolations(file: SourceFile, patterns: readonly BannedPattern[]): V
 
   for (const pattern of active) {
     if (pattern.token) {
-      for (const m of views.bare.matchAll(pattern.token)) add(pattern, lineAt(file.text, m.index));
+      for (const m of views.bare.matchAll(pattern.token)) {
+        if (!pattern.tokenExcept?.(views.bare, m.index, m[0].length)) {
+          add(pattern, lineAt(file.text, m.index));
+        }
+      }
     }
     const refMatches = pattern.ref;
     if (refMatches) {
       for (const ref of refs.filter(refMatches)) add(pattern, ref.line);
     }
-    const names = new Set(pattern.bunApi ?? []);
-    for (const use of bunUses) {
-      if (names.size > 0 && (names.has(use.name) || use.name === "*")) add(pattern, use.line);
+    for (const use of hosts.uses) {
+      const names = pattern.hostApi?.[use.host];
+      if (names?.includes(use.name) || (names !== undefined && use.name === "*")) {
+        add(pattern, use.line);
+      }
+    }
+    for (const hidden of hosts.escapes) {
+      if (pattern.hostEscape?.includes(hidden.host)) add(pattern, hidden.line);
     }
   }
   return [...found.values()].sort((a, b) => a.line - b.line);

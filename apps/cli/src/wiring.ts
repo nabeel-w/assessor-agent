@@ -1,9 +1,12 @@
+import { join } from "node:path";
 import { bundledAssets } from "@aa/assets";
 import { CliCommand, isCompiledEntryPath, systemClock, systemTimer } from "@aa/core";
 import { bunKeyStore, sha256Digest } from "@aa/crypto";
+import { checkSandbox } from "#src/doctor/sandbox-check.ts";
 import { modelClient } from "#src/model/client.ts";
 import type { ProgramDeps } from "#src/program.ts";
 import { clackPrompter } from "#src/prompt/clack.ts";
+import { STARTUP_EXEC_PATH } from "#src/startup-exec-path.ts";
 
 /** The hidden subcommand the parse sandbox starts (BUILD-SPEC, Parser isolation). */
 export const PARSE_WORKER_COMMAND = CliCommand.enum.__parse;
@@ -11,11 +14,7 @@ export const PARSE_WORKER_COMMAND = CliCommand.enum.__parse;
 export interface SelfCommandInput {
   /** The running executable: the `aa` binary, or `bun` when run from source. */
   readonly execPath: string;
-  /**
-   * The entry the runtime started (`Bun.main`): the embedded entry in the compiled binary, or
-   * main.ts from source. Read at run time, because a bundled `import.meta.path` keeps the path
-   * the module had at build time.
-   */
+  /** The CLI's entry: inside the embedded root in the compiled binary, main.ts from source. */
   readonly entryPath: string;
 }
 
@@ -29,9 +28,20 @@ export function parseWorkerCommand(input: SelfCommandInput): [string, ...string[
     : [input.execPath, input.entryPath, PARSE_WORKER_COMMAND];
 }
 
-/** The worker command for this process. */
+/**
+ * The CLI's entry, main.ts beside this module: under the embedded root in the binary, where
+ * tools/build inlines `import.meta.dir` (`/$bunfs/root`), or apps/cli/src from source. Taken from
+ * this module's own `import.meta.dir`, which no other module can change, and not from `Bun.main`,
+ * which is writable.
+ */
+export const SELF_ENTRY_PATH = join(import.meta.dir, "main.ts");
+
+/**
+ * The worker command for this process, from the executable read at startup and this module's
+ * entry, so no code that runs later can steer which program the sandbox starts.
+ */
 export const selfParseWorkerCommand = (): [string, ...string[]] =>
-  parseWorkerCommand({ execPath: process.execPath, entryPath: Bun.main });
+  parseWorkerCommand({ execPath: STARTUP_EXEC_PATH, entryPath: SELF_ENTRY_PATH });
 
 /**
  * The real adapters (BUILD-SPEC, Ports and adapters: product code imports an adapter only here):
@@ -48,6 +58,7 @@ export const productionDeps = (): ProgramDeps => ({
   timer: systemTimer,
   digest: sha256Digest,
   parseCommand: selfParseWorkerCommand(),
+  sandboxCheck: (command) => checkSandbox({ command }),
   chatModel: (engagement, deps) => modelClient(engagement, "chat", deps),
   reviewTerminal: {
     interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,

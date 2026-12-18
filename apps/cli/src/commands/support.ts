@@ -1,9 +1,9 @@
 import { writeFileSync } from "node:fs";
-import { aaError, type KeyStorePort, ok, type SupportReport } from "@aa/core";
+import { aaError, ok, type SupportReport } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { detectLibc } from "#src/doctor/libc.ts";
-import { runDoctor } from "#src/doctor/run.ts";
+import { type DoctorDeps, doctorDepsOf, runDoctor } from "#src/doctor/run.ts";
 import { JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
@@ -18,9 +18,9 @@ const OUT_FAILED = aaError("INTERNAL_IO", "could not write the --out file");
 /** The issue report: versions, platform, offline doctor statuses and redacted crash reports. */
 export async function prepareSupportReport(
   dataRoot: string,
-  keyStore: KeyStorePort,
+  deps: DoctorDeps,
 ): Promise<SupportReport> {
-  const doctor = await runDoctor({ offline: true, keyStore, dataRoot });
+  const doctor = await runDoctor({ ...deps, offline: true, dataRoot });
   return buildSupportReport({
     host: processHost(VERSION),
     libc: detectLibc(process.platform),
@@ -44,7 +44,7 @@ export function registerSupport(program: Command, deps: CommandDeps): void {
     .option("--data-dir <path>", DATA_DIR_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, process.env);
-      const report = await prepareSupportReport(dataRoot, deps.keyStore);
+      const report = await prepareSupportReport(dataRoot, doctorDepsOf(deps));
       if (options.out === undefined) {
         writeResult(ok(report), options, renderSupportMarkdown);
         return;

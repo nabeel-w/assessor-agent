@@ -29,19 +29,23 @@ export function listWorkspaces(repo: Repo): string[] {
   );
 }
 
-/** Test code is the workspace's top-level test/ folder and any fixtures/ folder; all else is product code. */
-function areaOf(workspace: string, path: string): SourceArea {
+/**
+ * Test code is the workspace's top-level test/ folder and any fixtures/ folder outside src/; all
+ * else is product code. A fixtures/ folder under src/ ships with the product, so it is checked
+ * as product code.
+ */
+export function areaOf(workspace: string, path: string): SourceArea {
   const dirs = path
     .slice(workspace.length + 1)
     .split("/")
     .slice(0, -1);
-  return dirs[0] === "test" || dirs.includes("fixtures") ? "test" : "src";
+  return dirs[0] === "test" || (dirs[0] !== "src" && dirs.includes("fixtures")) ? "test" : "src";
 }
 
 /**
  * Every JavaScript and TypeScript file anywhere in every product workspace (src, test, lib,
  * scripts, the workspace root and so on). node_modules and dist are skipped; fixtures
- * are scanned as test code.
+ * outside src/ are scanned as test code.
  */
 export function listSourceFiles(repo: Repo): SourceFile[] {
   return listWorkspaces(repo).flatMap((workspace) =>

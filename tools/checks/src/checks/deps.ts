@@ -1,4 +1,5 @@
 import { resolutionViolations } from "#src/checks/resolution.ts";
+import { sealWriterViolations } from "#src/checks/sealed.ts";
 import {
   aaPackageOf,
   allowedImports,
@@ -7,9 +8,10 @@ import {
   WORKSPACE_GRAPH,
 } from "#src/graph.ts";
 import { extractImports } from "#src/imports.ts";
+import { lexOptionsFor } from "#src/lexer.ts";
 import { dependencyEntries, readManifest } from "#src/manifests.ts";
 import type { Repo } from "#src/repo.ts";
-import { listSourceFiles, listWorkspaces, type SourceFile } from "#src/sources.ts";
+import { areaOf, listSourceFiles, listWorkspaces, type SourceFile } from "#src/sources.ts";
 import {
   hasBuildOutput,
   hasNodeModules,
@@ -77,9 +79,35 @@ function escapeViolation(
   };
 }
 
+/**
+ * A relative or `#src/` import in product code whose target is test code (a test/ folder, or a
+ * fixtures/ folder outside src/), as written or once symlinks are followed: the binary would
+ * ship code that no product rule checked.
+ */
+function testCodeViolation(
+  repo: Repo,
+  file: SourceFile,
+  line: number,
+  specifier: string,
+): Violation | undefined {
+  if (file.area !== "src") return undefined;
+  const target = localTarget(file.path, file.workspace, withSlashes(specifier));
+  if (target === undefined) return undefined;
+  const inWorkspace = [target, ...realTargets(repo, target)].filter(
+    (path) => !leaves(path, file.workspace),
+  );
+  if (!inWorkspace.some((path) => areaOf(file.workspace, path) === "test")) return undefined;
+  return {
+    file: file.path,
+    line,
+    rule: "deps/test-code",
+    message: `"${specifier}" reaches test code from product code; move what it needs into src/`,
+  };
+}
+
 function importViolations(repo: Repo, file: SourceFile, allowed: ReadonlySet<string>): Violation[] {
   const violations: Violation[] = [];
-  for (const ref of extractImports(file.text)) {
+  for (const ref of extractImports(file.text, lexOptionsFor(file.path))) {
     if (ref.specifier === null) continue;
     const pkg = aaPackageOf(ref.specifier);
     if (pkg !== undefined && !allowed.has(pkg)) {
@@ -128,6 +156,8 @@ function importViolations(repo: Repo, file: SourceFile, allowed: ReadonlySet<str
     } else {
       const escaped = escapeViolation(repo, file, ref.line, ref.specifier);
       if (escaped !== undefined) violations.push(escaped);
+      const testCode = testCodeViolation(repo, file, ref.line, ref.specifier);
+      if (testCode !== undefined) violations.push(testCode);
     }
   }
   return violations;
@@ -183,6 +213,7 @@ export function checkDeps(repo: Repo): CheckReport {
   for (const file of listSourceFiles(repo)) {
     const allowed = allowedImports(file.workspace);
     if (allowed !== undefined) violations.push(...importViolations(repo, file, allowed));
+    violations.push(...sealWriterViolations(file));
   }
   return {
     violations,

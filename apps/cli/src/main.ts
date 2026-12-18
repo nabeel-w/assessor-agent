@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // First, so the parse child has no network before anything else loads.
 import "#src/parse-child-offline.ts";
+// Second, so the executable the parse sandbox re-executes is read before any command runs.
+import "#src/startup-exec-path.ts";
 import { EXIT_CODE } from "@aa/core";
 import { isParseWorkerEnv } from "@aa/sandbox";
 import { buildProgram } from "#src/program.ts";
