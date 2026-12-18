@@ -1,0 +1,199 @@
+import { listControls } from "@aa/controls";
+import { Classification, RuleSettingName } from "@aa/core";
+import { parseIsmId, parseReason } from "#src/commands/controls.ts";
+import { changesOf, FILE_HELP, FILE_SETTINGS, setSettings } from "#src/commands/rules.ts";
+import { markScope, reportChanges, scopeList } from "#src/controls/engagement.ts";
+import { renderControlsText, renderPinnedDiffText, renderScopeText } from "#src/controls/render.ts";
+import { parseDate, parsedBy, parseIsmVersion } from "#src/options.ts";
+import { renderSettingsText } from "#src/rules/render.ts";
+import { report, showError, type TuiAction, textOf } from "#src/tui/action.ts";
+import { opened } from "#src/tui/actions/opened.ts";
+import { parsedField, requiredField } from "#src/tui/fields.ts";
+
+const GROUP = "Controls and rules";
+
+const CLASSES = Classification.options.map((value) => ({ value, label: value }));
+const parseSettingName = parsedBy(RuleSettingName, `one of ${RuleSettingName.options.join(", ")}`);
+
+const listAction: TuiAction = {
+  id: "controls-list",
+  title: "Controls: list those in scope for a classification",
+  group: GROUP,
+  slash: "controls",
+  keywords: "aa controls list baseline ism",
+  engagement: false,
+  fields: [
+    { kind: "select", name: "class", label: "Classification", choices: CLASSES, initial: "OS" },
+    {
+      kind: "text",
+      name: "ism",
+      label: "ISM release",
+      placeholder: "newest bundled",
+      hint: "YYYY.MM",
+    },
+  ],
+  async run(context, values) {
+    const classification = Classification.parse(textOf(values, "class"));
+    const pinned = parsedField(values, "ism", "ISM release", parseIsmVersion);
+    if (!pinned.ok) return showError(context.store, "Controls", pinned.error);
+    const result = listControls(context.deps, { classification, pinned: pinned.value });
+    report(context.store, "Controls", result, renderControlsText);
+  },
+};
+
+const diff: TuiAction = {
+  id: "controls-diff",
+  title: "Controls: what changed since the pinned ISM release",
+  group: GROUP,
+  slash: "diff",
+  keywords: "aa controls diff ism release changes",
+  fields: [
+    {
+      kind: "text",
+      name: "to",
+      label: "Newer release",
+      placeholder: "newest bundled",
+      hint: "YYYY.MM",
+    },
+  ],
+  async run(context, values) {
+    const to = parsedField(values, "to", "Newer release", parseIsmVersion);
+    if (!to.ok) return showError(context.store, "Changes", to.error);
+    report(
+      context.store,
+      "Changes",
+      await reportChanges(opened(context), context.deps, to.value),
+      renderPinnedDiffText,
+    );
+  },
+};
+
+export const scopeSet: TuiAction = {
+  id: "scope-set",
+  title: "Scope: mark a control in or out",
+  group: GROUP,
+  slash: "scope-set",
+  keywords: "aa controls scope set in out",
+  restField: "control",
+  fields: [
+    { kind: "text", name: "control", label: "Control", required: true, placeholder: "ISM-1507" },
+    {
+      kind: "select",
+      name: "scope",
+      label: "Scope",
+      choices: [
+        { value: "in", label: "In scope" },
+        { value: "out", label: "Out of scope" },
+      ],
+      initial: "out",
+    },
+    {
+      kind: "text",
+      name: "reason",
+      label: "Reason",
+      required: true,
+      hint: "as the CAF asks; kept encrypted",
+    },
+  ],
+  async run(context, values) {
+    const ismId = requiredField(values, "control", "Control", parseIsmId);
+    if (!ismId.ok) return showError(context.store, "Scope", ismId.error);
+    const reason = requiredField(values, "reason", "Reason", parseReason);
+    if (!reason.ok) return showError(context.store, "Scope", reason.error);
+    const change = {
+      ismId: ismId.value,
+      inScope: textOf(values, "scope") === "in",
+      reason: reason.value,
+    };
+    report(
+      context.store,
+      "Scope",
+      await markScope(opened(context), context.deps, change),
+      renderScopeText,
+    );
+  },
+};
+
+export const scopeShow: TuiAction = {
+  id: "scope-list",
+  title: "Scope: list the marks and reasons",
+  group: GROUP,
+  slash: "scope",
+  keywords: "aa controls scope list",
+  fields: [],
+  async run(context) {
+    report(context.store, "Scope", await scopeList(opened(context)), renderScopeText);
+  },
+};
+
+export const rulesShow: TuiAction = {
+  id: "rules-show",
+  title: "Rules: show the settings",
+  group: GROUP,
+  slash: "rules",
+  keywords: "aa rules show settings",
+  fields: [],
+  async run(context) {
+    report(
+      context.store,
+      "Rule settings",
+      await setSettings(opened(context), {}, []),
+      renderSettingsText,
+    );
+  },
+};
+
+/** `aa rules set`: the assessment date typed in, each other setting read from a JSON or TOML file. */
+export const rulesSet: TuiAction = {
+  id: "rules-set",
+  title: "Rules: change the settings",
+  group: GROUP,
+  slash: "rules-set",
+  keywords: "aa rules set settings assessment date files",
+  fields: [
+    { kind: "text", name: "assessmentDate", label: "Assessment date", hint: "FR-41, YYYY-MM-DD" },
+    ...FILE_SETTINGS.map((name) => ({
+      kind: "text" as const,
+      name,
+      label: `${name} file`,
+      hint: FILE_HELP[name],
+    })),
+    {
+      kind: "text",
+      name: "unset",
+      label: "Remove these settings",
+      hint: "names, separated by commas",
+    },
+  ],
+  async run(context, values) {
+    const date = parsedField(values, "assessmentDate", "Assessment date", parseDate);
+    if (!date.ok) return showError(context.store, "Rule settings", date.error);
+    const unset = parsedField(values, "unset", "Remove", (value) =>
+      value
+        .split(/[\s,]+/)
+        .filter((name) => name !== "")
+        .map(parseSettingName),
+    );
+    if (!unset.ok) return showError(context.store, "Rule settings", unset.error);
+    const given = Object.fromEntries(
+      FILE_SETTINGS.map((name) => [name, textOf(values, name)]).filter(([, path]) => path !== ""),
+    );
+    context.work.stage("Reading and checking the settings files");
+    const changes = await changesOf({
+      ...given,
+      ...(date.value !== undefined && { assessmentDate: date.value }),
+    });
+    if (!changes.ok) return showError(context.store, "Rule settings", changes.error);
+    const result = await setSettings(opened(context), changes.value, unset.value ?? []);
+    report(context.store, "Rule settings", result, renderSettingsText);
+  },
+};
+
+export const CONTROLS_ACTIONS: readonly TuiAction[] = [
+  listAction,
+  diff,
+  scopeSet,
+  scopeShow,
+  rulesShow,
+  rulesSet,
+];

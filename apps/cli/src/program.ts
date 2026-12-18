@@ -21,12 +21,14 @@ import { registerRules } from "#src/commands/rules.ts";
 import { registerSeal } from "#src/commands/seal.ts";
 import { registerSearch } from "#src/commands/search.ts";
 import { registerSupport } from "#src/commands/support.ts";
+import { registerTui } from "#src/commands/tui.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
 import type { Env } from "#src/data-root.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 import type { ModelClient, ModelClientDeps } from "#src/model/client.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
 import type { ReviewTerminal } from "#src/review/run.ts";
+import type { AppTerminal } from "#src/tui/terminal.ts";
 import { VERSION } from "#src/version.ts";
 import { productionDeps } from "#src/wiring.ts";
 
@@ -50,6 +52,8 @@ export interface ProgramDeps {
   ) => Promise<Result<ModelClient>>;
   /** Where `aa review` draws its screen; tests script the assessor's key presses. */
   readonly reviewTerminal: ReviewTerminal;
+  /** Where `aa tui` draws the app; tests drive its controller themselves. */
+  readonly appTerminal: AppTerminal;
 }
 
 /** What a command gets: the program's dependencies and where warnings go. */
@@ -90,6 +94,7 @@ export function buildProgram(overrides: Partial<ProgramDeps> = {}): Command {
   registerControls(program, deps);
   registerDoctor(program, deps);
   registerSupport(program, deps);
+  registerTui(program, deps);
   registerParseWorker(program);
   return program;
 }

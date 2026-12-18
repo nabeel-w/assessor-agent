@@ -1,0 +1,135 @@
+import { Classification, MAX_SEARCH_HITS } from "@aa/core";
+import { checkEvidencePath, checkIngestOptions } from "@aa/ingest";
+import { parseQuery } from "@aa/search";
+import { rebuildIndex, renderRebuildText } from "#src/commands/index-rebuild.ts";
+import { ingestInto } from "#src/commands/ingest.ts";
+import { renderIngestText } from "#src/ingest/render.ts";
+import { parseLimit } from "#src/options.ts";
+import { renderSearchText } from "#src/search/render.ts";
+import { runSearch } from "#src/search/run.ts";
+import {
+  flagOf,
+  optionalText,
+  report,
+  showError,
+  type TuiAction,
+  textOf,
+} from "#src/tui/action.ts";
+import { opened } from "#src/tui/actions/opened.ts";
+import { parsedField } from "#src/tui/fields.ts";
+
+const GROUP = "Evidence";
+
+const LABELS = [
+  { value: "", label: "The engagement's classification" },
+  ...Classification.options.map((value) => ({ value, label: value })),
+];
+
+/** `aa ingest`: Esc stops it after the file in hand, which is left for the next run. */
+const ingest: TuiAction = {
+  id: "ingest",
+  title: "Ingest evidence",
+  group: GROUP,
+  slash: "ingest",
+  keywords: "aa ingest add files folder import",
+  restField: "path",
+  cancellable: true,
+  fields: [
+    {
+      kind: "text",
+      name: "path",
+      label: "Folder or file",
+      required: true,
+      hint: "originals are only read",
+    },
+    { kind: "select", name: "label", label: "Classification of this evidence", choices: LABELS },
+    { kind: "text", name: "from", label: "Supplied by", placeholder: "the client's ISSO" },
+    { kind: "toggle", name: "hidden", label: "Include hidden files and folders" },
+  ],
+  async run(context, values) {
+    const engagement = opened(context);
+    const path = textOf(values, "path");
+    const label = Classification.safeParse(textOf(values, "label"));
+    const options = {
+      label: label.success ? label.data : undefined,
+      suppliedBy: optionalText(values, "from"),
+    };
+    const checked = checkIngestOptions(options, engagement.manifest.classification);
+    const found = checked.ok ? await checkEvidencePath(path) : checked;
+    if (!found.ok) return showError(context.store, "Ingest", found.error);
+    context.work.stage("Copying, hashing and parsing each file in the sandbox");
+    const result = await ingestInto(engagement, context.deps, {
+      path,
+      ...options,
+      includeHidden: flagOf(values, "hidden"),
+      signal: context.work.signal,
+      onProgress: (done, total) => context.work.progress(done, total),
+    });
+    report(context.store, "Ingest", result, renderIngestText);
+  },
+};
+
+const search: TuiAction = {
+  id: "search",
+  title: "Search the evidence",
+  group: GROUP,
+  slash: "search",
+  keywords: "aa search find keyword meaning",
+  restField: "query",
+  fields: [
+    {
+      kind: "text",
+      name: "query",
+      label: "Words to find",
+      required: true,
+      hint: '"quoted words" must appear together',
+    },
+    {
+      kind: "text",
+      name: "limit",
+      label: "Hits to show",
+      initial: "10",
+      hint: `1 to ${MAX_SEARCH_HITS}`,
+    },
+    { kind: "toggle", name: "any", label: "Any of the words, not all" },
+    { kind: "toggle", name: "keywordOnly", label: "Keyword only, without the embedding model" },
+  ],
+  async run(context, values) {
+    const engagement = opened(context);
+    const text = textOf(values, "query");
+    const query = parseQuery(text);
+    const limit = parsedField(values, "limit", "Hits to show", parseLimit);
+    if (!query.ok) return showError(context.store, "Search", query.error);
+    if (!limit.ok) return showError(context.store, "Search", limit.error);
+    context.work.stage("Indexing new chunks, then searching");
+    const request = {
+      query: query.value,
+      text,
+      limit: limit.value ?? 10,
+      any: flagOf(values, "any"),
+      keywordOnly: flagOf(values, "keywordOnly"),
+    };
+    report(
+      context.store,
+      `Search: ${text}`,
+      await runSearch(engagement, request, context.deps),
+      renderSearchText,
+    );
+  },
+};
+
+const indexRebuild: TuiAction = {
+  id: "index-rebuild",
+  title: "Rebuild the search index",
+  group: GROUP,
+  slash: "reindex",
+  keywords: "aa index rebuild embeddings vectors",
+  fields: [],
+  async run(context) {
+    const engagement = opened(context);
+    context.work.stage("Rebuilding the keyword and vector indexes");
+    report(context.store, "Index", await rebuildIndex(engagement, context.deps), renderRebuildText);
+  },
+};
+
+export const EVIDENCE_ACTIONS: readonly TuiAction[] = [ingest, search, indexRebuild];

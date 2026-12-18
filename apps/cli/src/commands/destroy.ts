@@ -16,7 +16,7 @@ const NEEDS_YES = aaError(
 );
 
 /** `--yes`, or the engagement id typed back at the terminal. */
-async function confirmDestroy(
+export async function confirmDestroy(
   engagementId: string,
   yes: boolean,
   prompter: Prompter,

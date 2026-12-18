@@ -1,0 +1,101 @@
+# The interactive app (`aa tui`)
+
+`aa tui` opens Assessor Agent as one full-screen app: you unlock an engagement once, then ask questions about the evidence, run every command, choose models and change settings from the same screen. Running `aa` with no command in a terminal opens it too. The one-shot commands (`aa ask`, `aa map`, `aa export` and the rest) still work exactly as before, and scripts keep using them.
+
+```sh
+aa                       # in a terminal: the app
+aa tui --engagement e1   # open straight to one engagement's unlock screen
+aa tui --data-dir ./data # use another data folder
+```
+
+`aa tui` needs a terminal for both input and output. With either redirected it stops with exit code 1 and says to run the commands one by one.
+
+## The screen
+
+- **Header:** the engagement's name, its classification, the chat and embeddings models and how long until the idle lock.
+- **Conversation:** your questions, the model's answers with every quote and its source, and the output of each command you run. It is kept in memory only and is gone when you quit or press Ctrl-L.
+- **Input box:** type a question and press Enter, or type `/` for commands.
+- **Footer:** the keys you are most likely to need, and what the app is doing now.
+
+Answers are not streamed word by word. The model's answer is shown only after every quote in it has been checked against its source (FR-21), so the footer shows each stage instead: "Searching the evidence", "Asking <model>", "Checking every quote against its source".
+
+## Opening an engagement
+
+The first screen lists your engagements, newest first. Choose one and type its passphrase (or let the keychain unlock it), or choose **Create an engagement** to run the same steps as `aa init`. From there the same engagement stays open until you lock it, switch, quit, or the idle lock fires.
+
+## Commands
+
+Every command opens as a short form with the same choices as its flags; Tab moves between fields and Enter runs it. The palette (Ctrl-K) lists all of them with fuzzy search.
+
+| Command | Does | Same as |
+|---|---|---|
+| (a question) | Answers from the evidence, every claim cited | `aa ask` |
+| `/ingest` | Adds evidence from a folder or file | `aa ingest` |
+| `/search` | Keyword and semantic search | `aa search` |
+| `/reindex` | Rebuilds the search index | `aa index rebuild` |
+| `/map`, `/gaps` | Proposes outcomes; runs the rules | `aa map`, `aa gaps` |
+| `/review` (Ctrl-R) | The review screen: accept, edit or reject proposals | `aa review` |
+| `/controls`, `/diff` | Controls in scope; changes in a newer ISM release | `aa controls list`, `aa controls diff` |
+| `/scope`, `/scope-set` | Shows or changes which controls are in scope | `aa controls scope list`, `aa controls scope set` |
+| `/rules`, `/rules-set` | Shows or changes rule settings | `aa rules show`, `aa rules set` |
+| `/rfi`, `/rfi-add`, `/rfi-answer`, `/rfi-close` | The RFI log | `aa rfi` |
+| `/remember`, `/memory`, `/recall`, `/memory-edit`, `/forget` | Engagement memory | `aa memory` |
+| `/export` | Controls matrix and report drafts | `aa export` |
+| `/seal`, `/seal-verify` | Seals the engagement; checks a pack | `aa seal` |
+| `/audit`, `/audit-export` | Checks or exports the audit trail | `aa audit verify`, `aa audit export` |
+| `/model` (Ctrl-O), `/models`, `/model-test`, `/model-defaults` | Choose, list and test models | `aa model` |
+| `/settings` (Ctrl-S) | Models, rules, scope, your name, the idle lock | several |
+| `/doctor`, `/support` | Checks the install; prepares an issue report with no client data | `aa doctor`, `aa support` |
+| `/help`, `/clear`, `/lock`, `/switch`, `/destroy`, `/quit` | The app itself | |
+
+Each command runs the same code as its `aa` command, with the same checks, the same audit records and the same refusals. The model never sets an outcome: proposals still go through the review screen.
+
+## Choosing a model
+
+Ctrl-O opens the model dropdown. Choose the role (chat or embeddings), then the provider, then the model from the list the server gives (or type its name). Hosted providers are refused for any engagement classified OFFICIAL: Sensitive or above, exactly as `aa model set` refuses them. For a non-classified engagement the app asks first, as `--allow-hosted` would, and records the choice in the audit trail (see [providers](providers.md)). An API key is read from your OS keychain or from an environment variable you name; the app never shows or stores it anywhere else. The change is audited and the header updates at once.
+
+## Keys
+
+This list is the app's own help screen (press `?` on an empty input box).
+
+**Anywhere**
+
+| Keys | Does |
+|---|---|
+| Ctrl-K | command palette: every action, fuzzy search |
+| Ctrl-O | choose the chat or embeddings model |
+| Ctrl-S | settings: models, rules, scope, your name |
+| Ctrl-R | open the review screen |
+| Ctrl-L | clear the conversation (nothing is kept) |
+| ? (empty input) | this help |
+| Esc | stop the work in hand, where it can stop; close a panel |
+| Ctrl-D (empty input), Ctrl-C twice | lock the engagement and quit |
+
+**Input box**
+
+| Keys | Does |
+|---|---|
+| Enter | ask the model about the evidence, or run a /command |
+| / | commands: type to narrow, Tab completes, ↑↓ choose |
+| ↑ ↓ | earlier questions (kept in memory only) |
+| PgUp PgDn | scroll the conversation; End follows the newest |
+| Ctrl-A Ctrl-E, Home End | start or end of the line |
+| Ctrl-W, Alt-Backspace | delete the word before the cursor |
+| Ctrl-U | delete to the start of the line |
+| Alt-B Alt-F, Ctrl-← Ctrl-→ | move a word back or forward |
+
+**Lists, dropdowns and forms**
+
+| Keys | Does |
+|---|---|
+| type | narrow a list (fuzzy) |
+| ↑ ↓, Ctrl-P Ctrl-N, PgUp PgDn | move |
+| Enter | choose, or run a form |
+| Tab, Shift-Tab | next or previous form field |
+| ← → or Space | change a choice or a yes/no field |
+
+Pasting text with line breaks puts it on one line; it never sends it by itself.
+
+## Locking
+
+The app locks the engagement (closes the store and drops every key, recorded as `engagement.locked`) when you quit, lock, switch, or after 15 minutes without a key (set `AA_IDLE_LOCK_MINUTES`, 1 to 1,440, before starting the app; `/settings` → Idle lock shows the delay). Work already running finishes first. After a lock the unlock screen asks for the passphrase again.

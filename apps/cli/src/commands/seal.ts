@@ -1,11 +1,11 @@
-import type { KeyStorePort, Result, SealVerifyReport } from "@aa/core";
+import type { ClockPort, KeyStorePort, Result, SealReport, SealVerifyReport } from "@aa/core";
 import { sealEngagement, verifySealedPack } from "@aa/export";
 import type { Command } from "@commander-js/extra-typings";
 import { renderSealText, renderSealVerifyText } from "#src/audit/seal-render.ts";
 import { EXIT_FOR_STATUS } from "#src/commands/audit.ts";
 import { DATA_DIR_HELP, dataRootFrom } from "#src/data-root.ts";
 import { PUBLIC_KEY_HELP, parsePublicKey, readPinnedAuditKey } from "#src/engagement/pin.ts";
-import { withEngagement } from "#src/engagement/session.ts";
+import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
 import { auditSigner } from "#src/engagement/signer.ts";
 import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { reportError, writeResult } from "#src/output.ts";
@@ -16,7 +16,7 @@ import type { CommandDeps } from "#src/program.ts";
  * the engagement its manifest names (read once the manifest's own signature verified), else
  * against the manifest's own key.
  */
-async function verifyPack(
+export async function verifyPack(
   folder: string,
   given: Uint8Array | undefined,
   keyStore: KeyStorePort,
@@ -27,6 +27,17 @@ async function verifyPack(
   const pinned = await readPinnedAuditKey(keyStore, unpinned.value.engagementId);
   if (!pinned.ok || pinned.value === undefined) return pinned.ok ? unpinned : pinned;
   return verifySealedPack(folder, { publicKey: pinned.value });
+}
+
+/** Seals the engagement into a signed pack in the new folder `out` (`aa seal create`). */
+export async function sealPack(
+  opened: OpenEngagement,
+  clock: ClockPort,
+  out: string,
+): Promise<Result<SealReport>> {
+  const signer = await auditSigner(opened.manifest, opened.session);
+  if (!signer.ok) return signer;
+  return sealEngagement({ store: opened.store, log: opened.log, signer: signer.value, clock, out });
 }
 
 /**
@@ -49,18 +60,9 @@ export function registerSeal(program: Command, deps: CommandDeps): void {
     .option("--json", JSON_HELP)
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await withEngagement(dataRoot, options.engagement, deps, async (opened) => {
-        const signer = await auditSigner(opened.manifest, opened.session);
-        if (!signer.ok) return signer;
-        const { store, log } = opened;
-        return sealEngagement({
-          store,
-          log,
-          signer: signer.value,
-          clock: deps.clock,
-          out: options.out,
-        });
-      });
+      const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
+        sealPack(opened, deps.clock, options.out),
+      );
       writeResult(result, options, renderSealText);
     });
   seal

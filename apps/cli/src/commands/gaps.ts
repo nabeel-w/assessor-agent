@@ -20,7 +20,7 @@ import { renderGapsText } from "#src/rules/render.ts";
 import { outputJson, today } from "#src/rules/task.ts";
 
 /** How many controls the model step proposes for by default. */
-const GAP_CONTROLS = 10;
+export const GAP_CONTROLS = 10;
 
 /** The controls in scope the ranked requests would resolve, in rank order, at most `limit`. */
 const gapControls = (rules: readonly RuleOutput[], inScope: ReadonlySet<IsmId>, limit: number) =>
@@ -28,14 +28,14 @@ const gapControls = (rules: readonly RuleOutput[], inScope: ReadonlySet<IsmId>, 
     .filter((ismId) => inScope.has(ismId))
     .slice(0, limit);
 
-interface GapsOptions {
+export interface GapsOptions {
   readonly asOf: PlainDate;
   readonly out: ExportTarget | undefined;
   /** The most controls the model step proposes for; undefined with `--rules-only`. */
   readonly limit: number | undefined;
 }
 
-async function gaps(
+export async function findGaps(
   opened: OpenEngagement,
   deps: CommandDeps,
   { asOf, out, limit }: GapsOptions,
@@ -96,7 +96,7 @@ export function registerGaps(program: Command, deps: CommandDeps): void {
       const asOf = options.asOf ?? today(deps.clock);
       const limit = options.rulesOnly === true ? undefined : options.limit;
       const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
-        gaps(opened, deps, { asOf, out: options.out, limit }),
+        findGaps(opened, deps, { asOf, out: options.out, limit }),
       );
       writeResult(result, options, renderGapsText);
     });

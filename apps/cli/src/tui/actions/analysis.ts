@@ -1,0 +1,151 @@
+import { renderMapText } from "#src/agent/render.ts";
+import { findGaps, GAP_CONTROLS } from "#src/commands/gaps.ts";
+import { mapControls } from "#src/commands/map.ts";
+import { idleMinutes } from "#src/engagement/idle.ts";
+import { parseDate, parseLimit } from "#src/options.ts";
+import { assessorName, renderReviewText, runReview } from "#src/review/run.ts";
+import { parseOut } from "#src/rules/export.ts";
+import { renderGapsText } from "#src/rules/render.ts";
+import { today } from "#src/rules/task.ts";
+import {
+  type ActionContext,
+  ASSESSOR_KEY,
+  flagOf,
+  report,
+  showError,
+  type TuiAction,
+} from "#src/tui/action.ts";
+import { opened } from "#src/tui/actions/opened.ts";
+import { chat } from "#src/tui/chat.ts";
+import { controlsField, outField, parseControls, parsedField } from "#src/tui/fields.ts";
+
+const GROUP = "Analysis";
+/** The session's memory of the assessor's name, so each review does not ask again. */
+const map: TuiAction = {
+  id: "map",
+  title: "Map evidence to controls",
+  group: GROUP,
+  slash: "map",
+  keywords: "aa map propose outcomes proposals",
+  restField: "controls",
+  fields: [controlsField("Controls", "leave empty for every control in scope")],
+  async run(context, values) {
+    const engagement = opened(context);
+    const wanted = parsedField(values, "controls", "Controls", parseControls);
+    if (!wanted.ok) return showError(context.store, "Map", wanted.error);
+    context.work.stage("Running the deterministic rules");
+    report(
+      context.store,
+      "Map",
+      await mapControls(engagement, context.deps, wanted.value),
+      renderMapText,
+    );
+  },
+};
+
+const gaps: TuiAction = {
+  id: "gaps",
+  title: "Find gaps and draft requests",
+  group: GROUP,
+  slash: "gaps",
+  keywords: "aa gaps rfi requests rules",
+  fields: [
+    { kind: "toggle", name: "rulesOnly", label: "Rules only, with no model" },
+    {
+      kind: "text",
+      name: "limit",
+      label: "Most controls to propose for",
+      initial: String(GAP_CONTROLS),
+      hint: "1 to 100",
+    },
+    {
+      kind: "text",
+      name: "asOf",
+      label: "Day of the chase list",
+      placeholder: "today",
+      hint: "YYYY-MM-DD",
+    },
+    outField("Also write to", "a new .md or .xlsx file"),
+  ],
+  async run(context, values) {
+    const engagement = opened(context);
+    const limit = parsedField(values, "limit", "Most controls", parseLimit);
+    if (!limit.ok) return showError(context.store, "Gaps", limit.error);
+    const asOf = parsedField(values, "asOf", "Day of the chase list", parseDate);
+    if (!asOf.ok) return showError(context.store, "Gaps", asOf.error);
+    const out = parsedField(values, "out", "Also write to", parseOut);
+    if (!out.ok) return showError(context.store, "Gaps", out.error);
+    context.work.stage("Running the deterministic rules");
+    const result = await findGaps(engagement, context.deps, {
+      asOf: asOf.value ?? today(context.deps.clock),
+      out: out.value,
+      limit: flagOf(values, "rulesOnly") ? undefined : (limit.value ?? GAP_CONTROLS),
+    });
+    report(context.store, "Gaps", result, renderGapsText);
+  },
+};
+
+/** The assessor's name: remembered for the session after the first review, else asked. */
+async function nameFor(context: ActionContext): Promise<string | null> {
+  const known = context.remembered.get(ASSESSOR_KEY);
+  const typed = await context.deps.prompter.text({
+    message: "Your name, recorded with each decision",
+    ...(known !== undefined && { defaultValue: known }),
+    validate: (value) => (assessorName(value).ok ? undefined : "Type your name on one line"),
+  });
+  const name = typed.ok ? assessorName(typed.value) : typed;
+  if (!name.ok) return null;
+  context.remembered.set(ASSESSOR_KEY, name.value);
+  return name.value;
+}
+
+/**
+ * `aa review`, drawn in place of the conversation. Its own idle lock runs while it shows, as in
+ * the CLI; when that lock fires, the app shows its locked screen once the review screen closes.
+ */
+const review: TuiAction = {
+  id: "review",
+  title: "Review the proposals",
+  group: GROUP,
+  slash: "review",
+  keywords: "aa review accept edit reject decide",
+  shortcut: "Ctrl-R",
+  fields: [],
+  async run(context) {
+    const engagement = opened(context);
+    const minutes = idleMinutes(context.deps.env);
+    if (!minutes.ok) return showError(context.store, "Review", minutes.error);
+    const assessor = await nameFor(context);
+    if (assessor === null) return;
+    context.work.stage("Reviewing: q goes back to the conversation");
+    const result = await runReview(engagement, context.deps, {
+      assessor,
+      idleMinutes: minutes.value,
+    });
+    report(context.store, "Review", result, renderReviewText);
+    if (result.ok && result.value.idleLockedAfter !== null) context.app.lock("idle");
+  },
+};
+
+/** `/ask` with a form, for a question with a slash in front; plain text in the input box asks too. */
+const ask: TuiAction = {
+  id: "ask",
+  title: "Ask a question",
+  group: GROUP,
+  slash: "ask",
+  keywords: "aa ask question answer chat",
+  restField: "question",
+  fields: [{ kind: "text", name: "question", label: "Question", required: true }],
+  async run(context, values) {
+    const question = values.question;
+    context.work.stage("Searching the evidence");
+    await chat(
+      context.store,
+      opened(context),
+      context.deps,
+      typeof question === "string" ? question : "",
+    );
+  },
+};
+
+export const ANALYSIS_ACTIONS: readonly TuiAction[] = [ask, map, gaps, review];

@@ -15,7 +15,7 @@ const NOT_IN_SCOPE = aaError(
   "The control is not in the engagement's baseline, or it is marked out of scope",
 );
 
-async function map(
+export async function mapControls(
   opened: OpenEngagement,
   deps: CommandDeps,
   wanted: readonly IsmId[] | undefined,
@@ -61,7 +61,7 @@ export function registerMap(program: Command, deps: CommandDeps): void {
     .action(async (options) => {
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const result = await withEngagement(dataRoot, options.engagement, deps, (opened) =>
-        map(opened, deps, options.control),
+        mapControls(opened, deps, options.control),
       );
       writeResult(result, options, renderMapText);
     });

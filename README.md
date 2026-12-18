@@ -27,6 +27,7 @@ Assessor Agent takes on the repetitive, rule-following work deterministically, u
 
 | Command | Purpose | Model needed |
 |---|---|---|
+| `aa` / `aa tui` | The interactive app: unlock once, ask questions, run every command, choose models and change settings from one screen ([guide](docs/tui.md)) | for questions |
 | `aa init` | Create an engagement (classification, ISM release, model endpoint, keys) | no |
 | `aa ingest <path>` | Hash, encrypt, parse and index evidence | embeddings only |
 | `aa controls list` | Controls in scope for the engagement's classification | no |
@@ -84,7 +85,7 @@ packages/llm/        model client and endpoint allow-list (the only network)
 packages/guards/     citation and vocabulary guards, injection screening
 packages/agent/      read-only tools and the propose-verify-record loop
 packages/export/     controls matrix, report drafts, sealed package
-packages/ui/         Ink review screen
+packages/ui/         Ink review screen and the interactive app's shell
 packages/eval/       synthetic evidence pack and evaluation suite
 tools/               repo checks and release tooling (from P0-T3)
 docs/                build spec, PRD, implementation plan, decision records
@@ -95,6 +96,7 @@ docs/                build spec, PRD, implementation plan, decision records
 - [Build specification](docs/BUILD-SPEC.md): the single source of truth for how this repo is built.
 - [Product requirements](docs/PRD.md): what the product must do (FR- and SR- ids).
 - [Implementation plan](docs/IMPLEMENTATION-PLAN.md): why TypeScript on Bun, and the milestones.
+- [The interactive app](docs/tui.md): `aa tui`, its commands and keys.
 - [Model providers](docs/providers.md): pointing `aa` at a local model server, or at a hosted provider by API key (NC engagements only).
 - [Model server setup](docs/model-setup.md): installing a local model server offline.
 - [Security notes for assessors](docs/security-notes.md), the [threat model](docs/threat-model.md) and a [template AI usage policy and AI impact note](docs/ai-usage-policy-template.md).
