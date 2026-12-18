@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChunkId, EngagementId, EvidenceFileId } from "#src/ids.ts";
-import { EntryPath, quotedName, SegmentFields } from "#src/parse.ts";
+import { EntryPath, quotedName, SegmentFields, shownEntryPart } from "#src/parse.ts";
 import { Count } from "#src/schemas/records.ts";
 
 /**
@@ -71,10 +71,15 @@ export const EvidenceLocation = z.strictObject({
 });
 export type EvidenceLocation = z.infer<typeof EvidenceLocation>;
 
-/** A location as one line: the file (quoted and escaped), the inner file, page, lines, cells. */
+/**
+ * A location as one line: the file (quoted and escaped), the inner file (each part quoted and
+ * escaped, a withheld name's placeholder in words), page, lines, cells.
+ */
 export function evidenceLocationText(where: EvidenceLocation): string {
   const parts = [quotedName(where.path)];
-  if (where.entryPath !== undefined) parts.push(`> ${where.entryPath.map(quotedName).join(" > ")}`);
+  if (where.entryPath !== undefined) {
+    parts.push(`> ${where.entryPath.map(shownEntryPart).join(" > ")}`);
+  }
   if (where.page !== undefined) parts.push(`page ${where.page}`);
   if (where.lineStart !== undefined) {
     const end = where.lineEnd ?? where.lineStart;

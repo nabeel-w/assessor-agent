@@ -4,9 +4,13 @@ import {
   MediaType,
   ParsedEntry,
   ParsedSegment,
+  entryPlaceholder,
+  isEntryPlaceholder,
   ParseOutput,
   quotedName,
+  shownEntryPart,
 } from "#src/parse.ts";
+import { evidenceLocationText } from "#src/schemas/search.ts";
 import { PARSE_LIMITS } from "#src/parse-limits.ts";
 
 describe("parse schemas", () => {
@@ -165,5 +169,38 @@ describe("quotedName", () => {
     expect(quotedName("a\u0301\u20DD\u0903\u0302")).toBe('"a\u0301\u20DD\u0903\\u{302}"');
     // Up to three marks in a row are text, as in decomposed Vietnamese or pointed Hebrew.
     expect(quotedName("e\u0323\u0302.txt")).toBe('"e\u0323\u0302.txt"');
+  });
+});
+
+describe("entry names as shown to a person (issue #98)", () => {
+  test("a run of spaces that pushes a second extension out of view is shown", () => {
+    const name = `invoice.pdf${" ".repeat(60)}.exe`;
+    expect(EntryName.safeParse(name).success).toBe(true);
+    const shown = quotedName(name);
+    expect(shown).not.toContain("  ");
+    expect(shown).toBe(`"invoice.pdf${"\\u{20}".repeat(60)}.exe"`);
+  });
+
+  test("marks that draw nothing are escaped, though the name rules accept them", () => {
+    const marks = [0x34f, 0x17b4, 0x17b5, 0x180b, 0x180c, 0x180d, 0x180f, 0xfe00, 0xfe0f, 0xe0100];
+    for (const code of marks) {
+      const name = `report${String.fromCodePoint(code)}.pdf`;
+      expect(EntryName.safeParse(name).success).toBe(true);
+      expect(quotedName(name)).toBe(`"report\\u{${code.toString(16)}}.pdf"`);
+    }
+  });
+
+  test("a withheld name's placeholder is shown in words, never as a quoted name", () => {
+    expect(entryPlaceholder(2)).toBe("entry-2");
+    expect(isEntryPlaceholder("entry-2")).toBe(true);
+    for (const real of ["entry-02", "entry-0", "entry-2.txt", "dir/entry-2", "Entry-2"]) {
+      expect(isEntryPlaceholder(real)).toBe(false);
+    }
+    expect(shownEntryPart("entry-2")).toBe("[name withheld: entry-2]");
+    expect(shownEntryPart("entry-2.txt")).toBe('"entry-2.txt"');
+    const where = { path: "mail.zip", entryPath: ["a.zip", "entry-2"], page: 1 };
+    expect(evidenceLocationText(where)).toBe(
+      '"mail.zip", > "a.zip" > [name withheld: entry-2], page 1',
+    );
   });
 });
