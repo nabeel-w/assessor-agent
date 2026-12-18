@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import { columnAssociatedData } from "#src/ad.ts";
 import { importAeadKey, open, seal } from "#src/aead.ts";
-import { aeadKeyLabel, deriveAeadKey, hkdfAeadKey, importRootKey, type RootKey } from "#src/kdf.ts";
+import {
+  aeadKeyLabel,
+  deriveAeadKey,
+  type HkdfLabel,
+  hkdfAeadKey,
+  importRootKey,
+  type RootKey,
+} from "#src/kdf.ts";
 import { KEY_BYTES, subtle } from "#src/key-material.ts";
 import { randomBytes } from "#src/random.ts";
 import { expectErr, hex, unwrap, utf8 } from "./support/bytes.ts";
@@ -89,6 +96,14 @@ describe("deriveAeadKey", () => {
       ),
       { numRuns: 50 },
     );
+  });
+
+  test("refuses, as a programmer error, any label aeadKeyLabel does not build", async () => {
+    const root = await randomRoot();
+    for (const label of ["index/tokens", "file/0190a1b2", "row/Bad", "row/", "audit", ""]) {
+      expect(() => deriveAeadKey(root, label as HkdfLabel)).toThrow(TypeError);
+    }
+    unwrap(await deriveAeadKey(root, aeadKeyLabel.auditSigning));
   });
 
   test("different roots give different keys for the same label", async () => {

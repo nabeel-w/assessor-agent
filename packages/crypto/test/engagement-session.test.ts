@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EngagementId } from "@aa/core";
-import { openSession } from "#src/engagement-session.ts";
+import { heldUntilLock, openSession } from "#src/engagement-session.ts";
 import { expectErr } from "./support/bytes.ts";
 import { randomRoot } from "./support/keys.ts";
 
@@ -49,5 +49,24 @@ describe("EngagementSession.onLock", () => {
     expect(locked.ok ? [] : (locked.error.cause as AggregateError).errors).toEqual([failure]);
     expectErr(session.rootKey(), "USER_ENGAGEMENT_LOCKED");
     expect(session.lock().ok).toBe(true);
+  });
+});
+
+describe("heldUntilLock", () => {
+  test("hands the value out while unlocked, then clears it once and refuses", async () => {
+    const session = await newSession();
+    const cleared: number[][] = [];
+    const held = heldUntilLock(session, [1, 2], (value) => cleared.push(value));
+    expect(held()).toEqual({ ok: true, value: [1, 2] });
+    session.lock();
+    session.lock();
+    expectErr(held(), "USER_ENGAGEMENT_LOCKED");
+    expect(cleared).toEqual([[1, 2]]);
+  });
+
+  test("a session already locked never hands the value out", async () => {
+    const session = await newSession();
+    session.lock();
+    expectErr(heldUntilLock(session, "key")(), "USER_ENGAGEMENT_LOCKED");
   });
 });

@@ -141,7 +141,13 @@ describe("the vector index", () => {
     for (const options of [{ limit: 0 }, { candidates: 10, limit: 11 }, { limit: 1.5 }]) {
       expect(errorCode(await index.search(query, options))).toBe("USER_INVALID_ARGUMENT");
     }
+    expect(index.size).toBe(TEXTS.length);
     session.lock();
     expect(errorCode(await index.search(query))).toBe("USER_ENGAGEMENT_LOCKED");
+    expect(errorCode(await index.sync(wordEmbedder().embedder, EXPECTED))).toBe(
+      "USER_ENGAGEMENT_LOCKED",
+    );
+    // The decrypted sign codes are zeroised and dropped with the key (#93).
+    expect(index.size).toBe(0);
   });
 });
