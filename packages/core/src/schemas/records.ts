@@ -22,6 +22,14 @@ import { Classification, IsmVersion } from "#src/schemas/ism.ts";
 export const IsoInstant = z.iso.datetime();
 export type IsoInstant = z.infer<typeof IsoInstant>;
 
+/** A calendar date, `YYYY-MM-DD`. */
+export const PlainDate = z.iso.date();
+export type PlainDate = z.infer<typeof PlainDate>;
+
+/** The UTC calendar date of an instant. */
+export const utcDate = (instant: Temporal.Instant): PlainDate =>
+  instant.toZonedDateTimeISO("UTC").toPlainDate().toString();
+
 /** A SHA-256 digest as 64 lowercase hex characters. */
 export const Sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "must be a lowercase SHA-256 digest");
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { Classification, IsmId } from "#src/schemas/ism.ts";
+import { PlainDate } from "#src/schemas/records.ts";
 
 /**
  * The labels of the synthetic evaluation pack (P4-T1, PRD FR-15 and FR-20): what each file is,
@@ -16,10 +17,6 @@ export const PackPath = z
   .max(200)
   .regex(/^(?:[a-z0-9][a-z0-9_.-]*\/)*[a-z0-9][a-z0-9_.-]*$/, "must be a relative pack path");
 export type PackPath = z.infer<typeof PackPath>;
-
-/** A calendar date, `YYYY-MM-DD`. */
-export const PlainDate = z.iso.date();
-export type PlainDate = z.infer<typeof PlainDate>;
 
 /** A governance document's own id, as its front page gives it, for example `POL-004`. */
 export const DocumentId = z.string().regex(/^[A-Z]{2,5}-\d{3}$/, "must look like POL-004");

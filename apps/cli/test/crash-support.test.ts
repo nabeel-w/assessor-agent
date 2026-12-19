@@ -1,8 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type CrashReport, fixedClock, MAX_SHOWN_CRASHES, SupportReport } from "@aa/core";
+import {
+  type CrashReport,
+  fixedClock,
+  MAX_KEPT_CRASHES,
+  MAX_SHOWN_CRASHES,
+  SupportReport,
+} from "@aa/core";
 import { crashDataRoot, reportCrash } from "#src/support/crash-handler.ts";
 import { buildCrashReport } from "#src/support/crash-report.ts";
 import { crashReportsDir, readCrashReports, saveCrashReport } from "#src/support/crash-store.ts";
@@ -66,15 +80,36 @@ describe("crash report store", () => {
 
   test("shows the newest reports first, at most MAX_SHOWN_CRASHES", () => {
     const root = tempRoot();
-    const times = ["01", "05", "03", "02", "06", "04", "00"].map((m) => `2026-12-16T01:${m}:00Z`);
-    for (const at of times) saveCrashReport(root, reportAt(at));
+    const days = ["11", "15", "13", "12", "16", "14", "10"].map((d) => `2026-12-${d}T01:00:00Z`);
+    for (const at of days) saveCrashReport(root, reportAt(at));
     const read = readCrashReports(root);
-    expect(read.total).toBe(times.length);
+    expect(read.total).toBe(days.length);
     expect(read.shown.map((r) => r.at)).toEqual(
-      ["06", "05", "04", "03", "02"]
-        .map((m) => `2026-12-16T01:${m}:00Z`)
-        .slice(0, MAX_SHOWN_CRASHES),
+      ["16", "15", "14", "13", "12"].map((d) => `2026-12-${d}`).slice(0, MAX_SHOWN_CRASHES),
     );
+  });
+
+  test("names a report by its day and number, with file times of that day only (#119)", () => {
+    const root = tempRoot();
+    const first = saveCrashReport(root, reportAt("2026-12-16T09:41:07.123Z"));
+    const second = saveCrashReport(root, reportAt("2026-12-16T23:59:59Z"));
+    expect(first).toEndWith("crash-2026-12-16-1.json");
+    expect(second).toEndWith("crash-2026-12-16-2.json");
+    expect(statSync(first as string).mtime.toISOString()).toBe("2026-12-16T00:00:00.000Z");
+    expect(readFileSync(first as string, "utf8")).not.toContain("09:41");
+  });
+
+  test("keeps at most MAX_KEPT_CRASHES reports, removing the oldest first (#119)", () => {
+    const root = tempRoot();
+    plant(root, "crash-0190b0c4-5e2d-7000-8000-000000000000.json", { format: 1 });
+    const total = MAX_KEPT_CRASHES + 3;
+    for (let i = 1; i <= total; i += 1) {
+      saveCrashReport(root, reportAt(`2026-11-${String(i).padStart(2, "0")}T01:00:00Z`));
+    }
+    const names = readdirSync(crashReportsDir(root)).sort();
+    expect(names).toHaveLength(MAX_KEPT_CRASHES);
+    expect(names[0]).toBe("crash-2026-11-04-1.json");
+    expect(names.at(-1)).toBe(`crash-2026-11-${total}-1.json`);
   });
 
   test("no folder means no reports", () => {
@@ -111,6 +146,26 @@ describe("crash handler", () => {
     expect(text).toContain("nothing was sent");
     expect(text).not.toContain(CANARY);
     expect(readCrashReports(root).total).toBe(1);
+  });
+
+  test("when the report cannot be saved, one line says so, never the report (#119)", () => {
+    const root = tempRoot();
+    writeFileSync(join(root, "crash-reports"), "a file where the folder should be");
+    const out: string[] = [];
+    reportCrash(new TypeError(CANARY), {
+      context: {
+        host: { version: "0.1.0", platform: "linux", arch: "x64", bunVersion: "1.4.4" },
+        args: ["init"],
+        clock: fixedClock("2026-12-16T01:00:00Z"),
+      },
+      dataRoot: root,
+      writeStderr: (text) => out.push(text),
+    });
+    const lines = out.join("").trimEnd().split("\n");
+    expect(lines).toEqual([
+      "aa: internal error (TypeError)",
+      "aa: the crash report could not be saved; run `aa support` to prepare an issue report (SUPPORT.md)",
+    ]);
   });
 
   test("with nowhere to save, only the redacted line is printed", () => {

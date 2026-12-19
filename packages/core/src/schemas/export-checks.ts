@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { DocumentId, PlainDate, RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
+import { DocumentId, RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
 import { Classification, IsmId } from "#src/schemas/ism.ts";
-import { Sha256Hex } from "#src/schemas/records.ts";
+import { PlainDate, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
  * What the report's export rests on (PRD FR-49): the documents-reviewed appendix (task 13) and

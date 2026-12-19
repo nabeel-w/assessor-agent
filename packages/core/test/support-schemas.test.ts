@@ -11,8 +11,8 @@ import {
 
 const frame = (file: string) => ({ file, line: 12, column: 3 });
 const REPORT = {
-  format: 1,
-  at: "2026-12-16T01:02:03.456Z",
+  format: 2,
+  at: "2026-12-16",
   version: "0.1.0",
   platform: "linux",
   arch: "x64",
@@ -47,6 +47,9 @@ describe("CrashFrame", () => {
       "evidence/q3_payroll.xlsx",
       "packages/core/src",
       "packages/core/src/x.ts:1:2",
+      "node_modules/x/AcmeCorp-report",
+      "packages/core/src/notes",
+      "packages/core/src/evidence.xlsx",
     ]) {
       expect(CrashFrame.safeParse(frame(file)).success).toBe(false);
     }

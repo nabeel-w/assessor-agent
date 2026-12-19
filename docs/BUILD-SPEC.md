@@ -228,6 +228,8 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 
 **What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, the audit chain head hash, each audit entry's id, sequence number and previous-entry hash, and the other fields of `audit/seal.json` (format version, engagement id, entry count, signing time, public key and signature). Nothing else. The audit fields are in clear so that `aa audit verify` can check the chain and the signed head with no key, by hashing every entry's stored row, sealed columns included; an entry's time, actor, action and payload are encrypted (Amendment A2). The seal's entry count and signing time show how many entries there are and when the last was written; the product owner accepted that (Amendment A2).
 
+**What is plaintext outside engagements** (the complete list): the crash reports in `<data-root>/crash-reports/` (P7-T3, #119), each built field by field from closed sets with no client data by construction (`CrashReport` in `packages/core`). A report keeps the `aa` command name, which helps support, and only the UTC day of the crash, not its time; its file name (`crash-<day>-<n>.json`) and file times say no more. At most 20 are kept, the oldest removed first. They are not engagement data, so `aa destroy` leaves them.
+
 **Runtime rules**
 
 - SQLite runs with `journal_mode=WAL`, `secure_delete=ON`, `temp_store=MEMORY`, foreign keys on, strict tables. The canary test scans `-wal` and `-shm` files too.

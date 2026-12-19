@@ -128,6 +128,12 @@ const modes: Record<string, () => unknown> = {
     hang();
   },
   crash: () => process.exit(70),
+  // Writes the canary given as `kind` to stderr, then dies of an uncaught error carrying it,
+  // which Bun prints (message and stack) to stderr as well (#119).
+  "stderr-canary": () => {
+    process.stderr.write(`${kind}\n`);
+    throw new Error(kind);
+  },
   throw: () => {
     throw new Error("synthetic crash");
   },
