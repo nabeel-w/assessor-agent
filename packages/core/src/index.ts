@@ -27,6 +27,7 @@ export * from "#src/schemas/audit.ts";
 export * from "#src/schemas/audit-model-call.ts";
 export * from "#src/schemas/audit-verify.ts";
 export * from "#src/schemas/control-coverage.ts";
+export * from "#src/schemas/control-details.ts";
 export * from "#src/schemas/controls-matrix.ts";
 export * from "#src/schemas/decision.ts";
 export * from "#src/schemas/doctor.ts";

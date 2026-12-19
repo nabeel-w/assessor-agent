@@ -1,6 +1,7 @@
 import type {
   AssessmentOutcome,
   Control,
+  ControlDetails,
   Decision,
   DecisionAction,
   IsmId,
@@ -23,11 +24,15 @@ export interface ReviewEvidence {
   readonly spans: readonly { readonly start: number; readonly end: number }[];
 }
 
-/** One control in the review queue: its newest proposal and its current decision, if any. */
+/**
+ * One control in the review queue: its newest proposal, its current decision and its current
+ * details (#172, #173), if any.
+ */
 export interface ReviewItem {
   readonly control: Pick<Control, "ismId" | "statement">;
   readonly proposal?: Proposal | undefined;
   readonly decision?: Decision | undefined;
+  readonly details?: ControlDetails | undefined;
   readonly evidence: readonly ReviewEvidence[];
 }
 
@@ -42,3 +47,9 @@ export interface DecisionRequest {
 
 /** Records a decision: the stored decision, or why it was refused. */
 export type DecideHandler = (request: DecisionRequest) => Promise<Result<Decision>>;
+
+/** The details the assessor set on one control; the CLI adds the id, who and when. */
+export type DetailsRequest = Omit<ControlDetails, "id" | "assessor" | "at">;
+
+/** Records a control's details: the stored record, or why it was refused. */
+export type DetailsHandler = (request: DetailsRequest) => Promise<Result<ControlDetails>>;

@@ -4,6 +4,8 @@ export { type ScreenStreams, showReviewScreen } from "#src/review/show.tsx";
 export type {
   DecideHandler,
   DecisionRequest,
+  DetailsHandler,
+  DetailsRequest,
   ReviewEvidence,
   ReviewItem,
 } from "#src/review/types.ts";

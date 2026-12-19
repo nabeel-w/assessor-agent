@@ -305,6 +305,28 @@ export const MIGRATIONS: readonly Migration[] = [
     ],
     down: ["DROP TABLE decisions"],
   },
+  {
+    version: 12,
+    // Assessors' control details (#172, #173): implementation, responsibility, assessment
+    // methods, and the business-decision rationale or remediation the report's control overview
+    // needs. Only added, the newest per control counts; only the id is in clear.
+    up: [
+      `CREATE TABLE control_details (
+        id TEXT PRIMARY KEY,
+        ism_id BLOB NOT NULL,
+        implementation BLOB NOT NULL,
+        responsibility BLOB NOT NULL,
+        provider BLOB NOT NULL,
+        methods BLOB NOT NULL,
+        business_decision BLOB NOT NULL,
+        remediation BLOB NOT NULL,
+        remediation_due BLOB NOT NULL,
+        assessor BLOB NOT NULL,
+        at BLOB NOT NULL
+      ) STRICT`,
+    ],
+    down: ["DROP TABLE control_details"],
+  },
 ];
 
 /** Schema version 5's keyword index tables, which hold no record of a core schema. */

@@ -57,6 +57,7 @@ export {
 // The audit table and the seal writer are under `@aa/store/audit`, for `@aa/audit` only.
 export {
   CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
   DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,

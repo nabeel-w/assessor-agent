@@ -1,4 +1,10 @@
 import { AssessmentOutcome, MAX_MEMORY_TEXT_CHARS, terminalText } from "@aa/core";
+import {
+  type DetailsForm,
+  detailsRequest,
+  pressFormKey,
+  startDetails,
+} from "#src/review/details-form.ts";
 import { evidenceLines } from "#src/review/evidence.ts";
 import { cycle, OUTCOME_FILTERS, STATUS_FILTERS, shownOutcome } from "#src/review/filter.ts";
 import {
@@ -29,6 +35,7 @@ export const KEY_HELP = [
   ["a", "accept the proposal"],
   ["e", "edit: set your outcome"],
   ["r", "reject, with a reason"],
+  ["d", "details: implementation, responsibility, methods, remediation"],
   ["f", "filter by status"],
   ["o", "filter by outcome"],
   ["[ ]", "scroll the evidence"],
@@ -38,7 +45,7 @@ export const KEY_HELP = [
 
 const NOTHING_TO_ACCEPT = "Nothing to accept: there is no proposed outcome. Press e to set one";
 const NOTHING_TO_REJECT = "Nothing to reject: there is no proposal. Press e to set an outcome";
-const REASON_NEEDED = "A reject needs a reason: type why, then press Enter";
+const REASON_NEEDED = "Every outcome needs a written justification: type why, then press Enter";
 
 const withMode = (state: ReviewState, mode: Mode, message?: string): Step => ({
   state: { ...state, mode, message },
@@ -89,6 +96,10 @@ function browse(state: ReviewState, key: KeyPress): Step {
   if (moved !== undefined) return { state: { ...moved, message: undefined } };
   const { input } = key;
   if (input === "a" || input === "e" || input === "r") return startDecision(state, input);
+  if (input === "d") {
+    const item = selectedItem(state);
+    return item === undefined ? { state } : withMode(state, startDetails(item));
+  }
   if (input === "f" || input === "o") {
     const { status, outcome } = state.filter;
     const filter =
@@ -136,7 +147,7 @@ function typeReason(
     return withMode(state, { ...mode, text });
   }
   const reason = mode.text.trim();
-  if (mode.action === "reject" && reason === "") return withMode(state, mode, REASON_NEEDED);
+  if (mode.action !== "accept" && reason === "") return withMode(state, mode, REASON_NEEDED);
   const item = selectedItem(state);
   if (item === undefined) return withMode(state, BROWSE);
   const request = {
@@ -149,6 +160,18 @@ function typeReason(
   return {
     state: { ...state, mode: { kind: "saving" }, message: undefined },
     intent: { kind: "decide", request },
+  };
+}
+
+/** A key on the details form: the next field, a note, or the request to record. */
+function fillDetails(state: ReviewState, form: DetailsForm, key: KeyPress): Step {
+  const step = pressFormKey(form, key);
+  if (step.kind === "form") return withMode(state, step.form, step.message);
+  const item = selectedItem(state);
+  if (item === undefined) return withMode(state, BROWSE);
+  return {
+    state: { ...state, mode: { kind: "saving" }, message: undefined },
+    intent: { kind: "details", request: detailsRequest(item, step.draft) },
   };
 }
 
@@ -166,5 +189,7 @@ export function pressKey(state: ReviewState, key: KeyPress): Step {
       return chooseOutcome(state, mode, key);
     case "reason":
       return typeReason(state, mode, key);
+    case "details":
+      return fillDetails(state, mode, key);
   }
 }

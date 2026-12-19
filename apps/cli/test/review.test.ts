@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { type Decision, MemoryListReport, type Result, type TimerPort } from "@aa/core";
+import {
+  type ControlDetails,
+  type Decision,
+  MemoryListReport,
+  type Result,
+  type TimerPort,
+} from "@aa/core";
 import { type MockModelServer, mockModelServer } from "@aa/llm/testing";
 import type { DecisionRequest, ReviewItem, ReviewScreenProps } from "@aa/ui";
 import type { ReviewTerminal } from "#src/review/run.ts";
@@ -64,7 +70,12 @@ describe("aa review", () => {
         outcome: "No visibility",
         reason: "The policy is out of date",
       });
-      await decide(props, { ismId: "ISM-9003", action: "edit", outcome: "Not implemented" });
+      await decide(props, {
+        ismId: "ISM-9003",
+        action: "edit",
+        outcome: "Not implemented",
+        reason: "Synthetic: no evidence of the control",
+      });
       // Refused: a reject must say why. Nothing is recorded for it.
       await decide(props, {
         ismId: "ISM-9001",
@@ -110,6 +121,60 @@ describe("aa review", () => {
     const recorded = trail.filter((e) => e.action === "decision.recorded");
     expect(recorded).toHaveLength(3);
     expect(recorded.every((e) => e.actor === "assessor")).toBe(true);
+  }, 60_000);
+
+  test("details are recorded, audited by field name only, and shown next time (#172)", async () => {
+    const setup = await mapped();
+    const results: Result<ControlDetails>[] = [];
+    const record = scriptedTerminal(async (props) => {
+      results.push(
+        await props.onDetails({
+          ismId: "ISM-9001",
+          implementation: "Synthetic: MFA on every remote login",
+          responsibility: "Shared",
+          provider: "Synthetic Cloud",
+          methods: ["Examine", "Test"],
+        }),
+        // Refused: a provider named for the organisation's own control.
+        await props.onDetails({
+          ismId: "ISM-9002",
+          responsibility: "Organisation",
+          provider: "Synthetic Cloud",
+          methods: [],
+        }),
+        // Refused: not a control in the queue.
+        await props.onDetails({ ismId: "ISM-0001", methods: [] }),
+      );
+    });
+    expect((await setup.review(record.terminal, "--assessor", "Synthetic Assessor")).code).toBe(0);
+    expect(results.map((r) => (r.ok ? "ok" : r.error.code))).toEqual([
+      "ok",
+      "USER_INVALID_ARGUMENT",
+      "USER_NOT_FOUND",
+    ]);
+
+    const look = scriptedTerminal();
+    expect((await setup.review(look.terminal, "--assessor", "Synthetic Assessor")).code).toBe(0);
+    expect(item(look.shown[0], "ISM-9001")?.details).toMatchObject({
+      implementation: "Synthetic: MFA on every remote login",
+      responsibility: "Shared",
+      provider: "Synthetic Cloud",
+      methods: ["Examine", "Test"],
+      assessor: "Synthetic Assessor",
+    });
+    const trail = await auditTrail(setup.world, setup.id);
+    const recorded = trail.filter((e) => e.action === "control.details_recorded");
+    expect(recorded.map((e) => [e.actor, e.payload])).toEqual([
+      [
+        "assessor",
+        {
+          detailsId: expect.any(String),
+          ismId: "ISM-9001",
+          fields: ["implementation", "responsibility", "provider", "methods"],
+        },
+      ],
+    ]);
+    expect(JSON.stringify(recorded)).not.toContain("MFA");
   }, 60_000);
 
   test("a decision stands when a later proposal comes; the screen gets both (FR-31)", async () => {

@@ -2,7 +2,9 @@ import type { IsmSource } from "@aa/controls";
 import {
   type Chunk,
   type ChunkId,
+  type ControlDetails,
   currentDecisions,
+  currentDetails,
   type Decision,
   type EvidenceFileId,
   newestPerControl,
@@ -13,15 +15,20 @@ import {
   terminalText,
 } from "@aa/core";
 import { listDecisions } from "@aa/memory";
-import { CHUNKS_TABLE, EVIDENCE_FILES_TABLE, PROPOSALS_TABLE } from "@aa/store";
+import {
+  CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
+  EVIDENCE_FILES_TABLE,
+  PROPOSALS_TABLE,
+} from "@aa/store";
 import type { ReviewEvidence, ReviewItem } from "@aa/ui";
 import { scopedControls } from "#src/controls/engagement.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 
 /**
  * The review queue (P5-T5): every control in scope, in baseline order, with its newest proposal,
- * its current decision and the evidence chunks the proposal cites. Client text is made safe for
- * a terminal here, before the screen sees it.
+ * its current decision and details (#172, #173) and the evidence chunks the proposal cites.
+ * Client text is made safe for a terminal here, before the screen sees it.
  */
 
 /** The cited chunks, read once each however many proposals cite them. */
@@ -62,6 +69,18 @@ const shown = <T extends Proposal | Decision>(record: T | undefined): T | undefi
     ? record
     : { ...record, rationale: terminalText(record.rationale) };
 
+/** Details as shown: every free-text field (the assessor's words) made safe, on one line. */
+const DETAILS_TEXT = ["implementation", "provider", "businessDecision", "remediation"] as const;
+function shownDetails(details: ControlDetails | undefined): ControlDetails | undefined {
+  if (details === undefined) return undefined;
+  const safe: Record<string, unknown> = { ...details };
+  for (const field of DETAILS_TEXT) {
+    const text = details[field];
+    if (text !== undefined) safe[field] = terminalText(text).replaceAll("\n", " ");
+  }
+  return safe as ControlDetails;
+}
+
 export async function reviewItems(
   opened: OpenEngagement,
   source: IsmSource,
@@ -74,6 +93,9 @@ export async function reviewItems(
   if (!decisions.ok) return decisions;
   const files = await opened.store.list(EVIDENCE_FILES_TABLE);
   if (!files.ok) return files;
+  const details = await opened.store.list(CONTROL_DETAILS_TABLE);
+  if (!details.ok) return details;
+  const detailed = new Map(currentDetails(details.value).map((d) => [d.ismId, d]));
   const newest = new Map(newestPerControl(proposals.value).map((p) => [p.ismId, p]));
   const decided = new Map(currentDecisions(decisions.value).map((d) => [d.ismId, d]));
   const chunks = await citedChunks(opened, [...newest.values()]);
@@ -86,6 +108,7 @@ export async function reviewItems(
         control: { ismId, statement },
         proposal: shown(proposal),
         decision: shown(decided.get(ismId)),
+        details: shownDetails(detailed.get(ismId)),
         evidence: evidenceOf(proposal?.citations ?? [], chunks.value, paths),
       };
     }),

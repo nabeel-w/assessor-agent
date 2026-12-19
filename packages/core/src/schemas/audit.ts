@@ -7,6 +7,7 @@ import {
   AuditEntryId,
   BlobId,
   ChunkId,
+  ControlDetailsId,
   DecisionId,
   EngagementId,
   MemoryItemId,
@@ -19,6 +20,7 @@ import { err, ok, type Result } from "#src/result.ts";
 import { AgentToolName, ProposalStatus } from "#src/schemas/agent.ts";
 import { AssessmentOutcome, DecisionAction } from "#src/schemas/assessment.ts";
 import { EndpointProbedPayload, ModelCalledPayload } from "#src/schemas/audit-model-call.ts";
+import { ControlDetailsField } from "#src/schemas/control-details.ts";
 import { ExportName } from "#src/schemas/controls-matrix.ts";
 import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
@@ -340,6 +342,18 @@ export const AuditEvent = z.discriminatedUnion("action", [
       ismId: IsmId,
       action: DecisionAction,
       outcome: AssessmentOutcome,
+    }),
+  ),
+  /**
+   * The review screen (#172, #173): an assessor recorded a control's details, written just before
+   * the `ControlDetails` is stored. Which fields it sets, by name; never their text.
+   */
+  event(
+    "control.details_recorded",
+    z.strictObject({
+      detailsId: ControlDetailsId,
+      ismId: IsmId,
+      fields: z.array(ControlDetailsField).max(ControlDetailsField.options.length),
     }),
   ),
   /**

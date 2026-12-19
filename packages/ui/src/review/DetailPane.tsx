@@ -1,3 +1,4 @@
+import type { ControlDetails } from "@aa/core";
 import { Box, Text } from "ink";
 import { type EvidenceLine, evidenceLines } from "#src/review/evidence.ts";
 import { hasNewSuggestion } from "#src/review/filter.ts";
@@ -41,10 +42,23 @@ function Line({ line, color }: { readonly line: EvidenceLine; readonly color: bo
 const cut = (text: string, chars: number) =>
   text.length <= chars ? text : `${text.slice(0, chars - 3)}...`;
 
-/** The selected control: its statement, the proposal, the decision and the cited evidence. */
+/** The control's details on one line: what is set, and `-` for what is not. */
+function detailsLine(details: ControlDetails): string {
+  const who = details.responsibility ?? "-";
+  const provider = details.provider === undefined ? "" : ` (${details.provider})`;
+  const methods = details.methods.length === 0 ? "-" : details.methods.join(", ");
+  const remediation =
+    details.remediation === undefined
+      ? ""
+      : `; remediation: ${details.remediation}${details.remediationDue === undefined ? "" : ` by ${details.remediationDue}`}`;
+  const business = details.businessDecision === undefined ? "" : "; business decision recorded";
+  return `Details: ${details.implementation ?? "no implementation described"}; responsibility ${who}${provider}; methods ${methods}${remediation}${business}`;
+}
+
+/** The selected control: its statement, proposal, decision, details and cited evidence. */
 export function DetailPane({ item, evidenceTop, height, color }: PaneProps) {
   if (item === undefined) return <Box height={height} />;
-  const { control, proposal, decision } = item;
+  const { control, proposal, decision, details } = item;
   const lines = evidenceLines(item).slice(evidenceTop, evidenceTop + height);
   return (
     <Box flexDirection="column" flexGrow={1} height={height} overflow="hidden" paddingLeft={1}>
@@ -64,6 +78,7 @@ export function DetailPane({ item, evidenceTop, height, color }: PaneProps) {
           {decision.rationale === undefined ? "" : ` (${decision.rationale})`}
         </Text>
       )}
+      {details !== undefined && <Text wrap="truncate-end">{detailsLine(details)}</Text>}
       {hasNewSuggestion(item) && (
         <Text>
           A newer proposal is shown as a suggestion; the decision stands until you change it.

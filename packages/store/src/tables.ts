@@ -2,6 +2,7 @@ import {
   AuditEntry,
   aaError,
   Chunk,
+  ControlDetails,
   Decision,
   Engagement,
   EvidenceFile,
@@ -48,6 +49,8 @@ export const SCOPE_MARKS_TABLE = defineTable("scope_marks", 1, ScopeMark);
 export const PROPOSALS_TABLE = defineTable("proposals", 1, Proposal);
 /** Schema version 11: assessors' decisions (P5-T5), only added. Only the id is in clear. */
 export const DECISIONS_TABLE = defineTable("decisions", 1, Decision);
+/** Schema version 12: assessors' control details (#172, #173), only added. Only the id is in clear. */
+export const CONTROL_DETAILS_TABLE = defineTable("control_details", 1, ControlDetails);
 
 export const TABLES = [
   ENGAGEMENT_TABLE,
@@ -62,6 +65,7 @@ export const TABLES = [
   SCOPE_MARKS_TABLE,
   PROPOSALS_TABLE,
   DECISIONS_TABLE,
+  CONTROL_DETAILS_TABLE,
 ] as const;
 
 export const NOT_OUR_TABLE = aaError(
