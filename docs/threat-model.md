@@ -225,6 +225,12 @@ lock is not found.
   `aa audit verify` prints a `record` line, `<entries>:<head>`, and `--expect-head` checks a
   recorded one later: a log with fewer entries, or a different hash at that entry, is
   `rolled_back` (exit 2). `aa seal` writes the same pair into the signed manifest.
+  The whole engagement folder put back as one also puts back an older model choice (#122): the
+  model config is read from the sealed `model.configured` entries in the log, so a rolled-back
+  log holds the older provider and host, and only `--expect-head` (or the manifest's pair) shows
+  it. The hosted gate is still checked before every model call, so an older choice cannot send
+  an OS, P, S or TS engagement to a hosted model; it can only bring back a provider the assessor
+  had since replaced.
 - One writer (#103, decision 0006): opening an engagement takes an OS lock on
   `<data root>/locks/<engagement id>.lock` (SQLite's exclusive locking mode, so `fcntl` or
   `LockFileEx`) and holds it until the session locks; a second `aa` process is refused with
