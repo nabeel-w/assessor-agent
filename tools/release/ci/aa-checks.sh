@@ -6,8 +6,14 @@ set -euo pipefail
 checks="$1"
 shift
 "$@" --version
-out="$("$@" doctor --offline --json)"
+# The report is printed whatever the exit code, so a failed check shows which one and why.
+code=0
+out="$("$@" doctor --offline --json)" || code=$?
 echo "$out"
+if [ "$code" != 0 ]; then
+  echo "::error title=Installer check::aa doctor --offline exited with $code"
+  exit "$code"
+fi
 for check in $checks; do
   status="$(jq -r --arg name "$check" '.checks[] | select(.name == $name) | .status' <<<"$out")"
   if [ "$status" != ok ]; then

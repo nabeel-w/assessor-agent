@@ -610,7 +610,7 @@ jobs:
         if: runner.os == 'Linux' && !matrix.musl
         run: |
           set -euo pipefail
-          sudo install -d -m 700 /tmp/aa-data && echo keep | sudo tee /tmp/aa-data/keep > /dev/null
+          sudo install -d -m 700 /tmp/aa-data && sudo sh -c 'umask 077 && echo keep > /tmp/aa-data/keep'
           deb="$(ls installers/assessor-agent-*-"$PLATFORM".deb)"
           sudo dpkg -i "$deb"
           test -L /usr/bin/aa
@@ -626,14 +626,14 @@ jobs:
           set -euo pipefail
           rpm="$(basename "$(ls installers/assessor-agent-*-"$PLATFORM".rpm)")"
           docker run -d --name aa-rpm --network none -v "$PWD/installers:/pkg:ro" fedora:42 sleep infinity
-          in() { docker exec aa-rpm "$@"; }
-          in sh -c 'mkdir -m 700 /root/aa-data && echo keep > /root/aa-data/keep'
-          in rpm -i "/pkg/$rpm"
-          in test -L /usr/bin/aa
+          inside() { docker exec aa-rpm "$@"; }
+          inside sh -c 'umask 077 && mkdir /root/aa-data && echo keep > /root/aa-data/keep'
+          inside rpm -i "/pkg/$rpm"
+          inside test -L /usr/bin/aa
           "$CHECKS_SH" "bundle ocr" docker exec -e AA_DATA_DIR=/root/aa-data aa-rpm /usr/bin/aa
-          in rpm -U --replacepkgs "/pkg/$rpm"
-          in rpm -e assessor-agent
-          in sh -c 'test ! -e /usr/bin/aa && test ! -e /opt/assessor-agent && test -f /root/aa-data/keep'
+          inside rpm -U --replacepkgs "/pkg/$rpm"
+          inside rpm -e assessor-agent
+          inside sh -c 'test ! -e /usr/bin/aa && test ! -e /opt/assessor-agent && test -f /root/aa-data/keep'
           docker rm -f aa-rpm > /dev/null
       - name: install.sh (install, check, again, uninstall)
         if: runner.os == 'Linux' && !matrix.musl
@@ -659,19 +659,19 @@ jobs:
           apk="$(basename "$(ls installers/assessor-agent-*-"$PLATFORM".apk)")"
           script="$(basename "$(ls installers/assessor-agent-*-"$PLATFORM"-install.sh)")"
           docker run -d --name aa-apk --network none -v "$PWD/installers:/pkg:ro" aa-musl-base sleep infinity
-          in() { docker exec aa-apk "$@"; }
-          in sh -c 'mkdir -m 700 /root/aa-data && echo keep > /root/aa-data/keep'
-          in apk add --allow-untrusted --no-network "/pkg/$apk"
-          in test -L /usr/bin/aa
+          inside() { docker exec aa-apk "$@"; }
+          inside sh -c 'umask 077 && mkdir /root/aa-data && echo keep > /root/aa-data/keep'
+          inside apk add --allow-untrusted --no-network "/pkg/$apk"
+          inside test -L /usr/bin/aa
           "$CHECKS_SH" "bundle ocr" docker exec -e AA_DATA_DIR=/root/aa-data aa-apk /usr/bin/aa
-          in apk add --allow-untrusted --no-network "/pkg/$apk"
-          in apk del assessor-agent
-          in sh -c 'test ! -e /usr/bin/aa && test ! -e /opt/assessor-agent'
-          in sh "/pkg/$script" --non-interactive
+          inside apk add --allow-untrusted --no-network "/pkg/$apk"
+          inside apk del assessor-agent
+          inside sh -c 'test ! -e /usr/bin/aa && test ! -e /opt/assessor-agent'
+          inside sh "/pkg/$script" --non-interactive
           "$CHECKS_SH" "bundle ocr" docker exec -e AA_DATA_DIR=/root/aa-data aa-apk /root/.local/bin/aa
-          in sh "/pkg/$script" --non-interactive
-          in sh "/pkg/$script" --uninstall
-          in sh -c 'test ! -e /root/.local/bin/aa && test ! -e /root/.local/lib/assessor-agent && test -f /root/aa-data/keep'
+          inside sh "/pkg/$script" --non-interactive
+          inside sh "/pkg/$script" --uninstall
+          inside sh -c 'test ! -e /root/.local/bin/aa && test ! -e /root/.local/lib/assessor-agent && test -f /root/aa-data/keep'
           docker rm -f aa-apk > /dev/null
 
       # macOS: the .pkg with `installer`, aa run as `nobody` with pf dropping its packets.
@@ -681,8 +681,7 @@ jobs:
           set -euo pipefail
           sudo installer -pkg "$(ls installers/assessor-agent-*-"$PLATFORM".pkg)" -target /
           test -L /usr/local/bin/aa
-          sudo -u nobody mkdir -m 700 /tmp/aa-data
-          echo keep | sudo -u nobody tee /tmp/aa-data/keep > /dev/null
+          sudo -u nobody sh -c 'umask 077 && mkdir /tmp/aa-data && echo keep > /tmp/aa-data/keep'
       - name: block outbound networking for nobody (macOS pf)
         if: runner.os == 'macOS'
         run: |
@@ -738,8 +737,10 @@ jobs:
           $bin = Join-Path $env:LOCALAPPDATA "Programs\Assessor Agent\$env:TARGET"
           $aa = Join-Path $bin "aa.exe"
           if (-not (Test-Path $aa)) { Get-Content $log -Tail 80; throw "no $aa" }
+          # WiX writes the folder with a trailing backslash.
           $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-          if (-not ($userPath -split ";" -contains $bin)) { throw "the user's PATH lacks $bin" }
+          $entries = $userPath -split ";" | ForEach-Object { $_.TrimEnd("\") }
+          if (-not ($entries -contains $bin)) { throw "the user's PATH lacks $bin (it is: $userPath)" }
           $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Assessor Agent.lnk"
           if (-not (Test-Path $shortcut)) { throw "no Start menu shortcut" }
           New-NetFirewallRule -DisplayName "aa installer check" -Direction Outbound -Action Block -Program $aa | Out-Null
@@ -759,7 +760,8 @@ jobs:
           if (Test-Path $env:AA) { throw "aa.exe is still there" }
           if (Test-Path (Join-Path $env:LOCALAPPDATA "Programs\Assessor Agent")) { throw "the install folder is still there" }
           $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-          if ($userPath -split ";" -contains $env:AA_BIN) { throw "the PATH entry is still there" }
+          $entries = $userPath -split ";" | ForEach-Object { $_.TrimEnd("\") }
+          if ($entries -contains $env:AA_BIN) { throw "the PATH entry is still there" }
           if (Test-Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Assessor Agent.lnk")) { throw "the shortcut is still there" }
           if (-not (Test-Path (Join-Path $env:AA_DATA_DIR "keep"))) { throw "the settings were removed" }
 
