@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   EntryName,
+  entryPlaceholder,
+  isEntryPlaceholder,
   MediaType,
   ParsedEntry,
   ParsedSegment,
-  entryPlaceholder,
-  isEntryPlaceholder,
   ParseOutput,
   quotedName,
   shownEntryPart,
