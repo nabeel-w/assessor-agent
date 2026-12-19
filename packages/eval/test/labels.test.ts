@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { LabelledQuote, RuleFindingLabel } from "@aa/core";
+import { type LabelledQuote, normaliseQuote, type RuleFindingLabel } from "@aa/core";
 import { packLabels } from "./support/pack/labels.ts";
 import { PACK_FILES, packFile } from "./support/pack/pack.ts";
 import { ANNEX_PATH, ANNEX_ROWS } from "./support/pack/sheets.ts";
@@ -10,7 +10,6 @@ import { ANNEX_PATH, ANNEX_ROWS } from "./support/pack/sheets.ts";
  */
 
 const labels = packLabels();
-const normalise = (text: string) => text.replace(/\s+/g, " ").trim();
 const subjects = (kind: RuleFindingLabel["kind"]) =>
   labels.findings
     .filter((f) => f.kind === kind)
@@ -27,7 +26,19 @@ const allQuotes = (): LabelledQuote[] => [
 describe("evaluation labels", () => {
   test("every quote is in its file's text", () => {
     for (const { path, quote } of allQuotes()) {
-      expect(normalise(packFile(path).text)).toContain(normalise(quote));
+      expect(normaliseQuote(packFile(path).text)).toContain(normaliseQuote(quote));
+    }
+  });
+
+  test("every quote names one place in its file, but a copied justification's (#125)", () => {
+    // A second match would let a citation of a short quote (a cell such as "Poor") land on
+    // another cell without a test failing. A copied justification is the same text twice.
+    const copied = new Set(
+      labels.findings.filter((f) => f.kind === "copied-justification").flatMap((f) => f.quotes),
+    );
+    for (const { path, quote } of allQuotes().filter((q) => !copied.has(q))) {
+      const matches = normaliseQuote(packFile(path).text).split(normaliseQuote(quote)).length - 1;
+      expect({ path, quote, matches }).toEqual({ path, quote, matches: 1 });
     }
   });
 

@@ -147,12 +147,14 @@ jobs:
           AA_SLOW_TESTS: ${{ needs.scope.outputs.slow == 'true' && '1' || '0' }}
           AA_EVAL_REPORT_DIR: ${{ runner.temp }}/eval-report
       # P4-T4: the nightly posts the full suite's results as a build artefact. Synthetic pack only.
+      # A missing report only warns (#144): a night that failed before the evaluation test ran
+      # (install, a test that stopped the run) keeps that failure as its one red step.
       - if: always() && needs.scope.outputs.slow == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: eval-report
           path: ${{ runner.temp }}/eval-report/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
 
   # #86: the sandbox contains the parse worker differently on each platform (a process group and

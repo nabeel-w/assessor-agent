@@ -17,6 +17,23 @@ import {
  */
 export { errorCode, rawSql, unwrap } from "@aa/store/testing";
 
+/**
+ * `log` with its `append` replaced and every other member read from `log` itself, through
+ * getters, so `modelConfig` still follows the log's appends. Test fakes that stand in for one
+ * call use it, so a new `AuditLog` member is added here once, not to every fake (#122).
+ */
+export function wrapLog(log: AuditLog, append: AuditLog["append"]): AuditLog {
+  return {
+    append,
+    get created() {
+      return log.created;
+    },
+    get modelConfig() {
+      return log.modelConfig;
+    },
+  };
+}
+
 export const CREATED: GenesisAuditEvent = {
   action: "engagement.created",
   payload: {

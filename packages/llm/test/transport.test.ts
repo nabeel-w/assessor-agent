@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { allowEndpoint } from "#src/allow-list.ts";
+import { AUTH_STYLES, authHeaders } from "#src/provider-registry.ts";
 import { guardedFetch, MAX_RESPONSE_BYTES, newMeter } from "#src/transport.ts";
-import { otherServer, setup, USER } from "./client-fixture.ts";
+import { otherServer, PLANTED_KEY, plantedKey, setup, USER } from "./client-fixture.ts";
 import { completion, localEndpoint, status } from "./mock-server.ts";
 import { selfSignedServer } from "./tls-server.ts";
 
@@ -40,6 +41,21 @@ describe("guardedFetch", () => {
     expect(sent["x-stainless-os"]).toBeUndefined();
     expect(sent.cookie).toBeUndefined();
   });
+
+  test.each(AUTH_STYLES)(
+    "sends the key only in the %s style's own headers (#114)",
+    async (style) => {
+      const { server } = setup();
+      server.script(completion("ok"));
+      const allowed = allowEndpoint(POLICY, { provider: "llama-cpp", baseUrl: server.baseUrl }, {});
+      if (!allowed.ok) throw new Error("synthetic endpoint refused");
+      const fetch = guardedFetch(allowed.value, plantedKey(), style, newMeter());
+      await fetch(`${server.baseUrl}/chat/completions`, { method: "POST", body: "{}" });
+      const sent = server.requests[0]?.headers ?? {};
+      const carrying = Object.keys(sent).filter((name) => sent[name]?.includes(PLANTED_KEY));
+      expect(carrying.sort()).toEqual(Object.keys(authHeaders(style, PLANTED_KEY)).sort());
+    },
+  );
 
   test("refuses a body that is not text", async () => {
     const { server } = setup();

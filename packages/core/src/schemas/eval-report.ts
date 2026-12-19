@@ -46,14 +46,21 @@ export type GuardFailures = z.infer<typeof GuardFailures>;
  * Metrics over the controls the run was asked to assess (`scored`, the labelled controls in its
  * scope; `missing`, those it has no result for; `unlabelled`, results for controls not labelled).
  * - `outcomeAgreement`: controls whose outcome equals the label.
- * - `falseEffective`: of the controls labelled other than Effective, those proposed Effective.
+ * - `falseEffective`: of the controls labelled other than Effective, those proposed Effective
+ *   (stricter than the PRD's figure, and what the release gate compares).
+ * - `prdFalseEffective`: the PRD's release target as it defines it (#130): of all scored
+ *   controls, those proposed Effective where the label is No visibility or Not implemented.
  * - `unsupportedEffective`: Effective proposals that cite nothing (FR-22).
  * - `gapRecall`: of the controls labelled a gap (Ineffective, Not implemented, No visibility),
- *   those the run also gave a gap outcome.
+ *   those the run also gave a gap outcome. It counts controls, not the PRD's seeded faults
+ *   (missing evidence, Poor-only evidence, contradictions), which the labels do not tag yet.
  * - `citationPrecision`: citations that match a labelled evidence quote of their control (same
- *   file, one normalised quote containing the other); `citationRecall`: labelled quotes matched.
+ *   file, one normalised quote containing the other), a citation repeated in one control counted
+ *   once and a made-up one (`unresolvedCitations`) counted as wrong; `citationRecall`: labelled
+ *   quotes matched.
  * - `guardFailure`: failed guard checks among all checks; `needsAssessor`: controls left for the
  *   assessor after the retry; `failed`: controls with no proposal at all.
+ * - `peakRssBytes`: the process's peak memory as each control ended; its `max` is the run's peak.
  */
 export const ControlMetrics = z.strictObject({
   scored: z.array(IsmId),
@@ -61,10 +68,13 @@ export const ControlMetrics = z.strictObject({
   unlabelled: z.array(IsmId),
   outcomeAgreement: EvalRatio,
   falseEffective: EvalRatio,
+  prdFalseEffective: EvalRatio,
   unsupportedEffective: Count,
   gapRecall: EvalRatio,
   citationPrecision: EvalRatio,
   citationRecall: EvalRatio,
+  /** Citations of span ids that name no chunk, made up by the model (#144). */
+  unresolvedCitations: Count,
   guardFailure: EvalRatio,
   guardsByName: z.array(GuardFailures),
   needsAssessor: EvalRatio,
@@ -116,6 +126,7 @@ export type EvalReport = z.infer<typeof EvalReport>;
 export const EvalMetric = z.enum([
   "outcome-agreement",
   "false-effective",
+  "prd-false-effective",
   "citation-precision",
   "citation-recall",
   "control-gap-recall",
@@ -142,10 +153,18 @@ export const MetricDelta = z.strictObject({
 });
 export type MetricDelta = z.infer<typeof MetricDelta>;
 
+/** Why two reports measured different things: other labels, or another control scope. */
+export const ComparisonMismatch = z.enum(["labels", "scope"]);
+export type ComparisonMismatch = z.infer<typeof ComparisonMismatch>;
+
 /**
  * `head` compared with `base`. `fixed` and `broken` list the controls whose outcome came to
  * agree, or stopped agreeing, with the label. `releaseBlocked` is true when head is worse on a
- * metric that gates a release (false Effective rate or citation precision, BUILD-SPEC Testing).
+ * metric that gates a release (false Effective rate or citation precision, BUILD-SPEC Testing),
+ * or does not measure one (`notMeasured`, #130). `mismatch` says when the two were scored on
+ * other labels or another control scope (a smoke subset against a full run), so the deltas mean
+ * little. `gateApplies` is true only when both were scored on signed-off labels and nothing
+ * mismatches; otherwise the verdict is shown but does not bind.
  */
 export const EvalComparison = z.strictObject({
   formatVersion: z.literal(1),
@@ -154,6 +173,9 @@ export const EvalComparison = z.strictObject({
   metrics: z.array(MetricDelta),
   fixed: z.array(IsmId),
   broken: z.array(IsmId),
+  notMeasured: z.array(EvalMetric),
+  mismatch: z.array(ComparisonMismatch),
   releaseBlocked: z.boolean(),
+  gateApplies: z.boolean(),
 });
 export type EvalComparison = z.infer<typeof EvalComparison>;

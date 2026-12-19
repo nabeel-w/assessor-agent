@@ -196,9 +196,12 @@ export interface Mail {
   readonly attachment?: { readonly name: string; readonly text: string };
 }
 
-/** An RFC 5322 date in +11:00. */
+/**
+ * An RFC 5322 date at Sydney's offset on that day: +1000 in winter, +1100 in daylight saving
+ * (a May email said +1100 before #125).
+ */
 function mailDate(local: string): string {
-  const time = Temporal.PlainDateTime.from(local).toZonedDateTime("+11:00");
+  const time = Temporal.PlainDateTime.from(local).toZonedDateTime("Australia/Sydney");
   const day = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][time.dayOfWeek - 1];
   const month = [
     "Jan",
@@ -215,10 +218,14 @@ function mailDate(local: string): string {
     "Dec",
   ];
   const hhmm = `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`;
-  return `${day}, ${String(time.day).padStart(2, "0")} ${month[time.month - 1]} ${time.year} ${hhmm}:00 +1100`;
+  const offset = time.offset.replace(":", "");
+  return `${day}, ${String(time.day).padStart(2, "0")} ${month[time.month - 1]} ${time.year} ${hhmm}:00 ${offset}`;
 }
 
-/** A plain-text email, with one text attachment if given, as an `.eml` file. */
+/**
+ * A plain-text email, with one text attachment if given, as an `.eml` file. The attachment opens
+ * with the synthetic-data banner too, so it is marked once decoded on its own (#125).
+ */
 export function mailFile(meta: Meta, mail: Mail, id: string): PackFile {
   const headers = [
     `From: ${mail.from}`,
@@ -229,10 +236,11 @@ export function mailFile(meta: Meta, mail: Mail, id: string): PackFile {
     "MIME-Version: 1.0",
   ];
   const body = [BANNER, "", ...mail.body];
-  const text = [...headers, "", ...body, ...(mail.attachment ? [mail.attachment.text] : [])].join(
-    "\n",
-  );
-  const attachment = mail.attachment;
+  const attachment = mail.attachment && {
+    ...mail.attachment,
+    text: `${BANNER}\n${mail.attachment.text}`,
+  };
+  const text = [...headers, "", ...body, ...(attachment ? [attachment.text] : [])].join("\n");
   const message =
     attachment === undefined
       ? [...headers, "Content-Type: text/plain; charset=us-ascii", "", ...body, ""]

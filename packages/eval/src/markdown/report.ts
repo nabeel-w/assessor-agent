@@ -29,6 +29,10 @@ function headline(report: EvalReport): string {
   );
 }
 
+/** How to read the control gap recall against the PRD's 90% target (#130). */
+const GAP_RECALL_NOTE =
+  "Gap recall (controls) counts the controls labelled Ineffective, Not implemented or No visibility that the run also gave one of those outcomes; the PRD's seeded-gap target names missing evidence, Poor-only evidence and contradictions, which the labels do not yet tag one by one. The false \"Effective\" rate is the share of controls labelled other than Effective that were proposed Effective, and is what the release gate compares; the PRD target row is the PRD's own figure (Effective where the label is No visibility or Not implemented, over every scored control).";
+
 function controlsSection(controls: ControlMetrics): string[] {
   const disagreements =
     controls.disagreements.length === 0
@@ -52,8 +56,10 @@ function controlsSection(controls: ControlMetrics): string[] {
       `- Missing from the run: ${idList(controls.missing)}`,
       `- Not labelled (ignored): ${idList(controls.unlabelled)}`,
       `- "Effective" with no citation: ${controls.unsupportedEffective}`,
+      `- Made-up citations (span ids that name no chunk, counted as wrong): ${controls.unresolvedCitations}`,
       `- No proposal (failed): ${formatCounts(controls.failed)}`,
     ].join("\n"),
+    GAP_RECALL_NOTE,
     "### Outcome disagreements",
     disagreements,
     "### Guards",

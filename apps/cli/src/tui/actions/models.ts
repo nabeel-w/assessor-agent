@@ -5,7 +5,7 @@ import {
   renderModelTestText,
   renderTierDefaultsText,
 } from "#src/model/render.ts";
-import { testChatModel } from "#src/model/test-call.ts";
+import { runModelTest } from "#src/model/test-call.ts";
 import { report, type TuiAction } from "#src/tui/action.ts";
 import { opened } from "#src/tui/actions/opened.ts";
 import { pickModel } from "#src/tui/model-picker.ts";
@@ -46,7 +46,7 @@ const testModel: TuiAction = {
   async run(context) {
     const engagement = opened(context);
     context.work.stage("Sending one synthetic prompt (no evidence) to the chat model");
-    const result = await testChatModel(engagement, context.deps);
+    const result = await runModelTest(engagement, "chat", context.deps);
     report(context.store, "Model test", result, renderModelTestText);
   },
 };

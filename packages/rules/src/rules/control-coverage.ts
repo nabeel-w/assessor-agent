@@ -1,5 +1,6 @@
 import { compareIsmVersions, controlsFor, type IsmSnapshot } from "@aa/controls";
 import {
+  byCodeUnit,
   type Classification,
   type Control,
   type ControlCoverageRow,
@@ -12,7 +13,7 @@ import {
 } from "@aa/core";
 import { controlIdColumn } from "#src/control-columns.ts";
 import type { RuleDocument } from "#src/input.ts";
-import { inOrder, inPathOrder } from "#src/order.ts";
+import { inPathOrder } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 import { columnOf, textTables } from "#src/text-tables.ts";
 
@@ -199,7 +200,7 @@ export const controlCoverage = defineRule({
     const { listed, annexes } = annexListings(sorted);
     const rows: ControlCoverageRow[] = [];
     const findings: FindingDraft<Kind>[] = [];
-    for (const ismId of [...new Set([...scope, ...listed.keys()])].sort(inOrder)) {
+    for (const ismId of [...new Set([...scope, ...listed.keys()])].sort(byCodeUnit)) {
       const item = {
         ismId,
         inScope: scope.has(ismId),

@@ -37,6 +37,13 @@
       "verdict": "better"
     },
     {
+      "metric": "prd-false-effective",
+      "base": 0.047619,
+      "head": 0.047619,
+      "delta": 0,
+      "verdict": "same"
+    },
+    {
       "metric": "citation-precision",
       "base": 0.969697,
       "head": 1,
@@ -116,5 +123,8 @@
   "broken": [
     "ISM-1490"
   ],
-  "releaseBlocked": false
+  "notMeasured": [],
+  "mismatch": [],
+  "releaseBlocked": false,
+  "gateApplies": false
 }

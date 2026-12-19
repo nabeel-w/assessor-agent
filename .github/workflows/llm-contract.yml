@@ -10,7 +10,10 @@
 # Pinned downloads (the only place they are recorded). Both are checked against these SHA-256
 # values on every run, from the cache too, before anything is unpacked or started:
 # - llama.cpp build b12939 (2 December 2026), CPU build for Ubuntu x64, MIT licence, from the
-#   project's GitHub releases. The value is the SHA-256 of the file at LLAMA_CPP_URL.
+#   project's GitHub releases. The value is the SHA-256 of the file at LLAMA_CPP_URL; it was
+#   cross-checked on 19 December 2026 against the digest GitHub publishes for the release asset
+#   (`gh api repos/ggml-org/llama.cpp/releases/tags/b12939`, `assets[].digest`), so it does not
+#   rest on the first download alone (#121).
 # - Qwen2.5-0.5B-Instruct, GGUF Q4_K_M (about 491 MB), Apache-2.0 licence, from the Qwen
 #   organisation's own Hugging Face repository at a fixed commit. The value is the file's Git LFS
 #   SHA-256 shown by Hugging Face.

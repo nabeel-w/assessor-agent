@@ -2,6 +2,7 @@ import {
   type ApiKeySource,
   type ModelConfigReport,
   type ModelEndpoint,
+  type ModelKeyForgetReport,
   ModelRole,
   type ModelTestReport,
   type TierDefault,
@@ -29,7 +30,9 @@ export function renderModelLines(report: ModelConfigReport): string {
   );
   if (report.config.allowHosted) lines.push("  hosted providers allowed (--allow-hosted)\n");
   if (!report.configured) {
-    lines.push("  not set yet: the local server aa init named; choose one with aa model set\n");
+    lines.push(
+      '  not set yet: the local server aa init named, asked for model "default", which only llama.cpp accepts; for Ollama or vLLM name the model with aa model set\n',
+    );
   }
   return lines.join("");
 }
@@ -39,8 +42,16 @@ export const renderModelConfigText = (report: ModelConfigReport): string =>
   `Model configuration of engagement ${report.engagementId} (classification ${report.classification}):\n${renderModelLines(report)}`;
 
 /** `aa model test`. */
-export const renderModelTestText = (report: ModelTestReport): string =>
-  `${report.provider} at ${report.host} answered in ${report.latencyMs} ms; model ${report.serverModel ?? `${report.model} (the server named none)`}.\n`;
+export const renderModelTestText = (report: ModelTestReport): string => {
+  const vectors = report.dimensions === null ? "" : `, vectors of ${report.dimensions} numbers`;
+  return `${report.role} model: ${report.provider} at ${report.host} answered in ${report.latencyMs} ms; model ${report.serverModel ?? `${report.model} (the server named none)`}${vectors}.\n`;
+};
+
+/** `aa model forget-key`. */
+export const renderForgetKeyText = (report: ModelKeyForgetReport): string =>
+  report.removed
+    ? `Removed the ${report.provider} API key for ${report.host} from the OS keychain (${report.role} model). Set a key again with aa model set before the next call.\n`
+    : `The OS keychain held no ${report.provider} API key for ${report.host} (${report.role} model); nothing was removed.\n`;
 
 const defaultLine = (choice: TierDefault): string => {
   const setup =

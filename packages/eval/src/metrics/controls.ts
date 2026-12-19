@@ -1,11 +1,11 @@
-import type {
-  AssessmentOutcome,
-  ControlMetrics,
-  ControlRunResult,
-  EvalLabels,
-  EvalRun,
-  IsmId,
-  OutcomeDisagreement,
+import {
+  type AssessmentOutcome,
+  byCodeUnit,
+  type ControlMetrics,
+  type ControlRunResult,
+  type EvalLabels,
+  type EvalRun,
+  type OutcomeDisagreement,
 } from "@aa/core";
 import { citationMetrics, type ScoredControl } from "#src/metrics/citations.ts";
 import { guardMetrics } from "#src/metrics/guards.ts";
@@ -21,7 +21,21 @@ const GAP_OUTCOMES: ReadonlySet<AssessmentOutcome> = new Set([
 const isGap = (outcome: AssessmentOutcome | undefined) =>
   outcome !== undefined && GAP_OUTCOMES.has(outcome);
 
-const byId = (a: IsmId, b: IsmId) => a.localeCompare(b);
+/** The labels the PRD's false "Effective" target is measured on (#130). */
+const PRD_NOT_EFFECTIVE: ReadonlySet<AssessmentOutcome> = new Set([
+  "No visibility",
+  "Not implemented",
+]);
+
+/**
+ * Ids the run named that the labels do not: results for unlabelled controls, and controls in its
+ * scope that are not labelled (#130). Both are ignored by every metric, so both are listed.
+ */
+function unlabelledIds(labels: EvalLabels, run: EvalRun, results: readonly ControlRunResult[]) {
+  const labelled = new Set(labels.controls.map((c) => c.ismId));
+  const named = [...results.map((r) => r.ismId), ...(run.controlScope ?? [])];
+  return [...new Set(named.filter((id) => !labelled.has(id)))].sort(byCodeUnit);
+}
 
 /** Pairs each labelled control in the run's scope with the run's result for it. */
 function scoredControls(labels: EvalLabels, run: EvalRun): ScoredControl[] {
@@ -30,7 +44,7 @@ function scoredControls(labels: EvalLabels, run: EvalRun): ScoredControl[] {
   return labels.controls
     .filter((label) => scope.has(label.ismId))
     .map((label) => ({ label, result: results.get(label.ismId) }))
-    .sort((a, b) => byId(a.label.ismId, b.label.ismId));
+    .sort((a, b) => byCodeUnit(a.label.ismId, b.label.ismId));
 }
 
 const agrees = ({ label, result }: ScoredControl) => result?.outcome === label.outcome;
@@ -54,21 +68,21 @@ export function controlMetrics(
   const controls = scoredControls(labels, run);
   const scored = new Set(controls.map((c) => c.label.ismId));
   const ran = results.filter((r) => scored.has(r.ismId));
-  const labelled = new Set(labels.controls.map((c) => c.ismId));
   const proposedEffective = (c: ScoredControl) => c.result?.outcome === "Effective";
   const citations = citationMetrics(controls);
   const guards = guardMetrics(ran);
   return {
     scored: [...scored],
     missing: controls.filter((c) => c.result === undefined).map((c) => c.label.ismId),
-    unlabelled: results
-      .map((r) => r.ismId)
-      .filter((id) => !labelled.has(id))
-      .sort(byId),
+    unlabelled: unlabelledIds(labels, run, results),
     outcomeAgreement: ratioOf(controls, agrees),
     falseEffective: ratioOf(
       controls.filter((c) => c.label.outcome !== "Effective"),
       proposedEffective,
+    ),
+    prdFalseEffective: ratioOf(
+      controls,
+      (c) => PRD_NOT_EFFECTIVE.has(c.label.outcome) && proposedEffective(c),
     ),
     unsupportedEffective: ran.filter((r) => r.outcome === "Effective" && r.citations.length === 0)
       .length,
@@ -78,6 +92,7 @@ export function controlMetrics(
     ),
     citationPrecision: citations.precision,
     citationRecall: citations.recall,
+    unresolvedCitations: citations.unresolved,
     guardFailure: guards.overall,
     guardsByName: guards.byName,
     needsAssessor: ratioOf(controls, (c) => c.result?.status === "needs-assessor"),

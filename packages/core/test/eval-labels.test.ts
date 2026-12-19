@@ -92,6 +92,13 @@ describe("evaluation label schemas", () => {
     expect(ControlLabel.safeParse({ ...control, outcome: "No visibility" }).success).toBe(false);
   });
 
+  test("a grade needs cited evidence, whatever the outcome (#125)", () => {
+    const notImplemented = { ...control, outcome: "Not implemented" };
+    expect(ControlLabel.safeParse({ ...notImplemented, quality: undefined }).success).toBe(true);
+    expect(ControlLabel.safeParse(notImplemented).success).toBe(true);
+    expect(ControlLabel.safeParse({ ...notImplemented, evidence: [] }).success).toBe(false);
+  });
+
   test("a signed sign-off names the reviewer and the date", () => {
     expect(LabelSignOff.safeParse({ status: "signed" }).success).toBe(false);
     expect(
@@ -113,6 +120,17 @@ describe("evaluation label schemas", () => {
     expect(EvalLabels.safeParse(outOfScope).success).toBe(false);
     const twice = { ...labels, files: [...labels.files, ...labels.files] };
     expect(EvalLabels.safeParse(twice).success).toBe(false);
+  });
+
+  test("every control in scope is labelled, and an expected document has a title (#125)", () => {
+    const unlabelled = { ...labels, pack: { ...labels.pack, scope: ["ISM-9001", "ISM-9002"] } };
+    expect(EvalLabels.safeParse(unlabelled).success).toBe(false);
+    for (const title of ["", "x".repeat(201)]) {
+      const expectedDocuments = [{ documentId: "POL-001", title }];
+      expect(
+        EvalLabels.safeParse({ ...labels, pack: { ...labels.pack, expectedDocuments } }).success,
+      ).toBe(false);
+    }
   });
 
   test("the pack is synthetic and NC, so a hosted model may read it (A1)", () => {

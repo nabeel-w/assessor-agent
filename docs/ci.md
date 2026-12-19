@@ -73,7 +73,7 @@ older run, whose changes the newer commit carries.
 | CI (`ci.yml`) | Pull requests into `staging` and `main`, pushes to `staging`, nightly, by hand | As above. Merges into `main` start no run, because the release pull request was checked on the same tree. |
 | Release (`release.yml`) | `v*` tags, pull requests that touch release tooling, nightly, by hand | A pull request run does not repeat `bun run verify`, which CI runs on the same tree. |
 | LLM contract (`llm-contract.yml`) | Pushes to `staging` and pull requests that touch `packages/llm`, `packages/core`, `bun.lock` or the workflow; nightly; by hand | Path filters on the triggers, and a tree that already passed (`llm-contract-passed-<tree>`). |
-| Evaluation, GPU tuning, platform spike | By hand, or the weekly evaluation | Unchanged. |
+| Evaluation, GPU tuning, platform spike | By hand only: no model-backed run starts on a schedule (#144), so none spends API quota unasked | Unchanged. |
 
 **Nightly runs.** CI, Release and LLM contract run nightly on `main`, which changes only when a
 release merges. A nightly run whose commit already passed a nightly run of the same workflow in

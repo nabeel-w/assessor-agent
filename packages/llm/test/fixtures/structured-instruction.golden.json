@@ -4,7 +4,7 @@
     "messages": [
       {
         "role": "system",
-        "content": "You assess synthetic controls.\n\nReply with only one JSON value that matches the JSON Schema below: no prose before or after it, no explanation and no Markdown code fence.\nJSON Schema:\n{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"outcome\":{\"type\":\"string\",\"enum\":[\"Effective\",\"Ineffective\"]},\"spans\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"outcome\",\"spans\"],\"additionalProperties\":false}"
+        "content": "You assess synthetic controls.\n\nReply with only one JSON value that matches the JSON Schema below: no prose before or after it, no explanation and no Markdown code fence.\nJSON Schema:\n{\"type\":\"object\",\"properties\":{\"outcome\":{\"type\":\"string\",\"enum\":[\"Effective\",\"Ineffective\"]},\"spans\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"outcome\",\"spans\"],\"additionalProperties\":false}"
       },
       {
         "role": "user",
@@ -20,7 +20,7 @@
     "messages": [
       {
         "role": "system",
-        "content": "You assess synthetic controls.\n\nReply with only one JSON value that matches the JSON Schema below: no prose before or after it, no explanation and no Markdown code fence.\nJSON Schema:\n{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"type\":\"object\",\"properties\":{\"outcome\":{\"type\":\"string\",\"enum\":[\"Effective\",\"Ineffective\"]},\"spans\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"outcome\",\"spans\"],\"additionalProperties\":false}"
+        "content": "You assess synthetic controls.\n\nReply with only one JSON value that matches the JSON Schema below: no prose before or after it, no explanation and no Markdown code fence.\nJSON Schema:\n{\"type\":\"object\",\"properties\":{\"outcome\":{\"type\":\"string\",\"enum\":[\"Effective\",\"Ineffective\"]},\"spans\":{\"minItems\":1,\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"outcome\",\"spans\"],\"additionalProperties\":false}"
       },
       {
         "role": "user",

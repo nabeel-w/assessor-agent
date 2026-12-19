@@ -1,4 +1,4 @@
-import type { EvalRatio, EvalRunInfo } from "@aa/core";
+import { byCodeUnit, type EvalRatio, type EvalRunInfo } from "@aa/core";
 import type { MetricUnit } from "#src/headline.ts";
 
 const MIB = 1024 * 1024;
@@ -49,7 +49,7 @@ export function idList(ids: readonly string[]): string {
 /** The rows that say what made a run. */
 export function runRows(run: EvalRunInfo): string[][] {
   const prompts = Object.entries(run.promptVersions)
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => byCodeUnit(a, b))
     .map(([name, version]) => `${name} ${version}`);
   return [
     ["Run", run.label],

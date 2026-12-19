@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { AuditLog } from "@aa/audit";
-import { errorCode, unwrap, verified } from "@aa/audit/testing";
+import { errorCode, unwrap, verified, wrapLog } from "@aa/audit/testing";
 import { aaError, err } from "@aa/core";
 import {
   evidenceFolder,
@@ -20,12 +19,9 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
   test("a refused audit entry leaves no copy and no row for that file", async () => {
     const engagement = await ingestEngagement();
     let appends = 0;
-    const log: AuditLog = {
-      created: engagement.log.created,
-      modelConfig: engagement.log.modelConfig,
-      append: (actor, event) =>
-        ++appends === 2 ? Promise.resolve(err(BROKEN)) : engagement.log.append(actor, event),
-    };
+    const log = wrapLog(engagement.log, (actor, event) =>
+      ++appends === 2 ? Promise.resolve(err(BROKEN)) : engagement.log.append(actor, event),
+    );
     const result = await ingest({ ...engagement, log }, await evidenceFolder(FILES));
     expect(errorCode(result)).toBe("INTERNAL_IO");
     const files = await storedFiles(engagement);
@@ -55,14 +51,11 @@ describe("ingestEvidence: a failure of the store or the log stops the run", () =
   test("a failed commit whose discard the log refuses stops with the log's error", async () => {
     const engagement = await ingestEngagement();
     const refused = aaError("INTERNAL_UNEXPECTED", "synthetic log failure");
-    const log: AuditLog = {
-      created: engagement.log.created,
-      modelConfig: engagement.log.modelConfig,
-      append: (actor, event) =>
-        event.action === "evidence.discarded"
-          ? Promise.resolve(err(refused))
-          : engagement.log.append(actor, event),
-    };
+    const log = wrapLog(engagement.log, (actor, event) =>
+      event.action === "evidence.discarded"
+        ? Promise.resolve(err(refused))
+        : engagement.log.append(actor, event),
+    );
     const store = storeWith(engagement.store, "insertAll", async () => err(BROKEN));
     const result = await ingest({ ...engagement, log, store }, await evidenceFolder(FILES));
     expect(errorCode(result)).toBe("INTERNAL_UNEXPECTED");

@@ -14,6 +14,7 @@ export * from "#src/key-wraps.ts";
 export * from "#src/log-fields.ts";
 export * from "#src/markdown.ts";
 export * from "#src/offline.ts";
+export * from "#src/order.ts";
 export * from "#src/parse.ts";
 export * from "#src/parse-limits.ts";
 export * from "#src/ports/index.ts";

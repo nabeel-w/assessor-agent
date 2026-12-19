@@ -16,6 +16,7 @@
 |---|---|---|
 | Outcome agreement | 95.2% | 20 of 21 |
 | False "Effective" rate | 10.0% | 1 of 10 |
+| False "Effective" rate (PRD target) | 4.8% | 1 of 21 |
 | Citation precision | 100.0% | 41 of 41 |
 | Citation recall | 100.0% | 41 of 41 |
 | Gap recall (controls) | 88.9% | 8 of 9 |
@@ -25,7 +26,7 @@
 | Left for the assessor | 4.8% | 1 of 21 |
 | Time per control, median | 6352 ms |  |
 | Time per control, 95th percentile | 8757 ms |  |
-| Peak memory per control, highest | 217.0 MiB |  |
+| Peak memory of the run | 217.0 MiB |  |
 
 ## Controls
 
@@ -33,7 +34,10 @@
 - Missing from the run: none
 - Not labelled (ignored): none
 - "Effective" with no citation: 0
+- Made-up citations (span ids that name no chunk, counted as wrong): 0
 - No proposal (failed): 0 of 21
+
+Gap recall (controls) counts the controls labelled Ineffective, Not implemented or No visibility that the run also gave one of those outcomes; the PRD's seeded-gap target names missing evidence, Poor-only evidence and contradictions, which the labels do not yet tag one by one. The false "Effective" rate is the share of controls labelled other than Effective that were proposed Effective, and is what the release gate compares; the PRD target row is the PRD's own figure (Effective where the label is No visibility or Not implemented, over every scored control).
 
 ### Outcome disagreements
 

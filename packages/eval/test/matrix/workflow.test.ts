@@ -5,7 +5,7 @@ import { FIXTURES_DIR } from "#src/pack.ts";
 
 /**
  * The evaluation workflow's safety properties (owner decision on #110), checked statically: the
- * Gemini key is in the `runner` environment, the workflow starts only by hand or on a schedule,
+ * Gemini key is in the `runner` environment, the workflow starts only by hand (#144),
  * reads the repo and nothing more, gives the key to one step only and pastes no input into a
  * script. The committed matrices parse as `EvalMatrix`.
  */
@@ -31,8 +31,8 @@ const jobs = Object.values(workflow.jobs);
 const steps = jobs.flatMap((job) => job.steps);
 
 describe("eval.yml", () => {
-  test("starts only by hand or on a schedule, never from a pull request", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+  test("starts only by hand: no schedule spends quota, and no pull request reaches the key", () => {
+    expect(Object.keys(workflow.on)).toEqual(["workflow_dispatch"]);
   });
 
   test("reads the repo only, in the runner environment", () => {

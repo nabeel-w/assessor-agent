@@ -79,6 +79,7 @@ describe("the audit table", () => {
         outcome: "ok",
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
+      "model.key_forgotten": { role: "chat", provider: "openai" },
       "index.rebuilt": { embedded: 2 },
       "rules.settings_changed": { settings: ["assessmentDate", "expectedDocuments"] },
       "rules.ran": { task: "gaps", done: 10, skipped: 2, findings: 40 },

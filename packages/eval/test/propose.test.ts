@@ -82,17 +82,19 @@ describe("proposeControl", () => {
       { guard: "citation-exists", attempt: 1, passed: false },
     ]);
     expect(result.guards.filter((g) => g.attempt === 2).every((g) => g.passed)).toBe(true);
+    expect(result.unresolvedCitations).toBeUndefined();
     const feedback = requests[1]?.at(-1);
     expect(feedback?.role).toBe("user");
     expect(feedback?.content).toContain("\ncitation-exists: Citation 2");
   });
 
-  test("a draft that fails again is left for the assessor, without the unfindable citation", async () => {
+  test("a draft that fails again is left for the assessor, its unfindable citation counted apart (#144)", async () => {
     const { step } = recorded({ draft: madeUp });
     const result = await propose(step);
     expect(result.status).toBe("needs-assessor");
     expect(result.outcome).toBe("Effective");
     expect(result.citations.map((c) => c.path)).toEqual(["configs/hosts/ws-004.txt"]);
+    expect(result.unresolvedCitations).toBe(1);
     expect(result.guards.filter((g) => !g.passed).map((g) => g.attempt)).toEqual([1, 2]);
   });
 

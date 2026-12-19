@@ -11,7 +11,8 @@ services) are an opt-in trial mode for **non-classified (NC) engagements only**
 |---|---|
 | `aa model set --engagement <id> --provider <id> [--role chat\|embeddings] [--model] [--base-url] [--key-env] [--allow-hosted]` | Sets the model for one role (default `chat`) |
 | `aa model list --engagement <id>` | Shows both roles: provider, model, base URL, where the key is found (never the key) |
-| `aa model test --engagement <id>` | Sends one tiny synthetic prompt to the chat model and prints the latency and the model id the server reported |
+| `aa model test --engagement <id> [--role chat\|embeddings]` | Sends one tiny synthetic call to a model (default `chat`) and prints the latency and the model id the server reported |
+| `aa model forget-key --engagement <id> [--role chat\|embeddings]` | Removes the API key the OS keychain holds for that role's provider and endpoint (audited) |
 
 Each of them unlocks the engagement for that one command. The configuration is recorded as a
 `model.configured` entry in the engagement's sealed audit log; it is not written to
@@ -22,16 +23,19 @@ All providers are reached through the same OpenAI-compatible client in `packages
 provider registry (`PROVIDER_REGISTRY` in `packages/llm/src/provider-registry.ts`) is the one
 table that says how each is called:
 
-| Provider id | Base URL | Usual key variable | Embeddings | `json_schema` sent | `seed` sent |
-|---|---|---|---|---|---|
-| `llama-cpp` | `http://127.0.0.1:8080/v1` (default, changeable) | none | yes | yes | yes |
-| `ollama` | `http://127.0.0.1:11434/v1` (default, changeable) | none | yes | yes | yes |
-| `vllm` | `http://127.0.0.1:8000/v1` (default, changeable) | none | yes | yes | yes |
-| `openai` | `https://api.openai.com/v1/` (fixed) | `OPENAI_API_KEY` | yes | yes | yes |
-| `anthropic` | `https://api.anthropic.com/v1/` (fixed) | `ANTHROPIC_API_KEY` | no | no | no |
-| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/` (fixed) | `GEMINI_API_KEY` | yes | yes | no |
-| `openrouter` | `https://openrouter.ai/api/v1/` (fixed) | `OPENROUTER_API_KEY` | no | no | no |
-| `openai-compatible` | yours, given with `--base-url` | none (name one with `--key-env`) | if the server offers it | no | no |
+| Provider id | Base URL | Usual key variable | Embeddings | `json_schema` sent | `seed` sent | `temperature` sent |
+|---|---|---|---|---|---|---|
+| `llama-cpp` | `http://127.0.0.1:8080/v1` (default, changeable) | none | yes | yes | yes | yes |
+| `ollama` | `http://127.0.0.1:11434/v1` (default, changeable) | none | yes | yes | yes | yes |
+| `vllm` | `http://127.0.0.1:8000/v1` (default, changeable) | none | yes | yes | yes | yes |
+| `openai` | `https://api.openai.com/v1/` (fixed) | `OPENAI_API_KEY` | yes | yes | yes | yes |
+| `anthropic` | `https://api.anthropic.com/v1/` (fixed) | `ANTHROPIC_API_KEY` | no | no | no | no |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai/` (fixed) | `GEMINI_API_KEY` | yes | yes | no | yes |
+| `openrouter` | `https://openrouter.ai/api/v1/` (fixed) | `OPENROUTER_API_KEY` | no | no | no | yes |
+| `openai-compatible` | yours, given with `--base-url` | none (name one with `--key-env`) | if the server offers it | no | no | yes |
+
+Where `temperature` is sent it is 0, so replies repeat as closely as the model allows; where it
+is not, the provider's own default applies.
 
 "Fixed" means the provider id is served only from that base URL: `aa model set --provider openai
 --base-url https://example.com/v1` is refused (exit 2). For any other host, use
@@ -79,9 +83,10 @@ provider and refused on OS, P, S and TS engagements.
 - Plain `http` is accepted for loopback. For a LAN address it needs `--insecure-lan`, given at
   `aa init` (it prints a warning and is audited); otherwise use `https`.
 - An API key is never sent over plain `http` to a LAN address, even with `--insecure-lan`.
-- If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` (any case) is set, a local endpoint is refused,
-  because the proxy would carry the request off the machine, unless `NO_PROXY` lists the
-  endpoint's exact address (or `*`).
+- If `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` is set, in upper or lower case (`HTTP_PROXY` or
+  `http_proxy`), a local endpoint is refused, because the proxy would carry the request off the
+  machine. It is let through only when **every** `NO_PROXY` and `no_proxy` variable that is set
+  lists the endpoint's exact address (or `*`); one list that leaves it out is enough to refuse.
 
 ## 2. Hosted providers (NC only, opt-in)
 
@@ -123,9 +128,12 @@ read from one of two places:
    terminal, `aa model set` asks "Where is the API key?"; choose the keychain and type the key
    (masked, never echoed). It is stored only after the whole configuration passes its checks,
    under the service `com.assessor-agent`, in an entry bound to the provider id and the
-   endpoint's origin, so it is never sent to another host. There is no `aa` command to remove it
-   yet; delete it with your OS keychain tool. A headless Linux server usually has no keychain;
-   use an environment variable there.
+   endpoint's origin, so it is never sent to another host. `aa model forget-key --engagement <id>
+   [--role embeddings]` removes it again (audited); the configuration still names the keychain,
+   so set a key again with `aa model set` before the next call. The entry belongs to the provider
+   and endpoint, not to one engagement, so removing it affects every engagement that uses them.
+   If `aa model set` or `aa init` fails after storing a typed key, the keychain is put back as it
+   was. A headless Linux server usually has no keychain; use an environment variable there.
 
 The key is never written to the configuration, `engagement.toml`, logs, the audit log or the
 terminal. `aa model list` shows only where it is found (`key from $GEMINI_API_KEY` or `key in the
@@ -151,7 +159,7 @@ aa model set --engagement <id> --provider openai --model <model> --allow-hosted
 ### Anthropic (Claude)
 
 Create a key in the Claude Console, as
-[Anthropic's OpenAI SDK compatibility page](https://platform.claude.com/docs/en/api/openai-sdk)
+[Anthropic's OpenAI SDK compatibility page](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk)
 describes; `aa` uses that OpenAI-compatible endpoint.
 
 ```sh
@@ -159,10 +167,14 @@ export ANTHROPIC_API_KEY=...
 aa model set --engagement <id> --provider anthropic --model <model> --allow-hosted
 ```
 
-`aa` does not send `seed` or `response_format` to Anthropic; structured output uses the JSON-only
-instruction described below. Anthropic has no embeddings endpoint, so keep embeddings on a local
-server or another provider. `aa` sends no headers other than the key, so use a key that works
-without Anthropic's workspace header.
+`aa` sends Anthropic neither `seed` (ignored there) nor `temperature` (Claude 4.7 and later
+models refuse any value below 1). It does not send `response_format` either: Anthropic accepts
+only `json_schema` with `strict: true`, whose schema rules refuse the length and number bounds
+`aa`'s schemas carry, so structured output uses the JSON-only instruction described below.
+Anthropic has no embeddings endpoint, so keep embeddings on a local server or another provider.
+`aa` sends no headers other than the key, so use a key that works without Anthropic's
+`anthropic-workspace-id` header: a personal or service-account key scoped to the whole
+organisation needs that header, a workspace key does not.
 
 ### Google Gemini
 
@@ -175,7 +187,8 @@ export GEMINI_API_KEY=...
 aa model set --engagement <id> --provider gemini --model <model> --allow-hosted
 ```
 
-`aa` sends `json_schema` structured output but not `seed`. Gemini also serves embeddings.
+`aa` sends `json_schema` structured output and `temperature` but not `seed`. Gemini also serves
+embeddings.
 
 ### OpenRouter
 
@@ -211,21 +224,27 @@ address that is not local; it is then hosted, with all the rules above.
 Where a provider honours `response_format: { type: "json_schema" }` (local servers, `openai`,
 `gemini`), `aa` sends the schema that way. For the others (`anthropic`, `openrouter`,
 `openai-compatible`) it adds a JSON-only instruction carrying the same schema to the system
-message instead. Either way, one Markdown code fence around the reply is removed if the model
-added one, and the reply is parsed with the same schema; a reply that does not parse gets one
-repair turn, then the call is recorded as a failure.
+message instead. A server that refuses the `json_schema` request with HTTP 400 (some
+self-hosted servers do) is asked once more with the instruction; both calls are audited. Either
+way, a Markdown code fence around the reply (any language tag, such as `json` or `jsonc`) is
+removed, as is the one fenced block of a reply that starts with a short sentence, and the reply
+is parsed with the same schema; a reply that does not parse gets one repair turn, then the call
+is recorded as a failure.
 
 ## Checking the configuration
 
 ```sh
 aa model list --engagement <id>
 aa model test --engagement <id>
+aa model test --engagement <id> --role embeddings
 ```
 
 `aa model test` runs the same checks as every call, then sends the chat model one synthetic
-prompt ("Reply with the single word OK.", at most 16 tokens, no evidence, one try). The call is
-audited like any other. It prints the provider, host, latency in milliseconds and the model id
-the server reported.
+prompt ("Reply with the single word OK.", at most 16 tokens, no evidence, one try), or, with
+`--role embeddings`, asks the embeddings model to embed one synthetic sentence. The call is
+audited like any other. It prints the provider, host, latency in milliseconds, the model id the
+server reported and, for embeddings, the vector length. Before any `aa model set`, a failed test
+says how to name the model for Ollama or vLLM.
 
 Common refusals:
 
@@ -235,6 +254,8 @@ Common refusals:
 | A hosted model provider needs --allow-hosted | 2 | Add `--allow-hosted`, or, for a LAN server given by name, give its IP address |
 | This provider is served only from its registered https base URL; use openai-compatible for another host | 2 | Drop `--base-url`, or use `openai-compatible` |
 | Plain http to a LAN model server needs --insecure-lan at aa init; use https or a loopback address | 2 | Serve the endpoint over https |
+| A hosted model provider must be reached over https | 2 | Use the service's `https` base URL (an `openai-compatible` host given as `http`) |
+| A proxy variable (HTTP_PROXY, HTTPS_PROXY or ALL_PROXY) would carry local model calls off the machine; unset it or add the endpoint's address to NO_PROXY | 2 | Unset the proxy variables in that shell, or list the address in every `NO_PROXY`/`no_proxy` that is set |
 | This provider has no embeddings endpoint; use a local server or another provider for embeddings | 1 | Set embeddings to a local server, `openai` or `gemini` |
 | The named environment variable holds no API key | 1 | Set the variable in the shell that runs `aa` |
 | No API key is stored in the OS keychain for this provider and endpoint | 1 | Run `aa model set` again at a terminal and choose the keychain |
@@ -249,8 +270,9 @@ in the matrix file and the key in an environment variable the entry names. Each 
 provider id, the model id, the version the server reported and the prompt version, and the
 comparison table shows them per entry. `packages/eval/matrices/gemini.json` is the example.
 
-The project's own CI calls only Gemini, from the `Evaluation (Gemini)` workflow (by hand or
-weekly; by hand with `kind: tune` it runs the tuning loop of `docs/model-setup.md` instead), and
+The project's own CI calls only Gemini, from the `Evaluation (Gemini)` workflow (only by hand, so
+nothing is billed without someone asking; with `kind: tune` it runs the tuning loop of
+`docs/model-setup.md` instead), and
 GLM-5.4 served by a Modal endpoint, from the `Evaluation (GLM-5.4 on Modal)` workflow
 (`packages/eval/matrices/modal-glm.json`). That one starts only by hand, because the endpoint is
 billed per token. It reads the endpoint's base URL (`modal endpoint info`, a `modal.direct` host
