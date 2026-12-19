@@ -267,7 +267,7 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 1. Normalise the query: Unicode NFKC, lowercase, keep ISM ids (`ISM-1234`), acronyms and version numbers as single tokens.
 2. Keyword leg: blind each token with the index key, run FTS5 `MATCH` with bm25 ranking, top 100. Phrases and span positions are checked in the decrypted chunks, since the index holds no positions.
 3. Vector leg: embed the query (with the instruction prefix the embedding model expects), score the in-memory 1-bit codes by Hamming distance, take the top 1,000, decrypt only the needed int8 shards, rescore exactly, top 100.
-4. Fuse with reciprocal rank fusion (k = 60), apply filters (file, date, control family, memory only), return top k with span positions.
+4. Apply the filters (file, date, control family, memory only) to both legs, fuse with reciprocal rank fusion (k = 60), return top k with span positions. Filtering before fusion keeps a filtered search at k hits when the filtered set holds enough (issue #133).
 5. When no embedding endpoint is configured, run the keyword leg alone and say so in the output.
 
 **Vector store (****`packages/vector`****)**
