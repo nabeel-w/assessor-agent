@@ -144,4 +144,12 @@ describe("memory for a control", () => {
     const one = unwrap(await memoryForControl(store, { reason: "not_configured" }, control, 1));
     expect(one).toHaveLength(1);
   });
+
+  test("keeps its search within the hit cap when the limit is large", async () => {
+    const { store, items } = await seeded();
+    const control = { ismId: "ISM-1690", statement: "Backups and patching evidence." };
+    // One linked item and a limit of 100 would ask the search for 101 hits.
+    const got = unwrap(await memoryForControl(store, { reason: "not_configured" }, control, 100));
+    expect(got.map((item) => item.id)).toEqual(ids(items, 0, 2));
+  });
 });
