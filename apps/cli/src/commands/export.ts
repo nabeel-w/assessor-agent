@@ -1,6 +1,7 @@
 import {
   CLASSIFICATION_MARKING,
   type DocumentsReviewedRow,
+  type ExportedText,
   type ExportReport,
   type JustificationRow,
   ok,
@@ -16,6 +17,15 @@ import { ENGAGEMENT_HELP, JSON_HELP } from "#src/options.ts";
 import { writeResult } from "#src/output.ts";
 import type { CommandDeps } from "#src/program.ts";
 
+/** How the plain-text report names each field of exported text. */
+const EXPORTED_TEXT_NAMES: Record<ExportedText, string> = {
+  justification: "justification",
+  implementation: "implementation description",
+  provider: "provider name",
+  businessDecision: "business-decision rationale",
+  remediation: "recommended remediation",
+};
+
 /** Plain-text `aa export`: what the matrix holds, where it is kept and whether it left. */
 export function renderExportText(report: ExportReport): string {
   const lines = [
@@ -27,7 +37,14 @@ export function renderExportText(report: ExportReport): string {
   }
   lines.push(row("marking", CLASSIFICATION_MARKING[report.label]));
   for (const notice of report.redactions) {
-    lines.push(row("check", `${notice.ismId}: its justification holds a ${notice.what}`));
+    const field = EXPORTED_TEXT_NAMES[notice.field];
+    lines.push(row("check", `${notice.ismId}: its ${field} holds a ${notice.what}`));
+  }
+  if (report.unjustified.length > 0) {
+    const ids = report.unjustified.join(", ");
+    lines.push(
+      row("justify", `${ids}: no written justification; add one with an edit in aa review`),
+    );
   }
   lines.push(row("files", report.files.join(", ")));
   lines.push(

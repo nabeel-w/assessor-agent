@@ -34,7 +34,7 @@ Every command opens as a short form with the same choices as its flags; Tab move
 | `/search` | Keyword and semantic search | `aa search` |
 | `/reindex` | Rebuilds the search index | `aa index rebuild` |
 | `/map`, `/gaps` | Proposes outcomes; runs the rules | `aa map`, `aa gaps` |
-| `/review` (Ctrl-R) | The review screen: accept, edit or reject proposals | `aa review` |
+| `/review` (Ctrl-R) | The review screen: accept, edit or reject proposals (an edit or a reject needs a justification), and record a control's details with `d` | `aa review` |
 | `/controls`, `/diff` | Controls in scope; changes in a newer ISM release | `aa controls list`, `aa controls diff` |
 | `/scope`, `/scope-set` | Shows or changes which controls are in scope | `aa controls scope list`, `aa controls scope set` |
 | `/rules`, `/rules-set` | Shows or changes rule settings | `aa rules show`, `aa rules set` |

@@ -2,6 +2,7 @@ import {
   CLASSIFICATION_MARKING,
   CONTROLS_MATRIX_COLUMNS,
   type ControlsMatrixRow,
+  definedFields,
   evidenceLocationText,
   fromPromise,
   type Result,
@@ -21,6 +22,9 @@ import type { DecidedControl, DecidedControls } from "#src/decided.ts";
 /** Widths, in characters, of the columns that hold more than a word. */
 const WIDE: Partial<Record<keyof ControlsMatrixRow, number>> = {
   statement: 60,
+  implementation: 50,
+  provider: 24,
+  methods: 22,
   justification: 60,
   evidence: 50,
   applicability: 16,
@@ -28,15 +32,22 @@ const WIDE: Partial<Record<keyof ControlsMatrixRow, number>> = {
 };
 const NARROW = 14;
 
-/** The matrix row of one decided control. */
+/** The matrix row of one decided control: its details only as the assessor recorded them. */
 export function controlsMatrixRow(row: DecidedControl): ControlsMatrixRow {
-  const { control, decision } = row;
+  const { control, decision, details } = row;
   const evidence = row.evidence.map(evidenceLocationText).join("\n");
+  const methods = details?.methods.join(", ") ?? "";
   return {
     ismId: control.ismId,
     revision: control.revision,
     statement: control.statement,
     applicability: control.applicability.join(", "),
+    ...definedFields({
+      implementation: details?.implementation,
+      responsibility: details?.responsibility,
+      provider: details?.provider,
+    }),
+    ...(methods === "" ? {} : { methods }),
     outcome: row.outcome.outcome,
     ...(row.evidenceQuality === undefined ? {} : { evidenceQuality: row.evidenceQuality }),
     ...(row.justification === undefined ? {} : { justification: row.justification }),

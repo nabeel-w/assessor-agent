@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { EngagementId } from "#src/ids.ts";
 import { AssessmentOutcome, DecisionAction, EvidenceQuality } from "#src/schemas/assessment.ts";
+import { Responsibility } from "#src/schemas/control-details.ts";
 import { RedactionNotice } from "#src/schemas/export-checks.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import { Count, IsoInstant } from "#src/schemas/records.ts";
@@ -9,8 +10,9 @@ import { Count, IsoInstant } from "#src/schemas/records.ts";
  * The controls matrix `aa export` writes (P6-T1; PRD FR-32, SR-12; principles P4 and P7): one row
  * per control an assessor decided, never a proposal's outcome. `ControlsMatrixRow` is the one
  * definition of its columns: their order is the schema's, their headers its descriptions, so the
- * XLSX and CSV views cannot drift from it. The column set awaits the adviser's review against
- * ASD's current templates (BUILD-SPEC P6-T1).
+ * XLSX and CSV views cannot drift from it. The columns follow the IRAP Common Assessment
+ * Framework (v1.0, 2025): implementation, responsibility and assessment method come from the
+ * assessor's control details (#172), in the order the assessor adviser chose (#161).
  */
 
 /**
@@ -31,6 +33,10 @@ export const ControlsMatrixRow = z.strictObject({
   revision: z.int().nonnegative().describe("Revision"),
   statement: z.string().min(1).describe("Control statement"),
   applicability: z.string().describe("Applicability"),
+  implementation: z.string().optional().describe("Implementation"),
+  responsibility: Responsibility.optional().describe("Responsibility"),
+  provider: z.string().optional().describe("Provider"),
+  methods: z.string().optional().describe("Assessment method"),
   outcome: AssessmentOutcome.describe("Outcome"),
   evidenceQuality: EvidenceQuality.optional().describe("Evidence quality"),
   justification: z.string().optional().describe("Justification"),
@@ -73,5 +79,10 @@ export const ExportReport = z.strictObject({
   files: z.array(ExportName),
   written: z.boolean(),
   redactions: z.array(RedactionNotice),
+  /**
+   * Decided controls with no written justification: decisions recorded before every edit had to
+   * say why (#173). Listed for the assessor to justify with an edit in `aa review`.
+   */
+  unjustified: z.array(IsmId),
 });
 export type ExportReport = z.infer<typeof ExportReport>;

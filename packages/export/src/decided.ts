@@ -3,7 +3,9 @@ import {
   aaError,
   type Classification,
   type Control,
+  type ControlDetails,
   currentDecisions,
+  currentDetails,
   type DecidedOutcome,
   type Decision,
   decidedOutcome,
@@ -23,6 +25,7 @@ import {
 } from "@aa/core";
 import {
   CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
   DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   type EngagementStore,
@@ -34,7 +37,8 @@ import {
 /**
  * What the deliverables rest on (P6-T1, P6-T2; principle P4): each control in scope that an
  * assessor decided, with its current decision, the outcome it sets and the evidence it cites.
- * A proposal alone never makes a row: its outcome is not read, only the decision's. The controls
+ * A proposal alone never makes a row: its outcome is not read, only the decision's; the details
+ * shown beside it are the assessor's too (#172, #173). The controls
  * matrix and the report drafts both read these, so what counts as decided is defined once, here.
  */
 
@@ -57,6 +61,8 @@ export interface DecidedControl {
   readonly justification?: string | undefined;
   /** The verified citations of the proposal accepted or edited; a reject cites nothing. */
   readonly evidence: readonly EvidenceReference[];
+  /** The assessor's current details on the control (#172, #173), if they recorded any. */
+  readonly details?: ControlDetails | undefined;
 }
 
 /** The engagement's decided controls, by ISM id, and what is still to decide. */
@@ -126,6 +132,7 @@ async function decidedControl(
   files: ReadonlyMap<EvidenceFileId, FileFacts>,
   control: Control,
   decision: Decision,
+  details: ControlDetails | undefined,
 ): Promise<Result<DecidedControl>> {
   const proposal = await proposalOf(store, decision);
   if (!proposal.ok) return proposal;
@@ -139,6 +146,7 @@ async function decidedControl(
     evidenceQuality: accepted?.evidenceQuality,
     justification: decision.rationale ?? accepted?.rationale,
     evidence: evidence.value,
+    details,
   });
 }
 
@@ -161,6 +169,9 @@ export async function loadDecidedControls(
   if (!marks.ok) return marks;
   const decisions = await store.list(DECISIONS_TABLE);
   if (!decisions.ok) return decisions;
+  const details = await store.list(CONTROL_DETAILS_TABLE);
+  if (!details.ok) return details;
+  const detailsOf = new Map(currentDetails(details.value).map((d) => [d.ismId, d]));
   const fields = ["id", "originalPath", "sha256", "label"] as const;
   const files = await store.listFields(EVIDENCE_FILES_TABLE, fields);
   if (!files.ok) return files;
@@ -174,7 +185,13 @@ export async function loadDecidedControls(
       undecided.push(control.ismId);
       continue;
     }
-    const row = await decidedControl(store, byFile, control, decision);
+    const row = await decidedControl(
+      store,
+      byFile,
+      control,
+      decision,
+      detailsOf.get(control.ismId),
+    );
     if (!row.ok) return row;
     rows.push(row.value);
   }

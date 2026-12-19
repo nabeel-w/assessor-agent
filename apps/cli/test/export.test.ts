@@ -66,7 +66,7 @@ describe("aa export (end to end, in process)", () => {
     ]);
     const draft = await Bun.file(join(out, "report-draft.md")).text();
     expect(draft).toContain(`| ${first} | Not implemented | Synthetic: no evidence`);
-    expect(draft).toContain("## 7. Appendix A: Documents reviewed");
+    expect(draft).toContain("## 8.1 Assessment of ISM guidelines");
     const csv = await Bun.file(join(out, "controls-matrix.csv")).text();
     expect(csv).toContain(`\r\n${first},`);
     for (const other of inScope.slice(1)) expect(csv).not.toContain(other);
@@ -104,9 +104,22 @@ describe("aa export (end to end, in process)", () => {
       partial: true,
       files: ["controls-matrix.csv", "controls-matrix.xlsx"],
       written: true,
-      redactions: [{ ismId: "ISM-9001", kind: "personal-information", what: "mobile number" }],
+      redactions: [
+        {
+          ismId: "ISM-9001",
+          field: "justification",
+          kind: "personal-information",
+          what: "mobile number",
+        },
+        { ismId: "ISM-9002", field: "remediation", kind: "personal-information", what: "name" },
+      ],
+      unjustified: ["ISM-9003", "ISM-9004"],
     });
     expect(text).toContain("  check       ISM-9001: its justification holds a mobile number\n");
+    expect(text).toContain("  check       ISM-9002: its recommended remediation holds a name\n");
+    expect(text).toContain(
+      "  justify     ISM-9003, ISM-9004: no written justification; add one with an edit in aa review\n",
+    );
     expect(text).toContain("  left out    3 controls in scope with no decision yet\n");
     expect(text).toContain("  marking     OFFICIAL: Sensitive\n");
     expect(text).toContain("Written in clear to the new folder given with --out");
