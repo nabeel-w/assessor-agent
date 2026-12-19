@@ -708,12 +708,14 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           sudo installer -pkg "$(ls installers/assessor-agent-*-"$PLATFORM".pkg)" -target /
           sudo /usr/local/assessor-agent/uninstall.sh
-          test ! -e /usr/local/bin/aa && test ! -e /usr/local/assessor-agent
+          fail() { echo "::error title=Installer check::$1"; exit 1; }
+          if [ -e /usr/local/bin/aa ] || [ -L /usr/local/bin/aa ]; then fail "the aa link is still there"; fi
+          if [ -e /usr/local/assessor-agent ]; then fail "the program folder is still there"; fi
           if pkgutil --pkg-info net.uprez.assessor-agent > /dev/null 2>&1; then
-            echo "::error title=Installer check::the package receipt is still there"
-            exit 1
+            fail "the package receipt is still there"
           fi
-          test -f /tmp/aa-data/keep
+          # The data root is nobody's and owner-only, so only root can look inside it.
+          sudo test -f /tmp/aa-data/keep || fail "the data root lost its marker"
       - name: remove the pf rule (macOS)
         if: always() && runner.os == 'macOS'
         run: |
