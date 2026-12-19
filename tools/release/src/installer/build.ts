@@ -107,7 +107,16 @@ function buildLinuxPackage(build: TargetBuild, format: "deb" | "rpm" | "apk"): v
   const definition = nfpmConfig({ ...build, postinstall: script });
   write(config, `${JSON.stringify(definition, null, 2)}\n`);
   exec(
-    [tool("NFPM", "nfpm"), "package", "--config", config, "--packager", format, "--target", build.out],
+    [
+      tool("NFPM", "nfpm"),
+      "package",
+      "--config",
+      config,
+      "--packager",
+      format,
+      "--target",
+      build.out,
+    ],
     build.work,
     { SOURCE_DATE_EPOCH: String(build.epoch) },
   );
@@ -238,4 +247,3 @@ export async function buildInstallers(run: InstallerRun): Promise<number> {
   }
   return 0;
 }
-

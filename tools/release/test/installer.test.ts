@@ -6,8 +6,8 @@ import { TARGETS } from "@aa/tools-build/targets";
 import fc from "fast-check";
 import { installShHeader } from "#src/installer/install-sh.ts";
 import {
-  formatsOf,
   foldersOf,
+  formatsOf,
   installerFile,
   modeOf,
   payloadPaths,

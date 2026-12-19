@@ -61,10 +61,23 @@ describe("parseCommand", () => {
       },
     });
     expect(
-      parseCommand(["installer", "--from", "dist/d", "--out", "dist/i", "--target", "bun-linux-x64"]),
+      parseCommand([
+        "installer",
+        "--from",
+        "dist/d",
+        "--out",
+        "dist/i",
+        "--target",
+        "bun-linux-x64",
+      ]),
     ).toEqual({
       ok: true,
-      command: { name: "installer", fromDir: "dist/d", outDir: "dist/i", targets: ["bun-linux-x64"] },
+      command: {
+        name: "installer",
+        fromDir: "dist/d",
+        outDir: "dist/i",
+        targets: ["bun-linux-x64"],
+      },
     });
     const outside = parseCommand(["installer", "--from", "/tmp/draft"]);
     expect(outside.ok ? "" : outside.message).toStartWith("not a folder under dist/: /tmp/draft");

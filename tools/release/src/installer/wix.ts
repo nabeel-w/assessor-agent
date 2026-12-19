@@ -3,8 +3,8 @@ import {
   binaryInRoot,
   DISPLAY_NAME,
   HOMEPAGE,
-  platformOf,
   PUBLISHER,
+  platformOf,
   UNSIGNED_NOTE,
   WINDOWS_FOLDER,
 } from "#src/installer/layout.ts";

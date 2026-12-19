@@ -21,8 +21,7 @@ export const SETUP_COMMAND = "setup.command";
 export const UNINSTALL_SCRIPT = "uninstall.sh";
 export const CONCLUSION_HTML = "conclusion.html";
 
-const hostArch = (target: Target): string =>
-  target === "bun-darwin-arm64" ? "arm64" : "x86_64";
+const hostArch = (target: Target): string => (target === "bun-darwin-arm64" ? "arm64" : "x86_64");
 
 /**
  * The distribution `productbuild` reads (decision 0009): one hidden choice, the system volume
@@ -61,8 +60,9 @@ export function postinstall(input: PkgInput): string {
     `link=${MACOS.link}`,
     'mkdir -p "$(dirname "$link")"',
     `ln -sf "$root/${binaryInRoot(input.target)}" "$link"`,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion, not a template
     'if [ -z "${COMMAND_LINE_INSTALL:-}" ]; then',
-    '  user=$(stat -f %Su /dev/console || true)',
+    "  user=$(stat -f %Su /dev/console || true)",
     '  if [ -n "$user" ] && [ "$user" != root ]; then',
     `    launchctl asuser "$(id -u "$user")" sudo -u "$user" open -a Terminal "$root/${SETUP_COMMAND}" || true`,
     "  fi",
@@ -74,6 +74,7 @@ export function postinstall(input: PkgInput): string {
 
 /** What Terminal runs when the installer opens it: setup, then a shell prompt stays. */
 export const setupCommand = (): string =>
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion, not a template
   ["#!/bin/sh", `"${MACOS.link}" setup`, 'exec "${SHELL:-/bin/zsh}" -l', ""].join("\n");
 
 /**

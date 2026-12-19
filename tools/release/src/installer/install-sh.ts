@@ -76,6 +76,7 @@ function scriptLines(input: InstallShInput, payloadLine: number): string[] {
     '  echo "refused: no sha256sum or shasum to check the payload with" >&2',
     "  exit 1",
     "fi",
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion, not a template
     'work=$(mktemp -d "${TMPDIR:-/tmp}/aa-install.XXXXXX")',
     "trap 'rm -rf \"$work\"' EXIT INT TERM",
     'tail -n "+$PAYLOAD_LINE" "$0" > "$work/payload.tar.gz"',
@@ -92,6 +93,7 @@ function scriptLines(input: InstallShInput, payloadLine: number): string[] {
     'mv "$new" "$root"',
     `ln -sf "$root/${binary}" "$link"`,
     `echo "Installed ${DISPLAY_NAME} $VERSION in $root; aa is $link"`,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell parameter expansion, not a template
     'case ":${PATH:-}:" in',
     '  *":$bindir:"*) ;;',
     '  *) echo "warning: $bindir is not on PATH; add it, for example: export PATH=\\"$bindir:\\$PATH\\"" >&2 ;;',
