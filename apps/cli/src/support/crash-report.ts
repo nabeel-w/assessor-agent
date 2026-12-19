@@ -9,6 +9,7 @@ import {
   only,
   REDACTED,
   reduceError,
+  utcDate,
 } from "@aa/core";
 import { type HostInput, hostFacts } from "#src/support/host-facts.ts";
 
@@ -61,12 +62,12 @@ function guarded<T>(read: (error: unknown) => T, error: unknown, fallback: T): T
  * Builds a crash report that is redacted by design (P7-T3, SR-2): it is assembled field by field
  * from closed sets and narrow formats, never by copying the error, so no message, cause, path,
  * argument value or other free text can reach it. Of the arguments only the command name is kept,
- * and only if it is one of `aa`'s commands. Never throws.
+ * and only if it is one of `aa`'s commands; of the time, only the UTC day (#119). Never throws.
  */
 export function buildCrashReport(error: unknown, context: CrashContext): CrashReport {
   return {
     format: CRASH_REPORT_FORMAT,
-    at: context.clock.now().toString(),
+    at: utcDate(context.clock.now()),
     ...hostFacts(context.host),
     ...definedFields({ command: only(CliCommand, context.args[0]) }),
     error: guarded(reduceError, error, { name: REDACTED }),

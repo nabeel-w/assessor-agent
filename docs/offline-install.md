@@ -53,11 +53,30 @@ Do this where you downloaded the bundle, before you copy it to the offline machi
    It must print `Signature and comment signature verified`. A bundle without
    `SHA256SUMS.minisig` is a test build, not a release; do not use it for an engagement.
 
-2. Check every file against `SHA256SUMS` (Linux: `sha256sum`; macOS: `shasum -a 256`):
+2. Check every file against `SHA256SUMS`. Linux:
 
    ```sh
    sha256sum --check --strict SHA256SUMS
    ```
+
+   macOS:
+
+   ```sh
+   shasum -a 256 --check SHA256SUMS
+   ```
+
+   Windows (PowerShell), from the bundle folder:
+
+   ```powershell
+   foreach ($line in Get-Content SHA256SUMS) {
+     $hash, $path = $line -split "  ", 2
+     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+     if ($actual -ne $hash) { throw "checksum mismatch: $path" }
+     "OK  $path"
+   }
+   ```
+
+   Every line must say OK.
 
 3. Copy the bundle, or only `SHA256SUMS` and the folder for your platform, to removable media.
 
@@ -168,7 +187,7 @@ aa doctor --offline
 | `bundle` | `ok`: the binary matches its line in the bundle's `SHA256SUMS` |
 | `keychain` | `ok` on macOS and Windows; on Linux `skipped` without a Secret Service, when each unlock asks for the passphrase |
 | `sqlite` | `ok`: the settings the engagement database needs and STRICT tables work |
-| `permissions` | `ok`: nothing in the data folder is open to other users (`skipped` on Windows) |
+| `permissions` | `ok`: nothing in the data folder is open to other users (`skipped` on Windows); if it fails, `aa doctor --fix-permissions` narrows them to owner only |
 | `sandbox` | `ok`: the parse worker starts in its sandbox |
 | `ocr` | `ok`: the self-test image is read with the embedded English data |
 | `endpoint` | `skipped (--offline)` |
@@ -185,10 +204,10 @@ unshare --user --map-root-user --net aa doctor --offline
 Where unprivileged user namespaces are turned off (Ubuntu 24.04 by default), use
 `sudo unshare --net "$(command -v aa)" doctor --offline` instead.
 
-The release workflow runs steps 2 and 4 on each of the six platforms with networking blocked
-(`unshare` on Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound
-firewall rule on Windows) before it signs `SHA256SUMS`. The musl builds are checked in an
-`alpine:3` container with `--network none` by the project's CI.
+The release workflow runs steps 2 and 4 on each of the six platforms and both musl builds with
+networking blocked (`unshare` on Linux, a `pf` rule on macOS that drops all traffic from the user
+running `aa`, an outbound firewall rule on Windows, an `alpine:3` container with `--network none`
+for musl) before it signs `SHA256SUMS`.
 
 ## 5. Next steps
 

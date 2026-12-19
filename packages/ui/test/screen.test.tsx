@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { aaError, type Decision, err, ok, type Result } from "@aa/core";
+import {
+  aaError,
+  type ControlDetails,
+  ControlDetailsId,
+  type Decision,
+  err,
+  ok,
+  type Result,
+} from "@aa/core";
 import { type Instance, render } from "ink";
 import { ReviewScreen } from "#src/review/ReviewScreen.tsx";
 import { showReviewScreen } from "#src/review/show.tsx";
-import type { DecisionRequest, ReviewItem } from "#src/review/types.ts";
+import type { DecisionRequest, DetailsRequest, ReviewItem } from "#src/review/types.ts";
 import { decisionFor, ismIdOf, itemFor, queueOf } from "./support.ts";
 import { type FakeTerminal, fakeTerminal, KEYS } from "./terminal.ts";
 
@@ -16,7 +24,16 @@ afterEach(() => {
 interface Shown {
   readonly terminal: FakeTerminal;
   readonly requests: DecisionRequest[];
+  readonly details: DetailsRequest[];
 }
+
+/** The details the screen asked to record, as the CLI would store them. */
+const storedDetails = (request: DetailsRequest): ControlDetails => ({
+  ...request,
+  id: ControlDetailsId.generate(),
+  assessor: "Synthetic Assessor",
+  at: "2026-12-19T01:00:00Z",
+});
 
 /** Draws the screen on a fake terminal, each frame written whole (Ink's debug mode). */
 async function shown(
@@ -39,7 +56,12 @@ async function shown(
     requests.push(request);
     return answer(request);
   };
-  const props = { title: "ENG-1", items, color: options.color ?? false, onDecide };
+  const details: DetailsRequest[] = [];
+  const onDetails = async (request: DetailsRequest) => {
+    details.push(request);
+    return ok(storedDetails(request));
+  };
+  const props = { title: "ENG-1", items, color: options.color ?? false, onDecide, onDetails };
   app = render(<ReviewScreen {...props} />, {
     stdin: terminal.stdin,
     stdout: terminal.stdout,
@@ -49,7 +71,7 @@ async function shown(
     exitOnCtrlC: false,
   });
   await Bun.sleep(20);
-  return { terminal, requests };
+  return { terminal, requests, details };
 }
 
 describe("the review screen", () => {
@@ -106,6 +128,32 @@ describe("the review screen", () => {
     expect(frame).toContain("Decision: accepted, Effective, by Synthetic Assessor");
   });
 
+  test("d records details through onDetails and the pane shows them (#172)", async () => {
+    const { terminal, details } = await shown([itemFor(1)]);
+    await terminal.type("d");
+    expect(terminal.lastFrame()).toContain(
+      "Implementation (Enter next, empty clears, Esc cancels)",
+    );
+    for (const c of "MFA") await terminal.type(c);
+    await terminal.type(KEYS.enter);
+    await terminal.type("1");
+    await terminal.type(KEYS.enter);
+    await terminal.type("1");
+    await terminal.type(KEYS.enter);
+    await Bun.sleep(20);
+    expect(details).toEqual([
+      {
+        ismId: "ISM-0001",
+        implementation: "MFA",
+        responsibility: "Organisation",
+        methods: ["Examine"],
+      },
+    ]);
+    const frame = terminal.lastFrame();
+    expect(frame).toContain("ISM-0001: details recorded");
+    expect(frame).toContain("Details: MFA; responsibility Organisation; methods Examine");
+  });
+
   test("a reject asks for an outcome and a reason, typed at the key line", async () => {
     const { terminal, requests } = await shown([itemFor(1)]);
     await terminal.type("r");
@@ -113,7 +161,9 @@ describe("the review screen", () => {
     await terminal.type("4");
     await terminal.type(KEYS.enter);
     for (const c of "Stale") await terminal.type(c);
-    expect(terminal.lastFrame()).toContain("Reason (required; Enter saves, Esc cancels): Stale_");
+    expect(terminal.lastFrame()).toContain(
+      "Justification (required; Enter saves, Esc cancels): Stale_",
+    );
     await terminal.type(KEYS.enter);
     await Bun.sleep(20);
     expect(requests[0]).toMatchObject({
@@ -145,11 +195,13 @@ describe("the review screen", () => {
   });
 });
 
+const noDetails = async (request: DetailsRequest) => ok(storedDetails(request));
+
 test("showReviewScreen returns when the assessor presses q", async () => {
   const terminal = fakeTerminal();
   const onDecide = async () => ok(decisionFor(itemFor(1)));
   const done = showReviewScreen(
-    { title: "ENG-1", items: [itemFor(1)], color: false, onDecide },
+    { title: "ENG-1", items: [itemFor(1)], color: false, onDecide, onDetails: noDetails },
     terminal,
   );
   await Bun.sleep(20);
@@ -168,6 +220,7 @@ test("each key reports activity, and the screen closes when the engagement locks
       items: [itemFor(1), itemFor(2)],
       color: false,
       onDecide: async () => ok(decisionFor(itemFor(1))),
+      onDetails: noDetails,
       onActivity: () => {
         keys += 1;
       },

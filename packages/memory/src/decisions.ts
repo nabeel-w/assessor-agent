@@ -62,6 +62,10 @@ const NOT_ITS_OUTCOME = aaError(
   "An accept keeps the proposal's outcome; edit it to set another",
 );
 const NO_OUTCOME = aaError("USER_INVALID_ARGUMENT", "An edit or a reject sets an outcome");
+const NO_REASON = aaError(
+  "USER_INVALID_ARGUMENT",
+  "An edit or a reject needs a written justification: say why",
+);
 
 /** The proposal acted on, checked to be for the same control; undefined when none is named. */
 async function actedOn(
@@ -104,6 +108,10 @@ export async function recordDecision(
   const outcome = outcomeOf(input, proposal.value);
   if (!outcome.ok) return outcome;
   const reason = input.reason?.trim() ?? "";
+  // The framework wants a justification for every outcome (#172): an accept carries the
+  // proposal's, an edit or a reject the assessor's own. Not in the schema, so older decisions
+  // recorded without one still read.
+  if (input.action !== "accept" && reason === "") return err(NO_REASON);
   const parsed = Decision.safeParse({
     id: DecisionId.generate(),
     ...(input.proposalId !== undefined && { proposalId: input.proposalId }),

@@ -21,6 +21,7 @@ const APPENDIX: DocumentsReviewedRow[] = [
   {
     path: `policies/${CANARY}-patching.pdf`,
     title: "Synthetic Patching Policy",
+    kind: "policy",
     documentId: "POL-007",
     version: "3.1",
     approved: "2026-11-02",
@@ -67,21 +68,48 @@ describe("the report draft (P6-T2, FR-33, FR-49, principle P4)", () => {
     expect(markdown).toBe(await Bun.file(GOLDEN).text());
   });
 
-  test("has every section of the PRD, each marked as a draft", async () => {
+  test("has the ASD template's sections in its order, each marked as a draft (#173)", async () => {
     const draft = draftOf(await decided());
     expect(draft.sections.map((section) => section.title)).toEqual([
-      "System overview",
-      "Assessment boundary",
-      "Strengths",
-      "Weaknesses",
-      "Limitations",
-      "Recommendations",
-      "Appendix A: Documents reviewed",
+      "Front matter: document details",
+      "3 Executive summary",
+      "3.1 and 7.1 Strengths",
+      "3.1 and 7.1 Weaknesses",
+      "6.2 Sampling and evidence collection",
+      "6.3 Assessment boundary and exclusions",
+      "6.3 Limitations",
+      "7.8 Control overview",
+      "8.1 Assessment of ISM guidelines",
     ]);
     for (const section of draft.sections) {
       expect(section.blocks[0]).toEqual({ kind: "note", text: DRAFT_NOTE });
     }
     expect(draft.notice).toStartWith("DRAFT");
+  });
+
+  test("7.8 puts a business decision, an alternate control and a missing remediation in place", async () => {
+    const rows = await decided();
+    const [first, second, third] = rows.rows;
+    const details = second?.details;
+    if (first === undefined || second === undefined || third === undefined || !details) {
+      throw new Error("rows");
+    }
+    const business = { ...details, businessDecision: "Synthetic: the legacy app needs it." };
+    const alternate = {
+      ...first,
+      outcome: { ...first.outcome, outcome: "Alternate control" as const },
+    };
+    const changed = [alternate, { ...second, details: business }, { ...third, details: undefined }];
+    const markdown = reportMarkdown(draftOf({ ...rows, rows: changed }));
+    const overview = markdown.slice(markdown.indexOf("## 7.8"), markdown.indexOf("## 8.1"));
+    expect(overview).toContain(
+      "| ISM-9001 | Synthetic control: a synthetic security officer is appointed. | Canaryp6t1matrix: MFA on every remote login, enforced by the identity provider. |",
+    );
+    expect(overview).toContain("Synthetic: the legacy app needs it. |");
+    expect(overview).toContain("### Controls requiring remediation\n\nNone.");
+    expect(overview).toContain(
+      "_For the assessor: 1 control has no recommended remediation yet; press d on the review screen to record it._",
+    );
   });
 
   test("holds no unreviewed content: no proposal's outcome or justification", async () => {
@@ -106,8 +134,9 @@ describe("the report draft (P6-T2, FR-33, FR-49, principle P4)", () => {
     const parts = partsOf(unwrap(await reportDocx(draft)));
     const body = parts["word/document.xml"] ?? "";
     expect(body).toContain("IRAP assessment report: draft sections");
-    expect(body).toContain("1. System overview");
-    expect(body).toContain("7. Appendix A: Documents reviewed");
+    expect(body).toContain("3 Executive summary");
+    expect(body).toContain("8.1 Assessment of ISM guidelines");
+    expect(body).toContain("Controls requiring remediation");
     expect(body).toContain("Synthetic Patching Policy");
     expect(body).toContain("<w:tblHeader/>");
     expect(body).not.toContain("the model&apos;s justification for ISM-9007");
@@ -124,11 +153,12 @@ describe("the report draft (P6-T2, FR-33, FR-49, principle P4)", () => {
       fc.asyncProperty(TEXT, async (justification) => {
         const odd = { ...rows, rows: rows.rows.map((row) => ({ ...row, justification })) };
         const draft = draftOf(odd);
-        const table = reportMarkdown(draft)
-          .split("\n")
-          .filter((line) => line.startsWith("| ISM-9001 |"));
-        for (const line of table) {
-          expect(line.split(/(?<!\\)\|/)).toHaveLength(6);
+        const cells = (line: string) => line.split(/(?<!\\)\|/).length;
+        const tables = reportMarkdown(draft)
+          .split("\n\n")
+          .filter((block) => block.startsWith("| "));
+        for (const lines of tables.map((block) => block.split("\n"))) {
+          for (const line of lines) expect(cells(line)).toBe(cells(lines[0] ?? ""));
         }
         const body = partsOf(unwrap(await reportDocx(draft)))["word/document.xml"] ?? "";
         expect(invalidXml.test(body)).toBe(false);

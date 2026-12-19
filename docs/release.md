@@ -80,13 +80,17 @@ What stops an unreviewed commit from being signed:
    Windows binaries in it are unsigned; the darwin-x64 one still carries Bun's own signature,
    which no longer matches, so re-sign it ad hoc (`codesign --force --sign -`) before it uses
    the keychain (#77 item 4).
-8. **bundle-check** (every run that makes a draft, no secrets, six native runners): follows the
-   bundle's `INSTALL.md` on each platform. It checks that platform's files against `SHA256SUMS`
-   with the platform's own tools (`sha256sum`, `shasum`, PowerShell `Get-FileHash`), then runs
-   `aa --version` and `aa doctor --offline` with networking blocked (`sudo unshare --net` on
-   Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound firewall rule for
-   the binary on Windows). The `bundle`, `sandbox` and `ocr` checks must be `ok`. This is the
-   P7-T2 acceptance criterion "installs and verifies on all six platforms with networking off".
+8. **bundle-check** (every run that makes a draft, no secrets, six native runners and the two
+   musl builds): follows the bundle's `INSTALL.md` on each platform. It checks that platform's
+   files against `SHA256SUMS` with the platform's own tools (`sha256sum`, `shasum`, PowerShell
+   `Get-FileHash`), then runs `aa --version` and `aa doctor --offline` with networking blocked
+   (`sudo unshare --net` on Linux, a `pf` rule on macOS that drops all traffic from the user
+   running `aa`, an outbound firewall rule for the binary on Windows, an `alpine:3` container with
+   `--network none` for musl). It reads `aa doctor --offline --json` with `jq`: the `bundle`,
+   `sandbox` and `ocr` checks must be `ok` (`bundle` and `ocr` for musl). On macOS a last step
+   flushes the `pf` anchor and releases pf, so a reused runner is left as it was (#113). This is
+   the P7-T2 acceptance criterion "installs and verifies on all six platforms with networking
+   off".
 9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign 2.0.1
    (pinned by SHA-256), signs `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
    in this job; only the signing step sees the key, which is removed by a trap set before it is
@@ -262,7 +266,7 @@ means and how to write the notes.
      `verify` job's own check for this;
    - checks that **verify**, **reproducible** and **hardened-runtime** passed;
    - after the run, reads the notices: any skipped signing step is listed there.
-5. Check that **bundle-check** passed on all six platforms. The **assets** job then attaches one
+5. Check that **bundle-check** passed on all six platforms and both musl builds. The **assets** job then attaches one
    archive per target, `assessor-agent-<version>-<target>.tar.gz` (the target's folder beside
    `SHA256SUMS`, the guides, the SBOM and the licence files, executable bits set), plus
    `SHA256SUMS` and `SHA256SUMS.minisig`, to the release. Check them:

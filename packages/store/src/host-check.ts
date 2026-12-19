@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite";
-import { lstat, readdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { aaError, err, fromPromise, ok, type Result } from "@aa/core";
 import { PRAGMAS, pragma } from "#src/database.ts";
 import { ioError } from "#src/io-error.ts";
+import { FILE_MODE, FOLDER_MODE } from "#src/layout.ts";
 import { fts5Available } from "#src/search-backend.ts";
 
 /** What `aa doctor` learns about this SQLite. */
@@ -75,4 +77,46 @@ export async function widePaths(dataRoot: string): Promise<Result<readonly strin
     if (isWiderThanPrivate(stat.mode)) wide.push(relative(dataRoot, path));
   }
   return ok(wide);
+}
+
+/** What `narrowWidePaths` did: how many paths it narrowed, and how many it could not. */
+export interface NarrowedPaths {
+  readonly narrowed: number;
+  readonly failed: number;
+}
+
+/**
+ * Sets one path to the store's own mode (folders 0700, files 0600), through a handle opened
+ * without following a link, so a path swapped for a link after the scan is never changed. Only
+ * folders and regular files are touched.
+ */
+async function narrowOne(path: string): Promise<boolean> {
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => null);
+  if (handle === null) return false;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isDirectory() && !stat.isFile()) return false;
+    await handle.chmod(stat.isDirectory() ? FOLDER_MODE : FILE_MODE);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * `aa doctor --fix-permissions` (#161): narrows every path `widePaths` finds under the data root
+ * to the modes the store makes (folders 0700, files 0600). POSIX only: on Windows the data root
+ * inherits the profile's ACL, and nothing is changed. Links are never followed.
+ */
+export async function narrowWidePaths(dataRoot: string): Promise<Result<NarrowedPaths>> {
+  if (process.platform === "win32") return ok({ narrowed: 0, failed: 0 });
+  const wide = await widePaths(dataRoot);
+  if (!wide.ok) return wide;
+  let narrowed = 0;
+  for (const path of wide.value ?? []) {
+    if (await narrowOne(join(dataRoot, path))) narrowed += 1;
+  }
+  return ok({ narrowed, failed: (wide.value?.length ?? 0) - narrowed });
 }

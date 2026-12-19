@@ -19,7 +19,7 @@ import { type DecidedControls, loadDecidedControls } from "#src/decided.ts";
 import { makeNewFolder, writeNewFile } from "#src/files.ts";
 import { withHouseStyle } from "#src/house-style.ts";
 import { controlsMatrixCsv, controlsMatrixXlsx } from "#src/matrix.ts";
-import { screenJustifications } from "#src/redaction.ts";
+import { screenExportedText, unjustifiedControls } from "#src/redaction.ts";
 import { reportDraft } from "#src/report.ts";
 import { reportDocx } from "#src/report-docx.ts";
 import { reportMarkdown } from "#src/report-markdown.ts";
@@ -48,7 +48,7 @@ export interface ExportInput {
   readonly documentsReviewed: readonly DocumentsReviewedRow[];
   /** The firm's house-style wording of justifications: the FR-47 rule's rows, if it ran. */
   readonly justifications: readonly JustificationRow[];
-  /** The redaction check, run on every justification before it is written (FR-49). */
+  /** The redaction check, run on every piece of free text before it is written (FR-49). */
   readonly screen: RedactionScreen;
 }
 
@@ -95,7 +95,7 @@ async function storeDeliverables(input: ExportInput): Promise<Result<ExportRepor
   const pending = decided.undecided.length;
   if (rows.length === 0) return err(NOTHING_DECIDED);
   if (pending > 0 && !input.partial) return err(undecided(pending));
-  const redactions = screenJustifications(decided, input.screen);
+  const redactions = screenExportedText(decided, input.screen);
   if (!redactions.ok) return redactions;
   const files = await deliverables(decided, input);
   if (!files.ok) return files;
@@ -119,6 +119,7 @@ async function storeDeliverables(input: ExportInput): Promise<Result<ExportRepor
     files: names,
     written: false,
     redactions: redactions.value,
+    unjustified: unjustifiedControls(decided),
   });
 }
 

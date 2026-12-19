@@ -6,17 +6,17 @@ import { type Column, defineRule } from "#src/rule.ts";
 
 /**
  * FR-49, PRD task 13: the documents-reviewed appendix of the report. One row per evidence file,
- * in path order, with the title, document id, version and approval date its front page states
+ * in path order, with the title, kind, document id, version and approval date its front page states
  * (the same facts as the evidence register, FR-40), its marking and its SHA-256, so a reader can
  * tell exactly which version was reviewed.
  */
 
 function appendixRow(document: RuleDocument): DocumentsReviewedRow {
   const { file } = document;
-  const { title, documentId, version, approved } = documentMetadata(document);
+  const { title, kind, documentId, version, approved } = documentMetadata(document);
   return {
     path: file.originalPath,
-    ...definedFields({ title, documentId, version, approved }),
+    ...definedFields({ title, kind, documentId, version, approved }),
     label: file.label,
     sha256: file.sha256,
     readable: file.parseStatus === "parsed",
@@ -25,6 +25,7 @@ function appendixRow(document: RuleDocument): DocumentsReviewedRow {
 
 const COLUMNS: readonly Column<DocumentsReviewedRow>[] = [
   { header: "Document", cell: (row) => row.title ?? row.path },
+  { header: "Type", cell: (row) => row.kind },
   { header: "Document ID", cell: (row) => row.documentId },
   { header: "Version", cell: (row) => row.version },
   { header: "Approved", cell: (row) => row.approved },

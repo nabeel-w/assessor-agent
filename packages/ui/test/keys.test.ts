@@ -112,7 +112,7 @@ describe("decisions", () => {
     expect(press(start, "j", "j", "a").state.message).toContain("Nothing to accept");
   });
 
-  test("e picks an outcome by arrows or digit, then an optional reason", () => {
+  test("e picks an outcome by arrows or digit, then a required justification (#172)", () => {
     const choosing = press(start, "e").state;
     expect(choosing.mode).toEqual({ kind: "outcome", action: "edit", choice: 0 });
     expect(press(choosing, key("", { up: true })).state.mode).toMatchObject({ choice: 6 });
@@ -147,11 +147,9 @@ describe("decisions", () => {
         reason: "See note",
       },
     });
-    const bare = press(start, "j", "e", "j", ENTER, ENTER).intent;
-    expect(bare).toEqual({
-      kind: "decide",
-      request: { ismId: "ISM-0002", proposalId: undefined, action: "edit", outcome: "Ineffective" },
-    });
+    const bare = press(start, "j", "e", "j", ENTER, ENTER);
+    expect(bare.intent).toBeUndefined();
+    expect(bare.state.message).toContain("needs a written justification");
   });
 
   test("r needs a reason; Esc cancels at any step; controls typed become spaces", () => {
@@ -163,7 +161,7 @@ describe("decisions", () => {
     });
     const empty = press(reasoning.state, " ", ENTER);
     expect(empty.intent).toBeUndefined();
-    expect(empty.state.message).toContain("needs a reason");
+    expect(empty.state.message).toContain("needs a written justification");
     const done = press(empty.state, "\u001b[31mno\u0007", ENTER);
     expect(done.intent).toMatchObject({ request: { action: "reject", reason: "[31mno" } });
     expect(press(reasoning.state, ESC).state).toMatchObject({

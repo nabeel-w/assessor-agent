@@ -1,7 +1,8 @@
-import type { AssessmentOutcome, Decision, DecisionAction } from "@aa/core";
+import type { AssessmentOutcome, ControlDetails, Decision, DecisionAction } from "@aa/core";
+import type { DetailsForm } from "#src/review/details-form.ts";
 import { filterItems, NO_FILTER, type ReviewFilter } from "#src/review/filter.ts";
 import { ACTION_DONE } from "#src/review/labels.ts";
-import type { DecisionRequest, ReviewItem } from "#src/review/types.ts";
+import type { DecisionRequest, DetailsRequest, ReviewItem } from "#src/review/types.ts";
 import { clamp, listWindow } from "#src/review/window.ts";
 
 /**
@@ -16,14 +17,16 @@ export type Mode =
   | { readonly kind: "help" }
   /** Choosing the outcome of an edit or a reject; `choice` indexes the outcomes. */
   | { readonly kind: "outcome"; readonly action: "edit" | "reject"; readonly choice: number }
-  /** Typing the reason; a reject must have one. */
+  /** Typing the reason; an edit and a reject must have one. */
   | {
       readonly kind: "reason";
       readonly action: DecisionAction;
       readonly outcome: AssessmentOutcome;
       readonly text: string;
     }
-  /** A decision is being recorded; keys wait. */
+  /** Filling in the control's details, one field at a time (#172, #173). */
+  | DetailsForm
+  /** A decision or details are being recorded; keys wait. */
   | { readonly kind: "saving" };
 
 export interface ReviewState {
@@ -60,7 +63,9 @@ export interface KeyPress {
 
 /** What the screen must do after a transition. */
 export type Intent =
-  { readonly kind: "decide"; readonly request: DecisionRequest } | { readonly kind: "quit" };
+  | { readonly kind: "decide"; readonly request: DecisionRequest }
+  | { readonly kind: "details"; readonly request: DetailsRequest }
+  | { readonly kind: "quit" };
 
 export interface Step {
   readonly state: ReviewState;
@@ -116,6 +121,14 @@ export function decided(state: ReviewState, decision: Decision): ReviewState {
   );
   const message = `${decision.ismId}: ${ACTION_DONE[decision.action]}, ${decision.outcome}`;
   return { ...refilter(state, items, state.filter), mode: BROWSE, message };
+}
+
+/** A control's details were recorded: the control shows them. */
+export function detailed(state: ReviewState, details: ControlDetails): ReviewState {
+  const items = state.items.map((item) =>
+    item.control.ismId === details.ismId ? { ...item, details } : item,
+  );
+  return { ...state, items, mode: BROWSE, message: `${details.ismId}: details recorded` };
 }
 
 /** A decision was refused: nothing changed, and the screen says why. */

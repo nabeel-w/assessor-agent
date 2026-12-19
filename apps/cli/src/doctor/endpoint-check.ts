@@ -1,4 +1,4 @@
-import { ModelRole } from "@aa/core";
+import { type EndpointProbedPayload, ModelRole } from "@aa/core";
 import { type Environment, probeEndpoint } from "@aa/llm";
 import type { DoctorCheck } from "#src/doctor/report.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
@@ -18,10 +18,20 @@ export const ENDPOINT_NEEDS_ENGAGEMENT: DoctorCheck = {
   detail: "give --engagement <id> to check its model endpoint",
 };
 
+/** Puts one probe on the engagement's audit trail; a failed append fails the check. */
+async function recordProbe(
+  engagement: OpenedEngagement,
+  payload: EndpointProbedPayload,
+): Promise<string | undefined> {
+  const appended = await engagement.log.append("assessor", { action: "endpoint.probed", payload });
+  return appended.ok ? undefined : appended.error.message;
+}
+
 /**
  * Probes each distinct base URL the engagement's chat and embeddings models use, through
  * `@aa/llm`'s allow-list and transport (no key, no evidence): reachable, and over https with a
- * certificate this machine trusts. The first failure fails the check.
+ * certificate this machine trusts. Each probe is recorded as `endpoint.probed` (#161), answered
+ * or not. The first failure fails the check.
  */
 export async function checkEndpoint(
   engagement: OpenedEngagement,
@@ -32,8 +42,18 @@ export async function checkEndpoint(
   const endpoints = new Map(ModelRole.options.map((role) => [config[role].baseUrl, config[role]]));
   const answered: string[] = [];
   for (const endpoint of endpoints.values()) {
-    const host = new URL(endpoint.baseUrl).host;
+    const url = new URL(endpoint.baseUrl);
+    const { host } = url;
     const probed = await probeEndpoint(endpoint, { policy, env });
+    const unrecorded = await recordProbe(
+      engagement,
+      probed.ok
+        ? { host, answered: true, status: probed.value.status, tls: probed.value.tls }
+        : { host, answered: false, tls: url.protocol === "https:" },
+    );
+    if (unrecorded !== undefined) {
+      return { name: "endpoint", status: "failed", detail: `${host}: ${unrecorded}` };
+    }
     if (!probed.ok) {
       return { name: "endpoint", status: "failed", detail: `${host}: ${probed.error.message}` };
     }

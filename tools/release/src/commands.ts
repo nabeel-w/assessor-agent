@@ -5,7 +5,7 @@ import { staysInRealDist } from "@aa/tools-build/paths";
 import { REPO_ROOT, runBuild } from "@aa/tools-build/run";
 import type { Target } from "@aa/tools-build/targets";
 import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
-import { BUNDLE_DOCS, missingFiles } from "#src/bundle.ts";
+import { BUNDLE_DOCS, licenceFiles, missingFiles } from "#src/bundle.ts";
 import { compareSums, describeDiff, isIdentical } from "#src/checksums.ts";
 import type { Command } from "#src/cli-args.ts";
 import {
@@ -132,13 +132,21 @@ async function writeNotices(outDir: string, notices: readonly PackageNotices[]):
   );
 }
 
+/** The licence texts and notice files the `licences` step writes for this checkout's bun.lock. */
+function shippedLicenceFiles(): string[] {
+  const { packages } = inventory();
+  return licenceFiles(licenceTextsToShip(packages, EMBEDDED_DATA), packageNotices(repo, packages));
+}
+
 /**
  * Turns a built release folder into the offline bundle: checks that every target's binary, the
- * SBOM and the licence report are there, then adds the guides. `checksums` runs after it.
+ * SBOM, the licence report and the licence texts and notices it names are there, then adds the
+ * guides. `checksums` runs after it.
  */
 async function bundle(outDir: string): Promise<number> {
   const dir = fromRoot(outDir);
-  const missing = existsSync(dir) ? missingFiles(listFiles(dir)) : missingFiles([]);
+  const present = existsSync(dir) ? listFiles(dir) : [];
+  const missing = missingFiles(present, undefined, shippedLicenceFiles());
   for (const path of missing) say(`missing: ${outDir}/${path}`);
   if (missing.length > 0) {
     say("not a complete release folder: run build, sbom and licences into it first");

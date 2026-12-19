@@ -22,15 +22,15 @@ export {
   controlsMatrixTable,
   controlsMatrixXlsx,
 } from "#src/matrix.ts";
+export { ASD_TEMPLATE, reportDraft } from "#src/report.ts";
+export { reportDocx } from "#src/report-docx.ts";
+export { reportMarkdown } from "#src/report-markdown.ts";
 export {
   DRAFT_NOTE,
   type ReportBlock,
   type ReportDraft,
   type ReportInput,
   type ReportSection,
-  reportDraft,
-} from "#src/report.ts";
-export { reportDocx } from "#src/report-docx.ts";
-export { reportMarkdown } from "#src/report-markdown.ts";
+} from "#src/report-model.ts";
 export { PACK_AUDIT_TRAIL, PACK_EXPORTS, type SealInput, sealEngagement } from "#src/seal.ts";
 export { type PackVerifyOptions, verifySealedPack } from "#src/verify.ts";

@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { DocumentId, PlainDate, RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
+import { ControlDetailsField } from "#src/schemas/control-details.ts";
+import { DocumentId, EvidenceKind, RULE_FINDING_KINDS } from "#src/schemas/eval-labels.ts";
 import { Classification, IsmId } from "#src/schemas/ism.ts";
-import { Sha256Hex } from "#src/schemas/records.ts";
+import { PlainDate, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
  * What the report's export rests on (PRD FR-49): the documents-reviewed appendix (task 13) and
@@ -10,13 +11,15 @@ import { Sha256Hex } from "#src/schemas/records.ts";
  */
 
 /**
- * One evidence file as the report's documents-reviewed appendix lists it: its title, id,
- * version and approval date where its front page states them, its marking and its SHA-256.
+ * One evidence file as the report's documents-reviewed appendix lists it: its title, kind (#173),
+ * id, version and approval date where its front page or file type states them, its marking and
+ * its SHA-256.
  * `readable` is false for a file whose text aa has not read (failed, or waiting for OCR).
  */
 export const DocumentsReviewedRow = z.strictObject({
   path: z.string().min(1),
   title: z.string().min(1).optional(),
+  kind: EvidenceKind.optional(),
   documentId: DocumentId.optional(),
   version: z.string().min(1).optional(),
   approved: PlainDate.optional(),
@@ -44,11 +47,23 @@ export const RedactionRow = z.strictObject({
 export type RedactionRow = z.infer<typeof RedactionRow>;
 
 /**
+ * The free text of a decided control an export writes: its justification, and the assessor's
+ * control details that are words rather than a choice (#172, #173).
+ */
+export const ExportedText = z.enum([
+  "justification",
+  ...ControlDetailsField.extract(["implementation", "provider", "businessDecision", "remediation"])
+    .options,
+]);
+export type ExportedText = z.infer<typeof ExportedText>;
+
+/**
  * What the redaction check found in the text an export is about to write (FR-49, SR-10): the
- * control whose justification holds it, its kind and what it looks like. Never the text itself.
+ * control and the field that hold it, its kind and what it looks like. Never the text itself.
  */
 export const RedactionNotice = z.strictObject({
   ismId: IsmId,
+  field: ExportedText,
   kind: SensitiveKind,
   what: z.string().min(1).max(60),
 });

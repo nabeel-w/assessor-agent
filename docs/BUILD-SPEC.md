@@ -228,6 +228,8 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 
 **What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, the audit chain head hash, each audit entry's id, sequence number and previous-entry hash, and the other fields of `audit/seal.json` (format version, engagement id, entry count, signing time, public key and signature). Nothing else. The audit fields are in clear so that `aa audit verify` can check the chain and the signed head with no key, by hashing every entry's stored row, sealed columns included; an entry's time, actor, action and payload are encrypted (Amendment A2). The seal's entry count and signing time show how many entries there are and when the last was written; the product owner accepted that (Amendment A2).
 
+**What is plaintext outside engagements** (the complete list): the crash reports in `<data-root>/crash-reports/` (P7-T3, #119), each built field by field from closed sets with no client data by construction (`CrashReport` in `packages/core`). A report keeps the `aa` command name, which helps support, and only the UTC day of the crash, not its time; its file name (`crash-<day>-<n>.json`) and file times say no more. At most 20 are kept, the oldest removed first. They are not engagement data, so `aa destroy` leaves them.
+
 **Runtime rules**
 
 - SQLite runs with `journal_mode=WAL`, `secure_delete=ON`, `temp_store=MEMORY`, foreign keys on, strict tables. The canary test scans `-wal` and `-shm` files too.
@@ -528,7 +530,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa memory add/list/search/edit/delete` | Engagement memory; `search` embeds with the embeddings model when there is one (P3-T3) | embeddings, optional |
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
-| `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |
+| `aa doctor [--offline] [--engagement <id>] [--fix-permissions]` | Check platform, keychain, SQLite, data folder permissions (`--fix-permissions` narrows them to owner only), parse sandbox, OCR, bundle and, with an engagement, its endpoint (the probe is audited as `endpoint.probed`) | no |
 | `aa support [--out <path>]` | Prepare an issue report with no client data (versions, platform, doctor statuses, redacted crash reports); never sends anything (P7-T3, `docs/pilot-support.md`) | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 
@@ -603,7 +605,7 @@ If you hit a guardrail, stop and report instead of working around it.
 
 - Confirm the verify items in Phase 0 (P0-T5) before Phase 1 starts.
 - Choose the assessor adviser and the security owner; both appear in `CODEOWNERS`. *Named 17 December 2026: @nabeel-w holds both roles.*
-- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161).*
+- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161). 19 December 2026: the matrix columns (#172) and the report draft's sections and control-overview tables (#173) now follow that mapping, from the assessor's control details recorded on the review screen; an edit, like a reject, needs a written justification; the assessment degree is deferred to the adviser's review.*
 - Decide whether to fund a self-hosted GPU runner for nightly evaluation. *19 December 2026 (#144): the product owner decided that no model-backed run starts on a schedule, so nothing spends API quota unasked. The full evaluation (Gemini, Modal GLM, GPU tuning) is started by hand, before a release and after a model or prompt change; the smoke subset still runs in `bun run verify` on every change. A self-hosted runner would not change that rule.*
 - ~~Confirm the reported critical advisory against exceljs.~~ Confirmed on 17 December 2026; see "Spreadsheet library check" under Package decisions.
 

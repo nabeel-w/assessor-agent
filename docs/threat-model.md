@@ -165,7 +165,8 @@ What is in clear on disk, the complete list as the code stands:
 - `audit/seal.json`: format version, engagement id, entry count, head hash, signing time, public
   key and signature.
 - `destroyed/<engagement-id>.json` after `aa destroy` (section 5.10), and crash reports
-  (section 5.9), which hold no client data.
+  (section 5.9), which hold no client data: the command name and the UTC day of the crash, never
+  its time (#119); at most 20 are kept.
 
 Accepted leakage, which a person with a copy of the folder can learn without a key:
 

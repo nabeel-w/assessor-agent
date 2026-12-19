@@ -17,7 +17,14 @@ export {
 } from "#src/engagement-files.ts";
 export { listEngagementIds } from "#src/engagement-list.ts";
 export type { StoredExport } from "#src/exports.ts";
-export { isWiderThanPrivate, probeSqlite, type SqliteProbe, widePaths } from "#src/host-check.ts";
+export {
+  isWiderThanPrivate,
+  type NarrowedPaths,
+  narrowWidePaths,
+  probeSqlite,
+  type SqliteProbe,
+  widePaths,
+} from "#src/host-check.ts";
 export {
   type InstanceLock,
   instanceLockPath,
@@ -50,6 +57,7 @@ export {
 // The audit table and the seal writer are under `@aa/store/audit`, for `@aa/audit` only.
 export {
   CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
   DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,

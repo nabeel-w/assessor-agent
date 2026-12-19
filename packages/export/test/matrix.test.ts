@@ -84,7 +84,7 @@ describe("the controls matrix (P6-T1, FR-32)", () => {
     const csv = new TextDecoder().decode(controlsMatrixCsv(hostile));
     expect(csv).toContain(`'${formula.replaceAll('"', '""')}`);
     const xlsx = unwrap(await controlsMatrixXlsx(hostile, clock.now()));
-    const cell = (await readXlsx(xlsx, { sparse: true })).sheets[0]?.cells?.get("4,6");
+    const cell = (await readXlsx(xlsx, { sparse: true })).sheets[0]?.cells?.get("4,10");
     expect(cell).toMatchObject({ type: "string", value: formula });
     expect(cell?.formula).toBeUndefined();
   });
