@@ -33,6 +33,7 @@ export function renderSearchText(report: SearchReport): string {
       `\n${String(index + 1).padStart(3)}. ${evidenceLocationText(hit)}  (score ${hit.score.toPrecision(3)})\n`,
     );
     lines.push(`     ${hit.excerpt}\n`);
+    for (const excerpt of hit.moreExcerpts ?? []) lines.push(`     ${excerpt}\n`);
   });
   return lines.join("");
 }

@@ -172,6 +172,10 @@ Accepted leakage, which a person with a copy of the folder can learn without a k
 - How often each blinded search token occurs, and the length of each chunk (BUILD-SPEC,
   Encryption formats). Token positions are not stored: each chunk's tokens are stored as a sorted
   bag (issues #123 and #127).
+- After an engagement moves from the FTS5 backend to postings on a machine whose SQLite has no
+  FTS5, the old `search_fts` table (blinded tokens only, the same leakage as above) cannot be
+  dropped there; it stays until an FTS5-capable `aa` opens the engagement, and `aa destroy`
+  removes it with the rest of the folder (#127).
 - The number and approximate sizes of evidence files, rows and vector shards.
 - The number of audit entries and when the last one was written (Amendment A2).
 - File-system metadata the operating system keeps: creation and modification times, folder

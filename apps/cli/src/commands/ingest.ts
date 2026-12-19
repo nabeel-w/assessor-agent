@@ -36,6 +36,13 @@ export async function indexChunks(opened: OpenEngagement): Promise<Result<void>>
   return synced.ok ? ok(undefined) : synced;
 }
 
+/**
+ * The ingest report once the index step ran: as it was, or with the index step's error code as a
+ * warning, since the evidence is stored either way and the next search indexes it (#127).
+ */
+export const afterIndexing = (report: IngestReport, indexed: Result<void>): IngestReport =>
+  indexed.ok ? report : { ...report, notIndexed: indexed.error.code };
+
 /** What one ingest takes: the path and options of `aa ingest`, a stop signal and a progress sink. */
 export interface IngestRequest {
   readonly path: string;
@@ -48,7 +55,8 @@ export interface IngestRequest {
 
 /**
  * Takes the evidence at `request.path` into the open engagement and, unless stopped, adds the new
- * chunks to the keyword index; a failed index step is the result.
+ * chunks to the keyword index. A failed index step leaves the stored evidence as it is: the report
+ * carries its code as a warning, and the next search indexes the chunks (#127).
  */
 export async function ingestInto(
   opened: OpenEngagement,
@@ -70,7 +78,7 @@ export async function ingestInto(
   });
   if (!ingested.ok || request.signal.aborted) return ingested;
   const indexed = await indexChunks(opened);
-  return indexed.ok ? ingested : indexed;
+  return ok(afterIndexing(ingested.value, indexed));
 }
 
 /**

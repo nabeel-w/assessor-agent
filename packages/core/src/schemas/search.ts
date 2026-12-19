@@ -95,12 +95,17 @@ export function evidenceLocationText(where: EvidenceLocation): string {
  * excerpt of that text around the first span. Path and excerpt are client text: shown to the
  * assessor, never logged.
  */
+/** How many excerpts of later spans a hit shows besides its first. */
+export const MAX_MORE_EXCERPTS = 3;
+
 export const SearchHit = EvidenceLocation.extend({
   chunkId: ChunkId,
   fileId: EvidenceFileId,
   score: z.number(),
   spans: z.array(TextSpan),
   excerpt: z.string(),
+  /** Excerpts around later spans that the first excerpt does not show, a few at most (#127). */
+  moreExcerpts: z.array(z.string()).max(MAX_MORE_EXCERPTS).optional(),
 });
 export type SearchHit = z.infer<typeof SearchHit>;
 

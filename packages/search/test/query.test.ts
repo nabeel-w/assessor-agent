@@ -24,6 +24,15 @@ describe("parseQuery", () => {
     });
   });
 
+  test("reads `ISM 1173` with a space, quoted or not, as the id; a longer number is not one", () => {
+    expect(unwrap(parseQuery("ISM 1173 ism  0421"))).toEqual({
+      terms: ["ism-1173", "ism-0421"],
+      phrases: [],
+    });
+    expect(unwrap(parseQuery('"ISM 1173 applies"')).phrases).toEqual([["ism-1173", "applies"]]);
+    expect(unwrap(parseQuery("ISM 12345")).terms).toEqual(["ism", "12345"]);
+  });
+
   test("lists every distinct token the index needs", () => {
     const query = unwrap(parseQuery('"two weeks" weeks ISM-1690'));
     expect(queryTokens(query).sort()).toEqual(["ism-1690", "two", "weeks"]);
