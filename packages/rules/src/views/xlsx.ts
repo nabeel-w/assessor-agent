@@ -1,7 +1,7 @@
 import { fromPromise, type Result } from "@aa/core";
 import { type CellValue, writeXlsx } from "hucre";
 import type { Cell, RuleOutput, Table } from "#src/rule.ts";
-import { engineText, findingsTable, skippedText } from "#src/views/tables.ts";
+import { engineText, findingsTable, skippedText, viewCell } from "#src/views/tables.ts";
 
 /**
  * The XLSX view of rule outputs (hucre, the approved XLSX library): a Findings sheet with every
@@ -16,7 +16,7 @@ const SHEET_NAME_MAX = 31;
 /** Characters Excel forbids in a sheet name; hucre refuses the whole workbook for one. */
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
 
-const cellValue = (cell: Cell): CellValue => (cell === undefined ? null : cell);
+const cellValue = (cell: Cell): CellValue => viewCell(cell) ?? null;
 
 const tableRows = (table: Table): CellValue[][] => [
   [...table.headers],

@@ -46,12 +46,27 @@ export const frontPage = (title: string, fields: Readonly<Record<string, string>
     ...Object.entries(fields).map(([name, value]) => `${name}: ${value}`),
   ].join("\n");
 
-/** A spreadsheet whose chunks are given as their sheet and their rows of cells. */
+/** The media type of an XLSX workbook, `workbook`'s default. */
+export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** What a `workbook` may set besides its chunks. */
+export interface WorkbookOptions {
+  /** Overrides any field of the file record; the media type is XLSX unless given (CSV: `text/csv`). */
+  readonly file?: Partial<EvidenceFile>;
+  /** The cell range every chunk carries, as ingest records the rows a chunk holds. */
+  readonly cellRange?: string;
+}
+
+/**
+ * A spreadsheet whose chunks are given as their sheet (page) and their rows of cells, as ingest
+ * stores them: one line per row, its cells separated by tabs. Two chunks may share a sheet.
+ */
 export function workbook(
   path: string,
-  chunks: readonly (readonly [number, readonly string[][]])[],
+  chunks: readonly (readonly [number, readonly (readonly string[])[]])[],
+  options: WorkbookOptions = {},
 ): RuleDocument {
-  const base = document(path, []);
+  const base = document(path, [], { mediaType: XLSX, ...options.file });
   return {
     file: base.file,
     chunks: chunks.map(([page, rows]) => ({
@@ -60,6 +75,7 @@ export function workbook(
       text: rows.map((cells) => cells.join("\t")).join("\n"),
       page,
       tokens: 1,
+      ...(options.cellRange === undefined ? {} : { cellRange: options.cellRange }),
     })),
   };
 }

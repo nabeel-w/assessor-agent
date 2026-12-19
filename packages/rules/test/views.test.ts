@@ -5,6 +5,7 @@ import { unwrap } from "@aa/store/testing";
 import { readXlsx } from "hucre";
 import { defineRule } from "#src/rule.ts";
 import { evidenceRegister } from "#src/rules/evidence-register.ts";
+import { redactionCheck } from "#src/rules/redaction-check.ts";
 import { runTask } from "#src/run.ts";
 import { toMarkdown } from "#src/views/markdown.ts";
 import { toXlsx } from "#src/views/xlsx.ts";
@@ -104,5 +105,20 @@ describe("views", () => {
       "FR-41 Document set (3)",
       "FR-41 Checks of the 'set",
     ]);
+  });
+
+  test("a redaction finding's secret is masked in both views; its label and file stay", async () => {
+    const ticket = document("tickets/inc-1.txt", [
+      "Service account svc-backup password: Hunter2!x reset on request.",
+    ]);
+    const run = unwrap(await runTask([redactionCheck], inputOf(ticket)));
+    expect(run.rules[0]?.findings[0]?.quotes[0]?.quote).toContain("Hunter2!x");
+    const markdown = toMarkdown(run.rules);
+    expect(markdown).not.toContain("Hunter2");
+    expect(markdown).toContain("password: \\[redacted\\]");
+    const book = await readXlsx(unwrap(await toXlsx(run.rules)));
+    const text = JSON.stringify(book.sheets.map((sheet) => sheet.rows));
+    expect(text).not.toContain("Hunter2");
+    expect(text).toContain("tickets/inc-1.txt");
   });
 });

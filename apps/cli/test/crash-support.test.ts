@@ -150,35 +150,49 @@ describe("crash handler", () => {
   );
 });
 
-describe("aa support (end to end)", () => {
-  test("--json prints a valid report that leaves out unreadable crash files", async () => {
-    const root = tempRoot();
-    saveCrashReport(root, reportAt("2026-12-16T01:00:00Z"));
-    plant(root, "edited.json", { ...reportAt("2026-12-16T02:00:00Z"), message: CANARY });
-    const run = await runAa(["support", "--json", "--data-dir", root]);
-    expect(run.code).toBe(0);
-    const report = SupportReport.parse(JSON.parse(run.stdout));
-    expect(report.crashes).toMatchObject({ total: 2, unreadable: 1 });
-    expect(report.crashes.shown).toHaveLength(1);
-    expect(report.checks.map((c) => c.name)).toContain("sandbox");
-    expect(run.stdout + run.stderr).not.toContain(CANARY);
-    expect(run.stdout).not.toContain(root);
-  });
+/**
+ * Each test starts up to three `aa` child processes, each running the doctor checks; on a loaded
+ * machine that can pass the default 5 s (#141, #146, #156), so they get an explicit budget.
+ */
+const END_TO_END_MS = 30_000;
 
-  test("prints Markdown for an issue, and --out saves it once without overwriting", async () => {
-    const root = tempRoot();
-    saveCrashReport(root, reportAt("2026-12-16T01:00:00Z"));
-    const printed = await runAa(["support", "--data-dir", root]);
-    expect(printed.code).toBe(0);
-    expect(printed.stdout).toContain("## Environment (from `aa support`)");
-    expect(printed.stdout).toContain("`aa doctor` crashed with TypeError");
-    const out = join(root, "issue.md");
-    const saved = await runAa(["support", "--data-dir", root, "--out", out]);
-    expect(saved.code).toBe(0);
-    expect(saved.stderr).toContain("nothing was sent");
-    expect(await Bun.file(out).text()).toContain("## Crash reports");
-    const again = await runAa(["support", "--data-dir", root, "--out", out]);
-    expect(again.code).toBe(1);
-    expect(again.stderr).toContain("USER_CONFLICT");
-  });
+describe("aa support (end to end)", () => {
+  test(
+    "--json prints a valid report that leaves out unreadable crash files",
+    async () => {
+      const root = tempRoot();
+      saveCrashReport(root, reportAt("2026-12-16T01:00:00Z"));
+      plant(root, "edited.json", { ...reportAt("2026-12-16T02:00:00Z"), message: CANARY });
+      const run = await runAa(["support", "--json", "--data-dir", root]);
+      expect(run.code).toBe(0);
+      const report = SupportReport.parse(JSON.parse(run.stdout));
+      expect(report.crashes).toMatchObject({ total: 2, unreadable: 1 });
+      expect(report.crashes.shown).toHaveLength(1);
+      expect(report.checks.map((c) => c.name)).toContain("sandbox");
+      expect(run.stdout + run.stderr).not.toContain(CANARY);
+      expect(run.stdout).not.toContain(root);
+    },
+    END_TO_END_MS,
+  );
+
+  test(
+    "prints Markdown for an issue, and --out saves it once without overwriting",
+    async () => {
+      const root = tempRoot();
+      saveCrashReport(root, reportAt("2026-12-16T01:00:00Z"));
+      const printed = await runAa(["support", "--data-dir", root]);
+      expect(printed.code).toBe(0);
+      expect(printed.stdout).toContain("## Environment (from `aa support`)");
+      expect(printed.stdout).toContain("`aa doctor` crashed with TypeError");
+      const out = join(root, "issue.md");
+      const saved = await runAa(["support", "--data-dir", root, "--out", out]);
+      expect(saved.code).toBe(0);
+      expect(saved.stderr).toContain("nothing was sent");
+      expect(await Bun.file(out).text()).toContain("## Crash reports");
+      const again = await runAa(["support", "--data-dir", root, "--out", out]);
+      expect(again.code).toBe(1);
+      expect(again.stderr).toContain("USER_CONFLICT");
+    },
+    END_TO_END_MS,
+  );
 });

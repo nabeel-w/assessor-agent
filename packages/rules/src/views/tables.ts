@@ -1,7 +1,14 @@
 import type { EngineRecord, RuleFinding, RuleSetting } from "@aa/core";
-import { type RuleOutput, type Table, tableOf } from "#src/rule.ts";
+import { type Cell, type RuleOutput, type Table, tableOf } from "#src/rule.ts";
+import { maskSecrets } from "#src/sensitive.ts";
 
 /** What the Markdown and XLSX views share: the engine line and the findings table. */
+
+/**
+ * A cell as both views print it: text with any secret in it masked, so no view (nor the export
+ * made from it) repeats a password or key a redaction finding quotes (FR-49, #141).
+ */
+export const viewCell = (cell: Cell): Cell => (typeof cell === "string" ? maskSecrets(cell) : cell);
 
 /** The engine as one line of text: `rules FR-40 v1`, or the model and its prompt version. */
 export const engineText = (engine: EngineRecord): string =>
