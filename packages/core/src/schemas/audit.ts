@@ -258,7 +258,14 @@ export const AuditEvent = z.discriminatedUnion("action", [
    */
   event(
     "rules.ran",
-    z.strictObject({ task: RulesTask, done: Count, skipped: Count, findings: Count }),
+    z.strictObject({
+      task: RulesTask,
+      done: Count,
+      skipped: Count,
+      /** Rules that threw (#134); left out when none did, as in entries written before it. */
+      failed: Count.optional(),
+      findings: Count,
+    }),
   ),
   /**
    * A view of rule output was written in clear where the assessor pointed `--out` (BUILD-SPEC,

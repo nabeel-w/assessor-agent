@@ -4,9 +4,16 @@ import { pagedRawLines } from "#src/own-text.ts";
 /**
  * Tables in a document's text. The parsers write a spreadsheet or CSV row as one line with its
  * cells separated by tabs, and each sheet as one page, so a table is a tab-separated header line
- * and the tab-separated lines under it on the same page, up to the first line with no tab (a
- * sheet's name, a paragraph). Each line is read once (`pagedRawLines`).
+ * and the lines under it on the same page. In a document, the table ends at the first line with no
+ * tab (a paragraph). In a spreadsheet or CSV it runs to the end of the sheet: a row with one filled
+ * cell has no tab and is still a row (#141). Each line is read once (`pagedRawLines`).
  */
+
+/** Media types whose every line is a row: a sheet's table runs to the end of the sheet. */
+const TABULAR = new Set([
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
 
 export interface TextTable {
   /** The evidence file the table is in. */
@@ -35,10 +42,12 @@ export function textTables(
   isHeader: (headers: readonly string[]) => boolean,
 ): TextTable[] {
   const tables: TextTable[] = [];
+  const tabular = TABULAR.has(document.file.mediaType);
   let current: { page: number | undefined; rows: (readonly string[])[] } | undefined;
   for (const { page, text } of pagedRawLines(document)) {
-    if (!text.includes("\t") || current?.page !== page) current = undefined;
-    if (!text.includes("\t")) continue;
+    const row = text.includes("\t") || (tabular && current !== undefined);
+    if (!row || current?.page !== page) current = undefined;
+    if (!text.includes("\t") && current === undefined) continue;
     const cells = cellsOf(text);
     if (current !== undefined) {
       current.rows.push(cells);

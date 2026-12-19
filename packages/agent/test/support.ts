@@ -87,7 +87,11 @@ export function fixtureSources() {
   const searches: string[] = [];
   const byId = new Map(CHUNKS.map((c) => [c.id as string, c]));
   const sources: AgentSources = {
-    evidence: { chunk: async (id) => ok(byId.get(id) ?? null), kindOf: () => undefined },
+    evidence: {
+      chunk: async (id) => ok(byId.get(id) ?? null),
+      before: async () => ok(null),
+      kindOf: () => undefined,
+    },
     search: async (text, limit) => {
       searches.push(text);
       return ok(CHUNKS.slice(0, limit).map((c) => ({ chunk: c, score: 1, spans: [] })));

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { ChunkId, MAX_EMBED_TEXTS, MemoryItemId } from "@aa/core";
-import { otherServer, PLANTED_KEY, plantedKey, setup } from "./client-fixture.ts";
+import {
+  ApiKeyEnvVar,
+  ChunkId,
+  type Classification,
+  MAX_EMBED_TEXTS,
+  MemoryItemId,
+} from "@aa/core";
+import { connect, otherServer, PLANTED_KEY, plantedKey, setup } from "./client-fixture.ts";
+import { routeHostedTo } from "./hosted-route.ts";
 import { embeddings, localEndpoint, status } from "./mock-server.ts";
 
 const TEXTS = ["Synthetic passage one.", "Synthetic passage two, longer."];
@@ -168,4 +175,30 @@ describe("embed", () => {
     expect(server.requests).toEqual([]);
     expect(outcomes()).toEqual(["refused"]);
   });
+
+  test.each(["OS", "P", "S", "TS"] satisfies Classification[])(
+    "a hosted embeddings model is refused for %s even with --allow-hosted, never contacted, and audited",
+    async (classification) => {
+      const route = routeHostedTo(otherServer());
+      const endpoint = {
+        provider: "openai" as const,
+        baseUrl: "https://api.openai.com/v1",
+        model: "text-embedding-3-small",
+        apiKey: { from: "env" as const, variable: ApiKeyEnvVar.parse("OPENAI_API_KEY") },
+      };
+      const { client, audit, outcomes } = connect(endpoint, {
+        role: "embeddings",
+        apiKey: plantedKey(),
+        policy: { classification, allowHosted: true, insecureLan: false },
+      });
+      const reply = await client.embed({ texts: TEXTS });
+      expect(reply).toMatchObject({
+        ok: false,
+        error: { code: "SECURITY_HOSTED_PROVIDER_REFUSED" },
+      });
+      expect(route.asked).toEqual([]);
+      expect(outcomes()).toEqual(["refused"]);
+      expect(audit.events[0]?.payload).toMatchObject({ role: "embeddings", operation: "embed" });
+    },
+  );
 });

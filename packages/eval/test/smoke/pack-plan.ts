@@ -86,7 +86,8 @@ export function stubRunPlan(pack: PackRun, ids: readonly IsmId[], subset: boolea
   const topics = new Map(pack.labels.controls.map((label) => [label.ismId, label.topic]));
   const step = {
     llm: stubModel(stubAnswers(pack, ids)),
-    evidence: storeEvidence(pack.store),
+    // The smoke plan checks citations and spans, not the evidence-quality caps: no kinds.
+    evidence: storeEvidence(pack.store, new Map()),
     pathOf,
   };
   return {

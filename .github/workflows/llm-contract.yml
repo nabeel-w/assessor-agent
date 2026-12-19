@@ -174,7 +174,10 @@ jobs:
       - name: llama-server log
         if: always() && env.LLAMA_PID != ''
         run: |
-          kill "$LLAMA_PID" "${LLAMA_EMBED_PID:-}" || true
+          # Each server only if it started: kill "" would fail.
+          for pid in "$LLAMA_PID" "${LLAMA_EMBED_PID:-}"; do
+            if [ -n "$pid" ]; then kill "$pid" || true; fi
+          done
           tail -n 200 "$RUNNER_TEMP/llama-server.log"
           tail -n 50 "$RUNNER_TEMP/llama-embed.log" || true
       # Reached only when the contract tests passed: the tree's marker for later runs.

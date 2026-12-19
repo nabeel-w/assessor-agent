@@ -1,4 +1,12 @@
-import { aaError, type ChunkId, err, MAX_SEARCH_HITS, ok, type Result } from "@aa/core";
+import {
+  aaError,
+  type ChunkId,
+  type EvidenceFileId,
+  err,
+  MAX_SEARCH_HITS,
+  ok,
+  type Result,
+} from "@aa/core";
 import { CHUNKS_TABLE, type EngagementStore } from "@aa/store";
 import type { KeywordHit, KeywordIndex, KeywordSearchOptions } from "#src/keyword-index.ts";
 import type { KeywordQuery } from "#src/query.ts";
@@ -7,6 +15,8 @@ import { matchText } from "#src/spans.ts";
 import type { ReadyVectorLeg } from "#src/vector-leg.ts";
 
 const DEFAULT_LIMIT = 10;
+/** Vector candidates read when a file filter applies (the spec's prefilter top 1,000). */
+const FILTERED_CANDIDATES = 1000;
 const BAD_LIMIT = aaError(
   "USER_INVALID_ARGUMENT",
   `The number of hits must be 1 to ${MAX_SEARCH_HITS}`,
@@ -15,9 +25,11 @@ const BAD_LIMIT = aaError(
 /**
  * Hybrid search (BUILD-SPEC search pipeline steps 2 to 4): the keyword leg's top 100 (by bm25,
  * `match` as given) and the vector leg's top 100 (prefilter and exact rescore), fused with
- * reciprocal rank fusion (k = 60), then the file filter, then the top `limit`. A hit's score is
- * its fused score; its spans are where the query's words are in its text, so a chunk the vector
- * leg alone found may have none.
+ * reciprocal rank fusion (k = 60), then the top `limit`. The file filter applies to both legs
+ * before fusion: the keyword leg filters in its query, and the vector leg reads up to 1,000
+ * candidates and keeps the top 100 in the files asked for, so a filtered search still fills
+ * `limit` when the files hold enough chunks. A hit's score is its fused score; its spans are
+ * where the query's words are in its text, so a chunk the vector leg alone found may have none.
  */
 export async function hybridSearch(
   store: EngagementStore,
@@ -30,23 +42,39 @@ export async function hybridSearch(
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SEARCH_HITS) return err(BAD_LIMIT);
   const keywordHits = await keyword.search(query, { ...options, limit: MAX_SEARCH_HITS });
   if (!keywordHits.ok) return keywordHits;
-  const vectorHits = await vector.index.search(vector.embedding, { limit: MAX_SEARCH_HITS });
-  if (!vectorHits.ok) return vectorHits;
+  const vectorIds = await vectorChunks(store, vector, options.fileIds);
+  if (!vectorIds.ok) return vectorIds;
   const known = new Map(keywordHits.value.map((hit) => [hit.chunk.id, hit]));
-  const fused = fuseRanks([
-    keywordHits.value.map((hit) => hit.chunk.id),
-    vectorHits.value.map((hit) => hit.chunkId),
-  ]);
-  const files = options.fileIds === undefined ? null : new Set<string>(options.fileIds);
+  const fused = fuseRanks([keywordHits.value.map((hit) => hit.chunk.id), vectorIds.value]);
   const hits: KeywordHit[] = [];
   for (const { id: chunkId, score } of fused) {
     if (hits.length === limit) break;
     const hit = await materialise(store, known, chunkId, query);
     if (!hit.ok) return hit;
-    if (hit.value === null || (files !== null && !files.has(hit.value.chunk.fileId))) continue;
-    hits.push({ ...hit.value, score });
+    if (hit.value !== null) hits.push({ ...hit.value, score });
   }
   return ok(hits);
+}
+
+/**
+ * The vector leg's top 100 chunk ids, nearest first; with `fileIds`, the top 100 of the 1,000
+ * nearest that are in those files (only each chunk's file id is read, never its text).
+ */
+async function vectorChunks(
+  store: EngagementStore,
+  vector: ReadyVectorLeg,
+  fileIds: readonly EvidenceFileId[] | undefined,
+): Promise<Result<ChunkId[]>> {
+  const limit = fileIds === undefined ? MAX_SEARCH_HITS : FILTERED_CANDIDATES;
+  const found = await vector.index.search(vector.embedding, { limit });
+  if (!found.ok) return found;
+  if (fileIds === undefined) return ok(found.value.map((hit) => hit.chunkId));
+  const files = new Set<string>(fileIds);
+  const chunks = await store.listFields(CHUNKS_TABLE, ["id", "fileId"]);
+  if (!chunks.ok) return chunks;
+  const inFiles = new Set(chunks.value.filter((c) => files.has(c.fileId)).map((c) => c.id));
+  const kept = found.value.filter((hit) => inFiles.has(hit.chunkId));
+  return ok(kept.slice(0, MAX_SEARCH_HITS).map((hit) => hit.chunkId));
 }
 
 /** The chunk as the keyword leg found it, or decrypted now with the query's words marked. */

@@ -5,9 +5,9 @@ import { loadRfis, loadSettings, type RuleContext, settingsInput } from "#src/se
 
 /**
  * The rule input of one unlocked engagement: every evidence file with its chunks, decrypted into
- * memory, and the rule settings and RFI log stored for it with `context` (settings.ts). Chunk ids
- * are read first from the clear columns, so each chunk is decrypted once, then grouped under its
- * file in id (creation) order.
+ * memory, and the rule settings and RFI log stored for it with `context` (settings.ts). The chunks
+ * are read in one pass in id (creation) order and grouped under their file (#134), not fetched
+ * one by one.
  */
 export async function loadRuleInput(
   store: EngagementStore,
@@ -15,14 +15,10 @@ export async function loadRuleInput(
 ): Promise<Result<RuleInput>> {
   const files = await store.list(EVIDENCE_FILES_TABLE);
   if (!files.ok) return files;
-  const ids = await store.listFields(CHUNKS_TABLE, ["id", "fileId"]);
-  if (!ids.ok) return ids;
+  const stored = await store.list(CHUNKS_TABLE);
+  if (!stored.ok) return stored;
   const chunks = new Map<EvidenceFileId, Chunk[]>(files.value.map((file) => [file.id, []]));
-  for (const { id, fileId } of ids.value) {
-    const chunk = await store.get(CHUNKS_TABLE, id);
-    if (!chunk.ok) return chunk;
-    if (chunk.value !== null) chunks.get(fileId)?.push(chunk.value);
-  }
+  for (const chunk of stored.value) chunks.get(chunk.fileId)?.push(chunk);
   const documents: RuleDocument[] = files.value.map((file) => ({
     file,
     chunks: chunks.get(file.id) ?? [],

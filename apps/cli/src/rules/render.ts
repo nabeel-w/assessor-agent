@@ -5,7 +5,7 @@ import type {
   RuleSettingsReport,
   RulesExportFormat,
 } from "@aa/core";
-import { RULE_SETTING_TEXT } from "@aa/rules";
+import { FAILED_TEXT, RULE_SETTING_TEXT } from "@aa/rules";
 import { proposalsText } from "#src/agent/render.ts";
 import { shown } from "#src/output.ts";
 
@@ -28,6 +28,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 /** One line per rule: what it gave, or why it was skipped. */
 function outputLine(output: RuleOutputJson): string {
   const name = `${output.ruleId} ${output.title}`;
+  if (output.failed === true) return `  ${name}: ${FAILED_TEXT}\n`;
   if (output.skippedFor !== undefined) {
     return `  ${name}: skipped, not run without ${RULE_SETTING_TEXT[output.skippedFor]}\n`;
   }

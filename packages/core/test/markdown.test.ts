@@ -7,6 +7,7 @@ describe("markdownCell", () => {
     ["line\nbreak\r\nthere", "line break there"],
     ["<script>*x*</script>", "\\<script\\>\\*x\\*\\</script\\>"],
     ["`code` [link](x) # h \\ _", "\\`code\\` \\[link\\](x) \\# h \\\\ \\_"],
+    ["AT&amp;T &lt;b&gt;", "AT\\&amp;T \\&lt;b\\&gt;"],
     [true, "yes"],
     [42, "42"],
     [undefined, ""],

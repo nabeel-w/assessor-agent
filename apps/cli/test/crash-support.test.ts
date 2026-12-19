@@ -151,11 +151,10 @@ describe("crash handler", () => {
 });
 
 /**
- * Each end-to-end test starts `aa` up to three times, and `aa support` runs the doctor checks
- * (the sandbox's included); under a full parallel `bun run verify` that took over Bun's 5 s
- * default once (#144), so these get the 30 s the other end-to-end tests have.
+ * Each test starts up to three `aa` child processes, each running the doctor checks; on a loaded
+ * machine that can pass the default 5 s (#141, #146, #156), so they get an explicit budget.
  */
-const E2E_MS = 30_000;
+const END_TO_END_MS = 30_000;
 
 describe("aa support (end to end)", () => {
   test(
@@ -173,7 +172,7 @@ describe("aa support (end to end)", () => {
       expect(run.stdout + run.stderr).not.toContain(CANARY);
       expect(run.stdout).not.toContain(root);
     },
-    E2E_MS,
+    END_TO_END_MS,
   );
 
   test(
@@ -194,6 +193,6 @@ describe("aa support (end to end)", () => {
       expect(again.code).toBe(1);
       expect(again.stderr).toContain("USER_CONFLICT");
     },
-    E2E_MS,
+    END_TO_END_MS,
   );
 });

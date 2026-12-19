@@ -81,12 +81,14 @@ export async function runRulesTask<T = never>(
   if (!run.ok) return run;
   const outputs = run.value.rules;
   const skipped = outputs.filter((output) => output.skippedFor !== undefined).length;
+  const failed = outputs.filter((output) => output.failed === true).length;
   const audited = await opened.log.append("assessor", {
     action: "rules.ran",
     payload: {
       task,
-      done: outputs.length - skipped,
+      done: outputs.length - skipped - failed,
       skipped,
+      ...(failed === 0 ? {} : { failed }),
       findings: outputs.reduce((sum, output) => sum + output.findings.length, 0),
     },
   });
@@ -99,6 +101,7 @@ export const outputJson = (output: RuleOutput): RuleOutputJson => ({
   title: output.title,
   engine: output.engine,
   ...(output.skippedFor === undefined ? {} : { skippedFor: output.skippedFor }),
+  ...(output.failed === true ? { failed: true as const } : {}),
   findings: [...output.findings],
   rows: [...output.rows],
 });

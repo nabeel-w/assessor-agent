@@ -63,6 +63,11 @@ export function renderIngestText(report: IngestReport): string {
   if (report.problems.length > 0) {
     lines.push(`\n${lookHeading(report.problems)}\n`, ...report.problems.map(problemLine));
   }
+  if (report.notIndexed !== undefined) {
+    lines.push(
+      `\nThe evidence is stored, but the keyword index was not updated (${report.notIndexed}). The next aa search indexes the new chunks.\n`,
+    );
+  }
   if (!report.complete) {
     lines.push("\nStopped before the last file. Run the same aa ingest again to carry on.\n");
   } else if (notStored(report) > 0) {

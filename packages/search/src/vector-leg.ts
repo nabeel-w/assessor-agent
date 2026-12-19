@@ -1,7 +1,9 @@
 import {
   type AaError,
   type AaErrorCode,
+  aaError,
   type Embedder,
+  err,
   type KeywordOnlyReason,
   type ModelName,
   ok,
@@ -85,10 +87,13 @@ export async function prepareVectorLeg(
     return modelUnavailable(embedded.error) ? keywordOnly("model_unavailable") : embedded;
   }
   const { embedding, expected } = embedded.value;
+  const before = index.value.size;
   const synced = await index.value.sync(embedder, expected);
   if (!synced.ok) {
-    if (synced.error === INDEX_MISMATCH) return keywordOnly("index_mismatch");
-    return modelUnavailable(synced.error) ? keywordOnly("model_unavailable") : synced;
+    // The batches stored before the failure stay, and the report counts them.
+    const stored = index.value.size - before;
+    if (synced.error === INDEX_MISMATCH) return keywordOnly("index_mismatch", stored);
+    return modelUnavailable(synced.error) ? keywordOnly("model_unavailable", stored) : synced;
   }
   return ok({ ready: true, index: index.value, embedding, embedded: synced.value });
 }
@@ -96,10 +101,19 @@ export async function prepareVectorLeg(
 /** A fixed, synthetic query that tells the model's reply shape for a rebuild; no client text. */
 const PROBE = "rebuild";
 
+/** A rebuild that failed after the index was emptied: the error, saying the index is partial. */
+const partial = (error: AaError, embedded: number): AaError =>
+  aaError(
+    error.code,
+    `${error.message}. The rebuild stopped after embedding ${embedded} chunks, so the vector index is partial; the next aa search or aa index rebuild embeds the rest`,
+    error.cause,
+  );
+
 /**
  * `aa index rebuild`: empties the vector index and embeds every chunk again with the configured
- * model. The model is asked first, so an unreachable model leaves the index as it was. Returns
- * how many chunks it embedded.
+ * model. The model is asked first, so an unreachable model leaves the index as it was. A failure
+ * after that leaves a partial index (consistent: search embeds the rest, or runs keyword only),
+ * and the error says so with the count. Returns how many chunks it embedded.
  */
 export async function rebuildVectorIndex(
   store: EngagementStore,
@@ -112,5 +126,7 @@ export async function rebuildVectorIndex(
   const probed = await embedQuery(embedder, model, PROBE);
   if (!probed.ok) return probed;
   const cleared = index.value.clear();
-  return cleared.ok ? index.value.sync(embedder, probed.value.expected) : cleared;
+  if (!cleared.ok) return cleared;
+  const synced = await index.value.sync(embedder, probed.value.expected);
+  return synced.ok ? synced : err(partial(synced.error, index.value.size));
 }

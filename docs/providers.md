@@ -104,9 +104,11 @@ provider and refused on OS, P, S and TS engagements.
   the choice is recorded in the audit log. Moving every role back to a local server clears the
   allowance.
 - **https only**, to the provider's own base URL; redirects are refused.
-- **What is sent.** Only the chunks a command selects. Every call is audited with the provider,
-  host, model, the model id the server reported, the chunk ids, the request size and the token
-  counts.
+- **What is sent.** Only the chunks a command selects, with one exception: a hosted
+  **embeddings** model receives the text of every chunk of the engagement, because the vector
+  index is built from all of them (at the first `aa search` after each ingest, and at
+  `aa index rebuild`), not only the query. Every call is audited with the provider, host, model,
+  the model id the server reported, the chunk ids, the request size and the token counts.
 - **You choose the model.** Pass `--model` as the provider spells it (for example
   `gpt-4.1-mini`, or `anthropic/claude-sonnet-4` on OpenRouter). `aa` does not pick one.
 - Chat and embeddings are separate, so a hosted chat model can pair with local embeddings.

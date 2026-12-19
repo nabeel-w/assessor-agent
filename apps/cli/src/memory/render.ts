@@ -45,7 +45,8 @@ export function renderMemorySearchText(report: MemorySearchReport): string {
     report.keywordOnly === undefined
       ? "hybrid search, keyword and vector"
       : KEYWORD_ONLY[report.keywordOnly];
-  const words = report.match === "all" ? "all words" : "any word";
+  // all/any is the keyword leg's rule: the vector leg ranks every item by meaning.
+  const words = `${report.match === "all" ? "all words" : "any word"}${report.keywordOnly === undefined ? " for keyword matches" : ""}`;
   const lines = [
     `${counted(report.hits.length, "hit", "hits")} in the memory of engagement ${report.engagementId} (${legs}; ${words}).\n`,
   ];

@@ -45,7 +45,7 @@ export interface EngagementSourcesInput {
   readonly controls: readonly Control[];
   readonly findings: readonly RuleFinding[];
   /** Each file's kind, from the evidence register, for the evidence-quality caps (FR-23). */
-  readonly kinds?: ReadonlyMap<EvidenceFileId, EvidenceKind>;
+  readonly kinds: ReadonlyMap<EvidenceFileId, EvidenceKind>;
 }
 
 /** The agent's sources over one unlocked engagement. */

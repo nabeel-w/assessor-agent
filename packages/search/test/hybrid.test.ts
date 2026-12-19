@@ -68,6 +68,26 @@ describe("the vector leg", () => {
     expect(errorCode(result)).toBe("SECURITY_HOSTED_PROVIDER_REFUSED");
   });
 
+  test("counts the chunks embedded before the model failed part way", async () => {
+    const texts = Array.from({ length: 70 }, (_, i) => `Synthetic evidence chunk number ${i}.`);
+    const e = await ready(texts);
+    let calls = 0;
+    const flaky: Embedder = {
+      async embed(request) {
+        calls += 1;
+        if (calls > 2) return err(aaError("INTERNAL_MODEL_UNAVAILABLE", "synthetic"));
+        return e.embedder.embed(request);
+      },
+    };
+    // The query, then one batch of 64, then the model goes away.
+    expect(await leg(e, "evidence", flaky)).toEqual({
+      ready: false,
+      reason: "model_unavailable",
+      embedded: 64,
+    });
+    expect(await leg(e, "evidence")).toMatchObject({ ready: true, embedded: 6 });
+  });
+
   test("runs keyword-only when the index was built with another model", async () => {
     const e = await ready();
     await leg(e, "backups");
@@ -131,6 +151,32 @@ describe("hybrid search", () => {
   });
 });
 
+describe("hybrid search with a file filter", () => {
+  test("filters the vector leg before fusion, so the files asked for still fill the limit", async () => {
+    // 120 chunks of one file sit nearer the query than any chunk of the other file.
+    const decoys = Array.from({ length: 120 }, (_, i) => `Backups offline copy ${i}.`);
+    const e = await ready(decoys);
+    const other = evidenceRecord("registers/vault.xlsx");
+    const wanted = ["Backups sit in the vault.", "Backups rotate monthly.", "Backups are signed."];
+    const rows = wanted.map((text) => chunkRecord(other.id, text));
+    unwrap(
+      await e.store.insertAll([
+        tableRecord(EVIDENCE_FILES_TABLE, other),
+        ...rows.map((row) => tableRecord(CHUNKS_TABLE, row)),
+      ]),
+    );
+    unwrap(await e.keyword.sync());
+    const query = unwrap(parseQuery("backups offline"));
+    const vector = (await leg(e, "backups offline")) as ReadyVectorLeg;
+    // The keyword leg finds none of them (no "offline"); the vector leg alone does.
+    expect(unwrap(await e.keyword.search(query, { fileIds: [other.id] }))).toEqual([]);
+    const kept = unwrap(
+      await hybridSearch(e.store, e.keyword, vector, query, { fileIds: [other.id], limit: 3 }),
+    );
+    expect(kept.map((hit) => hit.chunk.id).sort()).toEqual(rows.map((row) => row.id).sort());
+  });
+});
+
 describe("rebuilding the vector index", () => {
   test("embeds every chunk again under the model's new header", async () => {
     const e = await ready();
@@ -148,5 +194,26 @@ describe("rebuilding the vector index", () => {
     const failed = await rebuildVectorIndex(e.store, e.session, down, MODEL);
     expect(errorCode(failed)).toBe("INTERNAL_MODEL_UNAVAILABLE");
     expect(await leg(e, "backups")).toMatchObject({ ready: true, embedded: 0 });
+  });
+
+  test("says the index is partial, with the count, when the model fails part way", async () => {
+    const texts = Array.from({ length: 70 }, (_, i) => `Synthetic evidence chunk number ${i}.`);
+    const e = await ready(texts);
+    let calls = 0;
+    const flaky: Embedder = {
+      async embed(request) {
+        calls += 1;
+        if (calls > 2) return err(aaError("INTERNAL_MODEL_UNAVAILABLE", "synthetic outage"));
+        return e.embedder.embed(request);
+      },
+    };
+    const failed = await rebuildVectorIndex(e.store, e.session, flaky, MODEL);
+    expect(errorCode(failed)).toBe("INTERNAL_MODEL_UNAVAILABLE");
+    if (failed.ok) throw new Error("the rebuild should have failed");
+    expect(failed.error.message).toContain("synthetic outage");
+    expect(failed.error.message).toContain("after embedding 64 chunks");
+    expect(failed.error.message).toContain("partial");
+    // The next search embeds the rest.
+    expect(await leg(e, "evidence")).toMatchObject({ ready: true, embedded: 6 });
   });
 });
