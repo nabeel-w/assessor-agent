@@ -32,14 +32,20 @@ These are the statements section 7 asks someone to accept before the threat mode
   unlock refusals in `apps/cli/test/unlock-refusals.test.ts` pass.
 - [ ] **4. No OS-level sandbox for the parse child (section 5.4).** The child is the same binary
   running as the same user, with a bare environment, parent-enforced limits, process-group kills
-  and its network APIs replaced. A parser exploit could still read the user's files or reach the
-  network through the APIs section 5.4 lists. rlimit and a Windows Job Object are a later step
-  that needs approval (#85, Phase 9). Evidence: section 5.4; `packages/sandbox/test` and the zip bomb and
-  budget tests in `packages/parse/test` pass.
-- [ ] **5. Shipping without four protections:** the network-share refusal, the single-writer lock
-  (#103), the outside rollback anchor (#100) and row-level replay detection (#102). They were not
-  made v0.1.0 blockers; #100, #102 and #103 are in milestone v0.2.0 under Phase 9 (#168), and #100
-  and #102 still need a design choice. Evidence: sections 5.2, 5.3 and 5.11.
+  (a Job Object on Windows), an OS memory limit and its network APIs replaced. A parser exploit
+  could still read the user's files or reach the network through the APIs section 5.4 lists. The
+  OS memory limit is not set on macOS, where the watchdog stays the limit. The Windows Job
+  Object uses `bun:ffi` in one file, an exception to the no-native-code rule (#85, decision
+  0007). Evidence: section 5.4; `packages/sandbox/test` (run on Linux, macOS and Windows) and
+  the zip bomb and budget tests in `packages/parse/test` pass.
+- [ ] **5. The network-share refusal, and the limits of three Phase 9 protections.** The
+  network-share refusal is still not implemented and was not made a v0.1.0 blocker. The
+  single-writer lock (#103), the outside rollback anchor (#100) and row-level replay detection
+  (#102) are in, with the limits decision 0006 records: the rollback anchor works only when the
+  assessor keeps the `record` line outside the data folder, and rows are checked against the last
+  clean lock only. Evidence: sections 5.2, 5.3 and 5.11; `packages/audit/test/rollback.test.ts`,
+  `packages/audit/test/rows.test.ts`, `packages/store/test/instance-lock.test.ts` and
+  `apps/cli/test/single-instance.test.ts` pass.
 - [ ] **6. Hosted providers on NC engagements (section 5.6).** Off unless `--allow-hosted`;
   refused with exit code 2 for OS, P, S and TS; keys only from the keychain or a named environment
   variable. Evidence: section 5.6; `packages/eval/test/matrix/egress.test.ts` and `packages/llm/test`

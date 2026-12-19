@@ -8,7 +8,7 @@ Never:
 - use crypto APIs outside packages/crypto, or SQL outside packages/store
 - skip, weaken or delete tests or thresholds
 - use real client data; use only eval/fixtures
-- add native addons, bun:ffi, eval, new Function, computed dynamic imports
+- add native addons, bun:ffi (outside packages/sandbox/src/job-object.ts, decision 0007), eval, new Function, computed dynamic imports
 - let the model write anything or set an outcome
 
 Always:

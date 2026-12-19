@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { MiB } from "@aa/core";
 import { SANDBOX_ERRORS, type SandboxFailure } from "#src/errors.ts";
 import { DEFAULT_SANDBOX_LIMITS } from "#src/limits.ts";
+import { usesProcessGroup } from "#src/process-group.ts";
 import { platformRssProbe, type RssProbe } from "#src/rss.ts";
 import { isParseWorkerEnv, parseInSandbox } from "#src/runner.ts";
 import { hostileCommand, runHostile, SAMPLE } from "./run-hostile.ts";
@@ -33,11 +34,32 @@ describe("parseInSandbox: an honest worker", () => {
 
   test("gives the child no environment but AA_PARSE=1", async () => {
     const result = await runHostile("env");
-    expect(result.ok && JSON.parse(result.value.segments[0]?.text ?? "")).toEqual(["AA_PARSE"]);
+    const names: string[] = result.ok ? JSON.parse(result.value.segments[0]?.text ?? "[]") : [];
+    expect(names).toContain("AA_PARSE");
+    // Windows itself gives every process its system variables: none of them is the parent's.
+    const allowed = process.platform === "win32" ? WINDOWS_SYSTEM_ENV : new Set<string>();
+    const extra = names.filter((name) => name !== "AA_PARSE" && !allowed.has(name.toUpperCase()));
+    expect(extra).toEqual([]);
     expect(isParseWorkerEnv({ AA_PARSE: "1" })).toBe(true);
     expect(isParseWorkerEnv({})).toBe(false);
   });
 });
+
+/** The variables Windows adds to a process started with an environment of its own, in capitals. */
+const WINDOWS_SYSTEM_ENV: ReadonlySet<string> = new Set([
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "LOGONSERVER",
+  "PATH",
+  "SYSTEMDRIVE",
+  "SYSTEMROOT",
+  "TEMP",
+  "TMP",
+  "USERDOMAIN",
+  "USERNAME",
+  "USERPROFILE",
+  "WINDIR",
+]);
 
 describe("parseInSandbox: a rejection nobody handles in the worker", () => {
   test("one left behind while the parse runs fails the parse", async () => {
@@ -61,6 +83,12 @@ describe("parseInSandbox: limits", () => {
       maxRssBytes: 512_000_000,
       maxInputBytes: 200_000_000,
     });
+    expect(DEFAULT_SANDBOX_LIMITS.osMemoryLimitBytes).toBeGreaterThan(
+      2 * DEFAULT_SANDBOX_LIMITS.maxRssBytes,
+    );
+    expect(DEFAULT_SANDBOX_LIMITS.dataLimitBytes).toBeGreaterThan(
+      DEFAULT_SANDBOX_LIMITS.osMemoryLimitBytes,
+    );
   });
 
   test("refuses oversized input before spawning anything", async () => {
@@ -81,6 +109,12 @@ describe("parseInSandbox: limits", () => {
     await expectFailure(runHostile("busy", { timeoutMs: 300 }), "timeout");
   });
 
+  test("kills a worker that closes stdout early and keeps running at the timeout", async () => {
+    const started = performance.now();
+    await expectFailure(runHostile("close-stdout", { timeoutMs: 300 }), "timeout");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   test("kills a worker that sent a reply but never exits", async () => {
     await expectFailure(runHostile("valid-then-hang", { timeoutMs: 300 }), "timeout");
   });
@@ -99,6 +133,23 @@ describe("parseInSandbox: limits", () => {
       "memory_limit",
     );
   }, 40_000);
+});
+
+describe("parseInSandbox: cancelled by a signal to the parent", () => {
+  // SIGTERM stands in for Ctrl-C: both are forwarded the same way, and the test runner leaves
+  // SIGTERM alone. The listener plays the app's own handler, which keeps the parent running.
+  test.if(usesProcessGroup())("is reported as cancelled, not crashed", async () => {
+    const keepRunning = () => undefined;
+    process.on("SIGTERM", keepRunning);
+    try {
+      const parse = runHostile("hang", { timeoutMs: 10_000 });
+      await Bun.sleep(300);
+      process.kill(process.pid, "SIGTERM");
+      await expectFailure(parse, "cancelled");
+    } finally {
+      process.off("SIGTERM", keepRunning);
+    }
+  });
 });
 
 describe("parseInSandbox: the memory watchdog fails closed", () => {

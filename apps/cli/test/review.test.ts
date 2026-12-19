@@ -217,7 +217,7 @@ describe("aa review", () => {
     expect(trail.slice(-4).map((e) => [e.action, e.payload])).toEqual([
       ["decision.recorded", expect.objectContaining({ ismId: "ISM-9001" })],
       ["memory.added", expect.objectContaining({ kind: "decision" })],
-      ["engagement.locked", { reason: "idle" }],
+      ["engagement.locked", expect.objectContaining({ reason: "idle" })],
       ["engagement.unlocked", { via: "keychain" }],
     ]);
   }, 60_000);

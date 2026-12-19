@@ -61,6 +61,21 @@ describe("watchRss", () => {
     expect(await w.fired).toBe("unavailable");
   });
 
+  test("a probe that never answers is a failed sample at its deadline", async () => {
+    let samples = 0;
+    const started = performance.now();
+    const w = watch({
+      sampleDeadlineMs: 10,
+      probe: () => {
+        samples += 1;
+        return new Promise<undefined>(() => undefined);
+      },
+    });
+    expect(await w.fired).toBe("unavailable");
+    expect(samples).toBe(MAX_FAILED_RSS_SAMPLES);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   test("only failures in a row count; a good sample resets the count", async () => {
     const failures = Array<undefined>(MAX_FAILED_RSS_SAMPLES - 1).fill(undefined);
     const samples: (number | undefined)[] = [...failures, 10, ...failures, 2_000];

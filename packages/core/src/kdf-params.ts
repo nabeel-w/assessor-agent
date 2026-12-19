@@ -5,7 +5,11 @@ import { z } from "zod";
  * This is also the floor: stored parameters below it are refused, so neither a tampered
  * `engagement.toml` nor a test profile can weaken the passphrase wrap.
  */
-const ARGON2ID_FLOOR = { memoryKiB: 65_536, passes: 3, parallelism: 1 } as const;
+export const ARGON2ID_FLOOR = Object.freeze({
+  memoryKiB: 65_536,
+  passes: 3,
+  parallelism: 1,
+} as const);
 
 /**
  * Argon2id parameters as stored in `engagement.toml` (one of the plaintext items the spec lists).
@@ -13,7 +17,11 @@ const ARGON2ID_FLOOR = { memoryKiB: 65_536, passes: 3, parallelism: 1 } as const
  * m ≤ 256 MiB (4× the spec's cost) keeps unlock inside principle P6's memory budget, and t ≤ 8
  * keeps it to seconds.
  */
-const ARGON2ID_CEILING = { memoryKiB: 262_144, passes: 8, parallelism: 8 } as const;
+export const ARGON2ID_CEILING = Object.freeze({
+  memoryKiB: 262_144,
+  passes: 8,
+  parallelism: 8,
+} as const);
 
 export const Argon2idParams = z.strictObject({
   memoryKiB: z.number().int().min(ARGON2ID_FLOOR.memoryKiB).max(ARGON2ID_CEILING.memoryKiB),

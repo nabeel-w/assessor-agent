@@ -41,6 +41,17 @@ describe("keychain check", () => {
       detail: "keychain read failed (INTERNAL_IO)",
     });
   });
+
+  test("shows the platform's reason for a keychain error on one line (#93)", async () => {
+    const cause = new Error("Secret Service\nnot running\u001b[2J");
+    const unavailable = failing(aaError("INTERNAL_KEYCHAIN_UNAVAILABLE", "x", cause));
+    expect((await checkKeychain(unavailable, "darwin")).detail).toBe(
+      "the OS keychain did not answer: Secret Service not running [2J",
+    );
+    expect((await checkKeychain(unavailable, "linux")).detail).toBe(
+      "no Secret Service here: Secret Service not running [2J; each unlock asks for the passphrase",
+    );
+  });
 });
 
 describe("SQLite check", () => {

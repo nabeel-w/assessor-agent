@@ -117,6 +117,29 @@ describe("aa audit verify (end to end)", () => {
   });
 });
 
+describe("aa audit verify --expect-head (issue #100)", () => {
+  const pinnedJson = (...extra: string[]) =>
+    verify("--engagement", intact.engagementId, "--public-key", publicKey, "--json", ...extra);
+
+  test("the head it prints passes; a head the log does not reach is tampered", async () => {
+    const report = parseReport((await pinnedJson()).stdout);
+    const head = `${report.signedEntries}:${report.head}`;
+    const text = await verify("--engagement", intact.engagementId, "--public-key", publicKey);
+    expect(text.stdout).toContain(`  record      ${head} (keep outside the data folder`);
+    const same = await pinnedJson("--expect-head", head);
+    expect(same.code).toBe(0);
+    const ahead = await pinnedJson("--expect-head", `4:${report.head}`);
+    expect(ahead.code).toBe(2);
+    expect(parseReport(ahead.stdout).problem).toEqual({ kind: "rolled_back", seq: 3 });
+  });
+
+  test("a malformed head is a usage error", async () => {
+    const bad = await pinnedJson("--expect-head", "three:abc");
+    expect(bad.code).toBe(1);
+    expect(AaErrorJson.parse(JSON.parse(bad.stdout)).code).toBe("USER_INVALID_ARGUMENT");
+  });
+});
+
 describe("renderAuditVerifyText", () => {
   const base: AuditVerifyReport = {
     engagementId: intact.engagementId,

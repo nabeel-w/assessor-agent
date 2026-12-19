@@ -27,7 +27,7 @@ export {
   type NewEngagementKeys,
   type NewEngagementKeysRequest,
 } from "#src/engagement-keys.ts";
-export type { EngagementSession } from "#src/engagement-session.ts";
+export { type EngagementSession, heldUntilLock } from "#src/engagement-session.ts";
 export { deriveFileKey, type FileKey } from "#src/file-key.ts";
 export {
   aeadKeyLabel,
@@ -58,10 +58,11 @@ export {
   verify,
 } from "#src/sign.ts";
 export {
-  decryptFile,
+  decryptFileTo,
   encryptFile,
   FILE_CHUNK_BYTES,
   type FileStream,
+  type PlaintextSink,
   STREAM_HEADER_BYTES,
 } from "#src/stream.ts";
 export {

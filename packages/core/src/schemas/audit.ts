@@ -130,6 +130,17 @@ export type UnlockMethod = z.infer<typeof UnlockMethod>;
 export const LockReason = z.enum(["manual", "exit", "idle"]);
 export type LockReason = z.infer<typeof LockReason>;
 
+/**
+ * One table's rows as stored at a lock (issue #102): how many, and a SHA-256 over each row's
+ * hash in id order, under the engagement id and the table name.
+ */
+export const TableRowsDigest = z.strictObject({
+  table: z.string().regex(/^[a-z][a-z_]{0,62}$/),
+  count: Count,
+  digest: Sha256Hex,
+});
+export type TableRowsDigest = z.infer<typeof TableRowsDigest>;
+
 /** Every event the audit log takes, discriminated by its action. */
 export const AuditEvent = z.discriminatedUnion("action", [
   /**
@@ -149,7 +160,16 @@ export const AuditEvent = z.discriminatedUnion("action", [
     }),
   ),
   event("engagement.unlocked", z.strictObject({ via: UnlockMethod })),
-  event("engagement.locked", z.strictObject({ reason: LockReason })),
+  /**
+   * The session ended. `rows` (issue #102, absent from older entries) is a digest of each table
+   * the engagement keeps rows in, outside the audit log and the search indexes, as stored at the
+   * lock: the next unlock checks the stored rows against it, so a row replayed, rolled back or
+   * deleted while the engagement was locked is caught. Table names and counts only.
+   */
+  event(
+    "engagement.locked",
+    z.strictObject({ reason: LockReason, rows: z.array(TableRowsDigest).max(32).optional() }),
+  ),
   /**
    * `aa ingest` (FR-10, FR-12): one evidence file, with its hash, label and supplier (PRD, What
    * is logged), written just before its rows are committed. If the commit never happens (a crash,

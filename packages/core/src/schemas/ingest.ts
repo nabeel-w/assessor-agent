@@ -32,13 +32,16 @@ export type IngestFailure = z.infer<typeof IngestFailure>;
 
 /**
  * Parse failures that say more about the machine at the time (a worker that could not start, a
- * memory reading that could not be taken, a time or memory limit hit under load, an unexpected
- * fault) than about the file. A file that fails with one is not stored, so the next run tries it
- * again; any other parse failure is the parser's verdict on the file and is stored with it.
+ * memory reading or OS limit that could not be taken or set, a parse cut short by Ctrl-C, a time
+ * or memory limit hit under load, an unexpected fault) than about the file. A file that fails
+ * with one is not stored, so the next run tries it again; any other parse failure is the
+ * parser's verdict on the file and is stored with it.
  */
 export const TRANSIENT_PARSE_FAILURES: ReadonlySet<ParseFailure> = new Set([
   "spawn_failed",
   "watchdog_unavailable",
+  "containment_unavailable",
+  "cancelled",
   "unexpected",
   "timeout",
   "memory_limit",

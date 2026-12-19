@@ -25,7 +25,7 @@ test("index exports the public API", () => {
     "zeroise",
     "deriveFileKey",
     "encryptFile",
-    "decryptFile",
+    "decryptFileTo",
     "FILE_CHUNK_BYTES",
     "STREAM_HEADER_BYTES",
     "deriveIndexKey",
@@ -37,6 +37,7 @@ test("index exports the public API", () => {
     "createAuditSigningKey",
     "openAuditSigningKey",
     "isRecoveryCode",
+    "heldUntilLock",
   ]) {
     expect(crypto).toHaveProperty(name);
   }
@@ -52,6 +53,7 @@ test("index does not export the building blocks that bypass nonces, labels, the 
     "importSecretKey",
     "deriveSubkey",
     "encryptFileWithHeader",
+    "decryptFile",
     "fileKeyLabel",
     "encodeVectorShard",
     "decodeVectorShard",

@@ -21,6 +21,10 @@ export const SANDBOX_ERRORS: Readonly<Record<SandboxFailure, AaError>> = Object.
     "SECURITY_LIMIT_EXCEEDED",
     "Parse sandbox cannot read the worker's memory use, so the parse was refused",
   ),
+  containment_unavailable: aaError(
+    "SECURITY_LIMIT_EXCEEDED",
+    "Parse sandbox cannot put an OS limit on the worker's process tree, so the parse was refused",
+  ),
   output_limit: aaError(
     "SECURITY_LIMIT_EXCEEDED",
     "Parse worker went over its output limit and was killed",
@@ -32,6 +36,7 @@ export const SANDBOX_ERRORS: Readonly<Record<SandboxFailure, AaError>> = Object.
   unsupported_media_type: aaError("INTERNAL_PARSE_FAILED", "No parser for this media type"),
   parse_failed: aaError("INTERNAL_PARSE_FAILED", "File could not be parsed"),
   spawn_failed: aaError("INTERNAL_UNEXPECTED", "Parse worker could not be started"),
+  cancelled: aaError("USER_CANCELLED", "Parse was cancelled"),
   unexpected: aaError("INTERNAL_UNEXPECTED", "Parse sandbox failed unexpectedly"),
 });
 

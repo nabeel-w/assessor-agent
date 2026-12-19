@@ -6,8 +6,9 @@
 #   static      typecheck, Biome, the repo checks and the timed tests (alone, on an idle runner);
 #               the changelog check of a release
 #   test        `bun test --parallel` in three shards (one, with the slow checks, at night)
-#   verify      passes when static and every test shard passed or were not needed; with them it
-#               is `bun run verify` (Guardrails, Always 5)
+#   sandbox     the sandbox tests on a macOS and a Windows runner (#86)
+#   verify      passes when static, every test shard and the sandbox runs passed or were not
+#               needed; with them it is `bun run verify` (Guardrails, Always 5)
 #   compile     cross-compiles each target on a Linux host, side by side (Platform matrix)
 #   build       passes when every target compiled or none was needed
 #   smoke       runs each binary on its native runner (Testing: "Platform smoke")
@@ -154,14 +155,42 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # #86: the sandbox contains the parse worker differently on each platform (a process group and
+  # RLIMIT_DATA on Linux and macOS, a Job Object on Windows), so its tests also run on a macOS and
+  # a Windows runner; the test shards above run on Linux.
+  sandbox:
+    name: sandbox (${{ matrix.runner }})
+    needs: scope
+    if: needs.scope.outputs.verify == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: bun-install-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-install-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun test --timeout 15000 packages/sandbox
+
   verify:
     name: verify
-    needs: [scope, static, test]
+    needs: [scope, static, test, sandbox]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: scope, static checks and every test shard passed or were not needed
+      - name: scope, static checks, every test shard and the sandbox runs passed or were not needed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |

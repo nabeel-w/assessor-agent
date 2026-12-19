@@ -3,8 +3,10 @@ import {
   type AuditExportReport,
   type AuditVerifyReport,
   EXIT_CODE,
+  type ExpectedHead,
   type KeyStorePort,
   ok,
+  parseExpectedHead,
   type Result,
 } from "@aa/core";
 import { exportAuditTrail } from "@aa/export";
@@ -26,17 +28,25 @@ export const EXIT_FOR_STATUS: Record<AuditVerifyReport["status"], number> = {
   tampered: EXIT_CODE.security,
 };
 
-/** Checks the log against `given`, else the key `aa init` pinned in the OS keychain, else its own. */
+/**
+ * Checks the log against `given`, else the key `aa init` pinned in the OS keychain, else its own;
+ * and, when one is given, against a head recorded outside the data folder (issue #100).
+ */
 export async function verifyTrail(
   dataRoot: string,
   engagementId: string,
   given: Uint8Array | undefined,
   keyStore: KeyStorePort,
+  expectedHead?: ExpectedHead,
 ): Promise<Result<AuditVerifyReport>> {
   const pinned = given === undefined ? await readPinnedAuditKey(keyStore, engagementId) : ok(given);
   if (!pinned.ok) return pinned;
-  return verifyAuditLog(dataRoot, engagementId, { publicKey: pinned.value });
+  return verifyAuditLog(dataRoot, engagementId, { publicKey: pinned.value, expectedHead });
 }
+
+/** `--expect-head`, parsed when given. */
+const expectedHeadOption = (text: string | undefined): Result<ExpectedHead | undefined> =>
+  text === undefined ? ok(undefined) : parseExpectedHead(text);
 
 /** Writes the audit trail, decrypted, as JSON Lines to the new file `out` (`aa audit export`). */
 export async function exportTrail(
@@ -63,6 +73,11 @@ export async function exportTrail(
  * - 2 `tampered`: a check failed; the first problem is printed.
  * - 1 for a usage error too (with `--json`, a bad `--public-key` is an `AaErrorJson` document).
  *
+ * Every check above passes on an older database and seal put back together. `--expect-head
+ * <entries>:<hash>` closes that (issue #100): the head printed as `record` by an earlier verify,
+ * or the `audit` entry of a sealed pack's manifest, kept outside the data folder. A log that does
+ * not reach it is `tampered` (`rolled_back`).
+ *
  * `aa audit export --engagement <id> --out <file>` (FR-36) unlocks the engagement and writes its
  * audit trail, decrypted, as JSON Lines to a new file, up to the signed head; recorded as
  * `audit.exported`.
@@ -77,6 +92,10 @@ export function registerAudit(program: Command, deps: CommandDeps): void {
       "--public-key <base64>",
       `${PUBLIC_KEY_HELP} (default: the key aa init pinned in the OS keychain); with neither, the seal's own key is used and the best verdict is 'consistent' (exit 1)`,
     )
+    .option(
+      "--expect-head <entries>:<hash>",
+      "a head recorded earlier, outside the data folder; a log that does not reach it is tampered",
+    )
     .option("--data-dir <path>", DATA_DIR_HELP)
     .option("--json", "print the report (or the error) as JSON")
     .action(async (options) => {
@@ -85,8 +104,19 @@ export function registerAudit(program: Command, deps: CommandDeps): void {
         reportError(key.error, options);
         return;
       }
+      const expected = expectedHeadOption(options.expectHead);
+      if (!expected.ok) {
+        reportError(expected.error, options);
+        return;
+      }
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
-      const result = await verifyTrail(dataRoot, options.engagement, key.value, deps.keyStore);
+      const result = await verifyTrail(
+        dataRoot,
+        options.engagement,
+        key.value,
+        deps.keyStore,
+        expected.value,
+      );
       writeResult(result, options, renderAuditVerifyText);
       if (result.ok) process.exitCode = EXIT_FOR_STATUS[result.value.status];
     });

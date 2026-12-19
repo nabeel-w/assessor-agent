@@ -14,6 +14,7 @@ import {
   aeadKeyLabel,
   deriveAeadKey,
   type EngagementSession,
+  heldUntilLock,
   openSignCodes,
   signCodesOf,
 } from "@aa/crypto";
@@ -48,7 +49,8 @@ export interface VectorSearchOptions {
 /**
  * The vector leg of search over one unlocked engagement (P3-T2). Holds the vector key,
  * HKDF(DK, `index/vectors`), and every vector's sign codes, decrypted at open; the int8 vectors
- * stay sealed until a search rescores them. Use it only while the session is unlocked.
+ * stay sealed until a search rescores them. When the session locks, the key is dropped, the sign
+ * codes are zeroised and `sync` and `search` are USER_ENGAGEMENT_LOCKED.
  */
 export interface VectorIndex {
   /** The index header, or null while the index is empty. */
@@ -120,15 +122,16 @@ export async function openVectorIndex(
   if (!root.ok) return root;
   const derived = await deriveAeadKey(root.value, aeadKeyLabel.vectors);
   if (!derived.ok) return derived;
-  const key = derived.value;
+  const opening = derived.value;
+  const vectorKey = heldUntilLock(session, opening);
   const sealed = store.vectorIndex.header();
   if (!sealed.ok) return sealed;
   let header: VectorIndexHeader | null = null;
   let table = signTable(1);
   if (sealed.value !== null) {
-    const opened = await openHeader(key, sealed.value);
+    const opened = await openHeader(opening, sealed.value);
     if (!opened.ok) return opened;
-    const loaded = await loadSigns(store, key, opened.value.dimensions);
+    const loaded = await loadSigns(store, opening, opened.value.dimensions);
     if (!loaded.ok) return loaded;
     header = opened.value;
     table = loaded.value;
@@ -151,7 +154,13 @@ export async function openVectorIndex(
     return ok(vectors.value.map((vector, i) => ({ chunkId: chunkIds[i] as ChunkId, vector })));
   }
 
+  // The decrypted sign codes are plaintext derived from DK: zeroised when the session locks.
+  session.onLock(() => table.clear());
+
   async function sync(embedder: Embedder, expected: VectorIndexHeader): Promise<Result<number>> {
+    const held = vectorKey();
+    if (!held.ok) return held;
+    const key = held.value;
     if (!VectorIndexHeader.safeParse(expected).success) return err(TOO_SHORT);
     if (header !== null && !sameHeader(header, expected)) return err(INDEX_MISMATCH);
     if (header === null) table = signTable(expected.dimensions / 8);
@@ -192,6 +201,9 @@ export async function openVectorIndex(
     embedding: Float32Array,
     options: VectorSearchOptions = {},
   ): Promise<Result<VectorHit[]>> {
+    const held = vectorKey();
+    if (!held.ok) return held;
+    const key = held.value;
     const candidates = options.candidates ?? DEFAULT_CANDIDATES;
     const limit = options.limit ?? DEFAULT_LIMIT;
     const valid = [candidates, limit].every((n) => Number.isSafeInteger(n) && n > 0);
@@ -210,7 +222,7 @@ export async function openVectorIndex(
       const chunkId = chunks.value[i];
       if (chunkId !== null && chunkId !== undefined) live.push({ ...location, chunkId });
     });
-    const scored = await rescore(store, key, unit, live);
+    const scored = await rescore(store, key, unit, table.count, live);
     if (!scored.ok) return scored;
     return ok(scored.value.slice(0, limit).map(({ chunkId, score }) => ({ chunkId, score })));
   }

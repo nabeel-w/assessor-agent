@@ -1,5 +1,14 @@
 import type { AuditLog } from "@aa/audit";
-import { type KeyStorePort, type ModelRole, ok, type ProviderConfig, type Result } from "@aa/core";
+import {
+  aaError,
+  err,
+  isKeychainUnavailable,
+  type KeyStorePort,
+  type ModelRole,
+  ok,
+  type ProviderConfig,
+  type Result,
+} from "@aa/core";
 import { storeApiKey } from "@aa/llm";
 import type { ModelChoice } from "#src/model/choice.ts";
 import { checkConfig, type EngagementPolicy, hostedRoles, withRole } from "#src/model/config.ts";
@@ -34,9 +43,18 @@ export function prepareConfig(
   return ok({ config, choice });
 }
 
+/** Headless Linux has no keychain to keep a typed key in: the key belongs in a variable. */
+const useKeyEnv = (cause: unknown) =>
+  aaError(
+    "INTERNAL_KEYCHAIN_UNAVAILABLE",
+    "The OS keychain is not available here (headless Linux): keep the API key in an environment variable and name it with --key-env <VAR>",
+    cause,
+  );
+
 /**
  * Stores a typed key in the OS keychain, bound to its provider and endpoint origin, then records
- * the configuration as a `model.configured` audit entry, which is where it is kept (sealed).
+ * the configuration as a `model.configured` audit entry, which is where it is kept (sealed). With
+ * no keychain here, the error says to use an environment variable instead.
  */
 export async function recordConfig(
   prepared: PreparedConfig,
@@ -46,7 +64,9 @@ export async function recordConfig(
   const { endpoint, typedKey } = prepared.choice;
   if (typedKey !== null) {
     const stored = await storeApiKey(keyStore, endpoint, typedKey);
-    if (!stored.ok) return stored;
+    if (!stored.ok) {
+      return isKeychainUnavailable(stored.error) ? err(useKeyEnv(stored.error)) : stored;
+    }
   }
   const appended = await log.append("assessor", {
     action: "model.configured",

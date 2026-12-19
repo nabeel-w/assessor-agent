@@ -14,6 +14,8 @@ export const EMBEDDING_DIMENSIONS = 512;
  * word always blinds to the same value: lone surrogates become U+FFFD, then Unicode NFKC, then
  * lowercase, then NFKC again so the result is in NFKC whatever lowercasing did. Idempotent.
  * Splitting text into tokens is the tokeniser's job (`packages/search`), not this function's.
+ * It lowercases but does not case-fold (German ß, Greek final sigma): decision 0006 keeps every
+ * index written since v0.1.0 valid, since changing the form means re-indexing every engagement.
  */
 export function normaliseToken(token: string): string {
   return token.toWellFormed().normalize("NFKC").toLowerCase().normalize("NFKC");

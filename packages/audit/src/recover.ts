@@ -7,6 +7,7 @@ import {
   ok,
   type ProviderConfig,
   type Result,
+  type TableRowsDigest,
 } from "@aa/core";
 import type { AuditSigner } from "@aa/crypto";
 import type { EngagementStore, SealedRow } from "@aa/store";
@@ -53,6 +54,11 @@ export interface LoadedChain {
   readonly recovery: Extract<AuditEvent, { action: typeof RESEALED_ACTION }> | null;
   /** The newest `model.configured` entry's config, or null when the log has none. */
   readonly modelConfig: ProviderConfig | null;
+  /**
+   * The row digests of the last entry, when it is an `engagement.locked` that recorded them: the
+   * last session closed cleanly, and the stored rows must still be what it recorded (issue #102).
+   */
+  readonly lockedRows: readonly TableRowsDigest[] | null;
 }
 
 type Hashes = readonly Uint8Array<ArrayBuffer>[];
@@ -100,6 +106,14 @@ function newestModelConfig(entries: readonly AuditEntry[]): ProviderConfig | nul
     if (event.success && event.data.action === "model.configured") return event.data.payload.config;
   }
   return null;
+}
+
+/** The rows the last entry recorded, when it is a lock that recorded them; else null. */
+function lockedRowsOf(entries: readonly AuditEntry[]): readonly TableRowsDigest[] | null {
+  const last = entries.at(-1);
+  const event = AuditEvent.safeParse({ action: last?.action, payload: last?.payload });
+  if (!event.success || event.data.action !== "engagement.locked") return null;
+  return event.data.payload.rows ?? null;
 }
 
 /**
@@ -151,5 +165,7 @@ export async function loadChain(
           payload: { entries: unsigned, signedEntries, signedHead },
         };
   const modelConfig = newestModelConfig(entries.value);
-  return ok({ state: { entries: rows.value.length, head }, created, recovery, modelConfig });
+  const lockedRows = lockedRowsOf(entries.value);
+  const state = { entries: rows.value.length, head };
+  return ok({ state, created, recovery, modelConfig, lockedRows });
 }

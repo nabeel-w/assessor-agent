@@ -7,3 +7,5 @@ One file per decision, numbered in order (`0001-platform-spike.md`, ...). Each r
 - [0003](0003-sbom-from-lockfile.md): generate the SBOM from bun.lock instead of syft.
 - [0004](0004-interactive-app.md): one interactive app (`aa tui`) over the existing commands.
 - [0005](0005-repo-check-hardening.md): repo check hardening, the spawn policy and accepted risks (Phase 8).
+- [0006](0006-phase-9-hardening.md): case folding, row replay detection, the rollback anchor and the single-writer lock (Phase 9).
+- [0007](0007-parse-os-limits.md): OS memory limits on the parse worker and the `bun:ffi` exception for the Windows Job Object (Phase 9).

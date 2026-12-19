@@ -1,4 +1,4 @@
-import { createAuditLog } from "@aa/audit";
+import { createAuditLog, lockedEvent } from "@aa/audit";
 import {
   type Classification,
   type ClockPort,
@@ -101,10 +101,9 @@ async function build(
     const recorded = await recordConfig(answers.model, log.value, deps.keyStore);
     if (!recorded.ok) return recorded;
   }
-  const locked = await log.value.append("system", {
-    action: "engagement.locked",
-    payload: { reason: "exit" },
-  });
+  const lockEvent = lockedEvent(store.value, "exit");
+  if (!lockEvent.ok) return lockEvent;
+  const locked = await log.value.append("system", lockEvent.value);
   if (!locked.ok) return locked;
   const closed = await store.value.close();
   if (!closed.ok) return closed;

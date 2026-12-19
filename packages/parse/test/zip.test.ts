@@ -241,6 +241,21 @@ describe("zip: unsafe names are withheld, and the file read under a placeholder"
     expect(expectOk(await parseBytes(zip)).entries).toEqual([withheld]);
   });
 
+  test("a real file named like a placeholder is withheld too, so no path can mean both", async () => {
+    // Issue #98: before, a file named `entry-2` and a withheld name in slot 2 had the same path.
+    const zip = buildZip([
+      { name: "entry-2", data: "x" },
+      { name: "a\u202eb.txt", data: "y" },
+      { name: "entry-2.txt", data: "z" },
+    ]);
+    const entries = expectOk(await parseBytes(zip)).entries ?? [];
+    expect(entries.map((entry) => [entry.path, entry.nameWithheld])).toEqual([
+      [["entry-1"], true],
+      [["entry-2"], true],
+      [["entry-2.txt"], undefined],
+    ]);
+  });
+
   test("names with honest spacing are kept as they are", async () => {
     const names = [
       "Security  Policy.txt",

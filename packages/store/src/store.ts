@@ -31,7 +31,7 @@ import { type StoreKeys, storeKeys } from "#src/keys.ts";
 import { type EngagementPaths, engagementPaths, ensureFolders, evidencePath } from "#src/layout.ts";
 import { migrate } from "#src/migrate.ts";
 import { MIGRATIONS } from "#src/migrations.ts";
-import { insertSql, run, selectSealedRows, updateSql } from "#src/rows.ts";
+import { insertSql, run, selectSealedRows, updateSql, visitSealedRows } from "#src/rows.ts";
 import { readSealFile, writeSealFile } from "#src/seal-file.ts";
 import { prepareSearchIndex } from "#src/search-backend.ts";
 import { type SearchIndexStore, searchIndexStore } from "#src/search-index.ts";
@@ -100,6 +100,15 @@ export interface EngagementStore {
    * `orderBy` (rows.ts): only for hashing into the signed audit chain.
    */
   sealedRows<S extends RecordSchema>(table: TableCodec<S>, orderBy: string): Result<SealedRow[]>;
+  /**
+   * `sealedRows` one row at a time, for a digest of a large table (issue #102); returns how many
+   * rows `visit` saw.
+   */
+  eachSealedRow<S extends RecordSchema>(
+    table: TableCodec<S>,
+    orderBy: string,
+    visit: (row: SealedRow) => void,
+  ): Result<number>;
   /** The text of `audit/seal.json`, or null when there is none. (`@aa/store/audit` writes it.) */
   readSeal(): Promise<Result<string | null>>;
   /** True when a row was deleted. */
@@ -271,6 +280,10 @@ function engagementStore(
     sealedRows(table, orderBy) {
       const usable = keys.usable();
       return usable.ok ? selectSealedRows(db, table, orderBy) : usable;
+    },
+    eachSealedRow(table, orderBy, visit) {
+      const usable = keys.usable();
+      return usable.ok ? visitSealedRows(db, table, orderBy, visit) : usable;
     },
     async readSeal() {
       const usable = keys.usable();
