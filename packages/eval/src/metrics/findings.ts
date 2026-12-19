@@ -1,9 +1,9 @@
-import { type EvalFinding, type FindingMetrics, RuleId } from "@aa/core";
+import { byCodeUnit, type EvalFinding, type FindingMetrics, RuleId } from "@aa/core";
 import { ratio } from "#src/metrics/stats.ts";
 
 const keyOf = (f: EvalFinding) => `${f.ruleId}\u0000${f.kind}\u0000${f.subject}`;
 
-const compareFindings = (a: EvalFinding, b: EvalFinding) => keyOf(a).localeCompare(keyOf(b));
+const compareFindings = (a: EvalFinding, b: EvalFinding) => byCodeUnit(keyOf(a), keyOf(b));
 
 /** One finding per key, in a fixed order, so a rule reporting a finding twice counts once. */
 function distinct(findings: readonly EvalFinding[]): EvalFinding[] {

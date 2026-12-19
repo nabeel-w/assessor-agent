@@ -1,5 +1,5 @@
-import { definedFields, ok, type PlainDate, type Rfi, type RfiLogRow } from "@aa/core";
-import { distinctSorted, inOrder } from "#src/order.ts";
+import { byCodeUnit, definedFields, ok, type PlainDate, type Rfi, type RfiLogRow } from "@aa/core";
+import { distinctSorted } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 
 /**
@@ -25,7 +25,8 @@ const isBefore = (date: PlainDate, other: PlainDate) =>
 const rfiNumber = (index: number) => `RFI-${String(index + 1).padStart(3, "0")}`;
 
 /** Requests in the order they were raised; ids are time-ordered, so they break a tie. */
-const raisedOrder = (a: Rfi, b: Rfi) => inOrder(a.raisedAt, b.raisedAt) || inOrder(a.id, b.id);
+const raisedOrder = (a: Rfi, b: Rfi) =>
+  byCodeUnit(a.raisedAt, b.raisedAt) || byCodeUnit(a.id, b.id);
 
 /** Every request with its number, in the order raised: how `aa rfi` finds "RFI-003". */
 export const numberedRfis = (rfis: readonly Rfi[]): { number: string; rfi: Rfi }[] =>
@@ -50,7 +51,7 @@ const isOverdue = (row: RfiLogRow, asOf: PlainDate) =>
 const chaseOrder = (asOf: PlainDate) => (a: RfiLogRow, b: RfiLogRow) =>
   Number(isOverdue(b, asOf)) - Number(isOverdue(a, asOf)) ||
   b.daysOpen - a.daysOpen ||
-  inOrder(a.number, b.number);
+  byCodeUnit(a.number, b.number);
 
 const controlsText = (ismIds: readonly string[]) =>
   ismIds.length === 0 ? "no control linked" : `would resolve ${ismIds.join(", ")}`;

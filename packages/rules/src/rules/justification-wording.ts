@@ -1,11 +1,12 @@
 import {
+  byCodeUnit,
   type HouseStyle,
   type JustificationRequest,
   type JustificationRow,
   type JustifiedOutcome,
   ok,
 } from "@aa/core";
-import { inOrder } from "#src/order.ts";
+
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 
 /**
@@ -80,7 +81,7 @@ export const justificationWording = defineRule({
   columns: COLUMNS,
   needs: "justifications",
   evaluate: ({ justifications }) => {
-    const requests = [...justifications.requests].sort((a, b) => inOrder(a.ismId, b.ismId));
+    const requests = [...justifications.requests].sort((a, b) => byCodeUnit(a.ismId, b.ismId));
     const rows = requests.map((request) => worded(request, justifications.houseStyle));
     const findings = rows.filter((row) => row.missing.length > 0).map(missingFinding);
     return ok({ rows, findings });

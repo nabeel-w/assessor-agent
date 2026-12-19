@@ -1,8 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
-import { type FileDigest, SUMS_FILE } from "@aa/core";
+import { byCodeUnit, type FileDigest, SUMS_FILE } from "@aa/core";
 import { formatSums } from "#src/checksums.ts";
-import { byCodeUnit } from "#src/order.ts";
 
 /** Files a checksums file never lists: itself and its detached minisign signature. */
 const NOT_SUMMED: ReadonlySet<string> = new Set([SUMS_FILE, `${SUMS_FILE}.minisig`]);

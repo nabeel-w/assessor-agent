@@ -1,4 +1,5 @@
 import {
+  byCodeUnit,
   type DocumentId,
   type DocumentSetRow,
   type DocumentSetState,
@@ -10,7 +11,7 @@ import {
 } from "@aa/core";
 import type { RuleDocument } from "#src/input.ts";
 import { type DocumentMetadata, documentMetadata, frontLine } from "#src/metadata.ts";
-import { inOrder, inPathOrder, originalFirst } from "#src/order.ts";
+import { inPathOrder, originalFirst } from "#src/order.ts";
 import { type Column, defineRule, type FindingDraft } from "#src/rule.ts";
 import { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 
@@ -46,7 +47,7 @@ const pathOf = ({ document }: Dated) => document.file.originalPath;
 
 /** The copy in force first: the latest approval, then the original of identical copies. */
 const inForceFirst = (a: Dated, b: Dated) =>
-  inOrder(b.metadata.approved ?? "", a.metadata.approved ?? "") ||
+  byCodeUnit(b.metadata.approved ?? "", a.metadata.approved ?? "") ||
   originalFirst(pathOf(a), pathOf(b));
 
 const lower = (text: string | undefined) => text?.trim().toLowerCase();
@@ -202,7 +203,7 @@ export const documentSet = defineRule({
         findings.push(missingFinding(expected.documentId));
       }
     }
-    for (const [id, group] of [...groups].sort(([a], [b]) => inOrder(a, b))) {
+    for (const [id, group] of [...groups].sort(([a], [b]) => byCodeUnit(a, b))) {
       if (!expectedIds.has(id)) addDocument(id, false, group[0] as Dated);
     }
     for (const table of sorted.flatMap((document) => textTables(document, isInventory))) {

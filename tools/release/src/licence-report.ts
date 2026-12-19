@@ -1,7 +1,7 @@
+import { byCodeUnit } from "@aa/core";
 import type { EmbeddedData } from "@aa/tools-checks/embedded-data";
 import { licenceIds } from "@aa/tools-checks/spdx";
 import type { PackageRecord } from "#src/inventory.ts";
-import { byCodeUnit } from "#src/order.ts";
 import type { Product } from "#src/sbom.ts";
 import { noticeDir, type PackageNotices, THIRD_PARTY_DIR } from "#src/third-party.ts";
 

@@ -1,8 +1,8 @@
+import { byCodeUnit } from "@aa/core";
 import { type GateVerdict, gateVerdict, installedLicence } from "@aa/tools-checks/licence";
 import { type LockedPackage, readLockfile } from "@aa/tools-checks/lockfile";
 import type { Repo } from "@aa/tools-checks/repo";
 import { lockGraph, runtimeClosure } from "#src/lock-graph.ts";
-import { byCodeUnit } from "#src/order.ts";
 
 /** A third-party package version: the identity the SBOM and licence report use. */
 export interface PackageId {

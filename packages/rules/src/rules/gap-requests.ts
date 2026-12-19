@@ -1,4 +1,5 @@
 import {
+  byCodeUnit,
   type ControlMatrixRow,
   DocumentId,
   type GapRequestRow,
@@ -6,7 +7,7 @@ import {
   ok,
   type RuleFinding,
 } from "@aa/core";
-import { distinctSorted, inOrder } from "#src/order.ts";
+import { distinctSorted } from "#src/order.ts";
 import { type Column, defineRule, type EarlierOutputs } from "#src/rule.ts";
 import { controlMatrix } from "#src/rules/control-matrix.ts";
 
@@ -60,7 +61,7 @@ const draftOf = (finding: RuleFinding, rows: readonly ControlMatrixRow[]): Draft
 const rankOrder = (a: Draft, b: Draft) =>
   b.ismIds.length - a.ismIds.length ||
   GAP_KINDS.indexOf(a.kind) - GAP_KINDS.indexOf(b.kind) ||
-  inOrder(a.subject, b.subject);
+  byCodeUnit(a.subject, b.subject);
 
 function drafts(earlier: EarlierOutputs): GapRequestRow[] {
   const sheet = earlier.find((output) => output.engine === controlMatrix.engine);

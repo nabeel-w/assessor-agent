@@ -1,5 +1,5 @@
 import type { FileDigest } from "@aa/core";
-import { byCodeUnit } from "#src/order.ts";
+import { byCodeUnit } from "@aa/core";
 
 /** The checksums file: one `<hex>  <path>` line per file, sorted by path. */
 export function formatSums(digests: readonly FileDigest[]): string {

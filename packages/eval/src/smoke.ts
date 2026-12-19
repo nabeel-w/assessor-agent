@@ -1,8 +1,8 @@
-import { AssessmentOutcome, type EvalLabels, type IsmId } from "@aa/core";
+import { AssessmentOutcome, byCodeUnit, type EvalLabels, type IsmId } from "@aa/core";
 
 /**
  * The smoke subset (P4-T4): about 20 labelled controls that `bun run verify` assesses with a stub
- * model on every change, while the nightly job assesses them all.
+ * model on every change, while a full run, started by hand (#144), assesses them all.
  */
 export const SMOKE_CONTROLS = 20;
 
@@ -16,7 +16,7 @@ export function smokeScope(labels: EvalLabels, size: number = SMOKE_CONTROLS): I
     labels.controls
       .filter((control) => control.outcome === outcome)
       .map((control) => control.ismId)
-      .sort((a, b) => a.localeCompare(b)),
+      .sort(byCodeUnit),
   );
   const picked: IsmId[] = [];
   for (let turn = 0; picked.length < size; turn++) {
@@ -24,5 +24,5 @@ export function smokeScope(labels: EvalLabels, size: number = SMOKE_CONTROLS): I
     if (round.length === 0) break;
     picked.push(...round.slice(0, size - picked.length));
   }
-  return picked.sort((a, b) => a.localeCompare(b));
+  return picked.sort(byCodeUnit);
 }
