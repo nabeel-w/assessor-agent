@@ -4,8 +4,13 @@ import { dirname, join } from "node:path";
 import { parseSums } from "@aa/core";
 import { REPO_ROOT } from "@aa/tools-build/run";
 import { TARGETS } from "@aa/tools-build/targets";
-import { BUNDLE_DOCS, binaryPath, missingFiles, requiredFiles } from "#src/bundle.ts";
+import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
+import { BUNDLE_DOCS, binaryPath, licenceFiles, missingFiles, requiredFiles } from "#src/bundle.ts";
+import { repo } from "#src/context.ts";
 import { listFiles, sha256File } from "#src/files.ts";
+import { readInventory } from "#src/inventory.ts";
+import { licenceTextsToShip } from "#src/licence-report.ts";
+import { packageNotices } from "#src/third-party.ts";
 
 describe("bundle layout", () => {
   test("needs every target's binary, the SBOM and the licence report", () => {
@@ -29,6 +34,19 @@ describe("bundle layout", () => {
     );
     expect(missingFiles(present)).toEqual(["bun-windows-arm64/aa.exe", "LICENCES.md"]);
     expect(missingFiles(requiredFiles())).toEqual([]);
+  });
+
+  test("needs the licence texts and third-party notices the report names (#113)", () => {
+    const notices = [
+      {
+        pkg: { name: "x", version: "1.0.0" },
+        files: [{ source: "node_modules/x/LICENSE", target: "third-party/x@1.0.0/LICENSE" }],
+      },
+    ] as unknown as Parameters<typeof licenceFiles>[1];
+    const licences = licenceFiles(["Apache-2.0"], notices);
+    expect(licences).toEqual(["LICENCE-Apache-2.0.txt", "third-party/x@1.0.0/LICENSE"]);
+    expect(missingFiles(requiredFiles(), undefined, licences)).toEqual(licences);
+    expect(missingFiles(requiredFiles(undefined, licences), undefined, licences)).toEqual([]);
   });
 
   test("ships the install, model setup, providers and support guides from docs/", async () => {
@@ -65,10 +83,17 @@ describe("release bundle (end to end, synthetic release folder)", () => {
   const dir = join(REPO_ROOT, outDir);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+  /** The licence files this checkout's `licences` step writes, which `bundle` checks for. */
+  const packages = readInventory(repo)?.packages ?? [];
+  const licences = licenceFiles(
+    licenceTextsToShip(packages, EMBEDDED_DATA),
+    packageNotices(repo, packages),
+  );
+
   /** Fake binaries and reports: the bundle step reads none of their content. */
   function writeRelease(skip: string | undefined): void {
     rmSync(dir, { recursive: true, force: true });
-    for (const path of requiredFiles().filter((p) => p !== skip)) {
+    for (const path of requiredFiles(undefined, licences).filter((p) => p !== skip)) {
       mkdirSync(dirname(join(dir, path)), { recursive: true });
       writeFileSync(join(dir, path), `synthetic ${path}\n`);
     }
@@ -80,6 +105,13 @@ describe("release bundle (end to end, synthetic release folder)", () => {
     expect(code).toBe(1);
     expect(stdout).toContain(`missing: ${outDir}/bun-darwin-arm64/aa`);
     expect(listFiles(dir)).not.toContain("INSTALL.md");
+  });
+
+  test("fails, naming it, when a licence text the report names is missing (#113)", async () => {
+    writeRelease("LICENCE-Apache-2.0.txt");
+    const { code, stdout } = await release("bundle", "--out", outDir);
+    expect(code).toBe(1);
+    expect(stdout).toContain(`missing: ${outDir}/LICENCE-Apache-2.0.txt`);
   });
 
   test("adds the guides, and checksums then list every file of the bundle", async () => {

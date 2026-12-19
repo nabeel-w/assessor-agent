@@ -1,6 +1,7 @@
 import { binaryName, TARGETS, type Target } from "@aa/tools-build/targets";
-import { LICENCE_REPORT_FILE } from "#src/licence-report.ts";
+import { LICENCE_REPORT_FILE, licenceTextFile } from "#src/licence-report.ts";
 import { SBOM_FILE } from "#src/sbom.ts";
+import type { PackageNotices } from "#src/third-party.ts";
 
 /**
  * The offline bundle (P7-T2) is the release folder itself: every target's binary in its own
@@ -30,13 +31,34 @@ export const BUNDLE_DOCS: readonly BundleDoc[] = [
 /** Where a target's binary sits in the bundle: `<target>/aa` or `<target>/aa.exe`. */
 export const binaryPath = (target: Target): string => `${target}/${binaryName(target)}`;
 
-/** The files the build, `sbom` and `licences` steps must have written before `bundle` runs. */
-export const requiredFiles = (targets: readonly Target[] = TARGETS): string[] => [
-  ...targets.map(binaryPath),
-  SBOM_FILE,
-  LICENCE_REPORT_FILE,
+/**
+ * The files the licence report names beside itself (#113): the full text of each licence it
+ * lists under Licence texts (`licenceTextsToShip`) and each shipped package's own licence and
+ * notice files under `third-party/`.
+ */
+export const licenceFiles = (
+  texts: readonly string[],
+  notices: readonly PackageNotices[],
+): string[] => [
+  ...texts.map(licenceTextFile),
+  ...notices.flatMap((entry) => entry.files.map((file) => file.target)),
 ];
 
+/**
+ * The files the build, `sbom` and `licences` steps must have written before `bundle` runs: every
+ * target's binary, the SBOM, the licence report and the `licences` files it names.
+ */
+export const requiredFiles = (
+  targets: readonly Target[] = TARGETS,
+  licences: readonly string[] = [],
+): string[] => [...targets.map(binaryPath), SBOM_FILE, LICENCE_REPORT_FILE, ...licences];
+
 /** The required files a release folder lacks, given every file it holds. */
-export const missingFiles = (present: readonly string[], targets?: readonly Target[]): string[] =>
-  requiredFiles(targets).filter((path) => !present.includes(path));
+export const missingFiles = (
+  present: readonly string[],
+  targets?: readonly Target[],
+  licences?: readonly string[],
+): string[] => {
+  const held = new Set(present);
+  return requiredFiles(targets, licences).filter((path) => !held.has(path));
+};
