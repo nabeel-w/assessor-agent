@@ -101,6 +101,31 @@ describe("runTask (FR-50)", () => {
     expect((await runRules([failingRule], INPUT)).ok).toBe(false);
   });
 
+  test("a rule that throws is recorded as failed; the other rules and the model step still run", async () => {
+    const throwing = defineRule({
+      id: "FR-44",
+      version: 1,
+      title: "Throwing",
+      kinds: [],
+      columns: [],
+      evaluate: () => {
+        throw new Error("synthetic bug");
+      },
+    });
+    const { model, seen } = step(async () => ok("proposal"));
+    const run = unwrap(await runTask([throwing, evidenceRegister], INPUT, { model }));
+    const [failed, register] = run.rules;
+    expect(failed).toMatchObject({ ruleId: "FR-44", failed: true, rows: [], findings: [] });
+    expect(register?.ruleId).toBe("FR-40");
+    expect(seen).toHaveLength(1);
+    expect(run.engineRecord.rows.map((row) => [row.step, row.status])).toEqual([
+      ["FR-44 Throwing", "failed"],
+      ["FR-40 Evidence register", "done"],
+      ["Gap proposals", "done"],
+    ]);
+    expect(toMarkdown(run.rules)).toContain("Failed: the rule stopped unexpectedly");
+  });
+
   test("a rule whose setting is not given is skipped and recorded so; the run goes on", async () => {
     const run = unwrap(await runTask([documentSet, evidenceRegister], INPUT));
     expect(run.rules[0]).toMatchObject({ skippedFor: "documentSet", rows: [], findings: [] });

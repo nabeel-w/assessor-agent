@@ -75,6 +75,8 @@ export const RuleOutputJson = z.strictObject({
   title: z.string().min(1),
   engine: EngineRecord,
   skippedFor: RuleSetting.optional(),
+  /** The rule threw; it has no rows or findings (#134). */
+  failed: z.literal(true).optional(),
   findings: z.array(RuleFinding),
   rows: z.array(z.unknown()),
 });

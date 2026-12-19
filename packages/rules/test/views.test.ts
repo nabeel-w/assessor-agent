@@ -80,4 +80,29 @@ describe("views", () => {
       "FR-43 Coverage-rescinded- -chec",
     ]);
   });
+
+  test("sheet names that clash ignoring case, or end in an apostrophe, still make a workbook", async () => {
+    const rule = (title: string) =>
+      defineRule({
+        id: "FR-41",
+        version: 1,
+        title,
+        kinds: [],
+        columns: [],
+        evaluate: () => ok({ rows: [], findings: [] }),
+      });
+    const outputs = await Promise.all(
+      ["Document set", "DOCUMENT SET", "Document set", "Checks of the 'set'"].map(async (title) =>
+        unwrap(await rule(title).run(inputOf())),
+      ),
+    );
+    const book = await readXlsx(unwrap(await toXlsx(outputs)));
+    expect(book.sheets.map((sheet) => sheet.name)).toEqual([
+      "Findings",
+      "FR-41 Document set",
+      "FR-41 DOCUMENT SET (2)",
+      "FR-41 Document set (3)",
+      "FR-41 Checks of the 'set",
+    ]);
+  });
 });

@@ -34,8 +34,13 @@ export const RULE_SETTING_TEXT: Readonly<Record<RuleSetting, string>> = {
   justifications: "the justification requests",
 };
 
-/** The line a skipped output carries in both views; undefined for one that ran. */
-export const skippedText = (output: RuleOutput): string | undefined =>
-  output.skippedFor === undefined
+/** The line a failed rule's output carries in every view. */
+export const FAILED_TEXT = "Failed: the rule stopped unexpectedly, so it gave no rows or findings.";
+
+/** The line a skipped or failed output carries in both views; undefined for one that ran. */
+export const skippedText = (output: RuleOutput): string | undefined => {
+  if (output.failed === true) return FAILED_TEXT;
+  return output.skippedFor === undefined
     ? undefined
     : `Skipped: not run without ${RULE_SETTING_TEXT[output.skippedFor]}.`;
+};

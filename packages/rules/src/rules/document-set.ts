@@ -47,7 +47,7 @@ const pathOf = ({ document }: Dated) => document.file.originalPath;
 /** The copy in force first: the latest approval, then the original of identical copies. */
 const inForceFirst = (a: Dated, b: Dated) =>
   inOrder(b.metadata.approved ?? "", a.metadata.approved ?? "") ||
-  originalFirst(pathOf(a), pathOf(b));
+  originalFirst(a.document, b.document);
 
 const lower = (text: string | undefined) => text?.trim().toLowerCase();
 

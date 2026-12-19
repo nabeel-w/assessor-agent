@@ -56,6 +56,20 @@ describe("FR-40 evidence register", () => {
     );
   });
 
+  test("a copy handed over on an earlier day is the original, whatever its name", async () => {
+    const sha256 = "e".repeat(64);
+    const output = await run(
+      document("procedures/patch.md", [POLICY], { sha256, ingestedAt: "2026-12-16T09:00:00.000Z" }),
+      document("procedures/patch-final.md", [POLICY], {
+        sha256,
+        ingestedAt: "2026-12-15T09:00:00.000Z",
+      }),
+    );
+    expect(output.findings.map((finding) => finding.paths)).toEqual([
+      ["procedures/patch-final.md", "procedures/patch.md"],
+    ]);
+  });
+
   test("the same text in another file is a duplicate; a short note is not", async () => {
     const output = await run(
       document("policy.docx", [LONG_TEXT]),
