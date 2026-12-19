@@ -42,8 +42,9 @@ function createPrivate(path: string): void {
  * so a second `aa` on the same engagement must stop before it opens the store or the log.
  *
  * The lock is an OS file lock, not a PID file that can go stale: the lock file is an empty SQLite
- * database opened in `locking_mode=EXCLUSIVE`, and `BEGIN EXCLUSIVE` takes SQLite's own exclusive
- * lock on it (fcntl on POSIX, LockFileEx on Windows), which this connection keeps until it closes.
+ * database, and `BEGIN EXCLUSIVE` takes SQLite's own exclusive lock on it (fcntl on POSIX,
+ * LockFileEx on Windows). The transaction is never committed, so the lock is held until the
+ * connection closes: a committed transaction that wrote nothing could leave the file unlocked.
  * The operating system drops it when the process exits or crashes. With no busy timeout, a second
  * process fails at once with SQLITE_BUSY, which is USER_CONFLICT.
  */
@@ -59,8 +60,8 @@ export function lockEngagementInstance(
     db = new Database(path.value, { readwrite: true, create: false, strict: true });
     db.exec("PRAGMA busy_timeout = 0");
     db.exec("PRAGMA locking_mode = EXCLUSIVE");
+    // Left open on purpose: closing the connection rolls it back and drops the lock.
     db.exec("BEGIN EXCLUSIVE");
-    db.exec("COMMIT");
   } catch (cause) {
     db?.close();
     return err(isBusy(cause) ? HELD_ELSEWHERE : lockFailed(cause));

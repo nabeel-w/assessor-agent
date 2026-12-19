@@ -8,4 +8,5 @@ import { lockEngagementInstance } from "#src/instance-lock.ts";
 const [dataRoot = "", engagementId = ""] = process.argv.slice(2);
 const lock = lockEngagementInstance(dataRoot, engagementId);
 process.stdout.write(lock.ok ? "held\n" : `${lock.error.code}\n`);
-if (lock.ok) setInterval(() => {}, 60_000);
+// The timer keeps the process alive and, by naming `lock`, keeps the connection from being freed.
+if (lock.ok) setInterval(() => lock, 60_000);
