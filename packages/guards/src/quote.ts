@@ -35,18 +35,34 @@ export function normaliseWithOrigin(text: string): NormalisedText {
   return { text: out, origin };
 }
 
+/** True when `span` starts or ends between the two halves of a surrogate pair. */
+const splitsPair = (text: string, { start, end }: TextSpan) =>
+  /[\uDC00-\uDFFF]/.test(text[start] ?? "") || /[\uD800-\uDBFF]/.test(text[end - 1] ?? "");
+
 /**
- * Where `quote` is in `text`, compared after whitespace normalisation on both sides (BUILD-SPEC,
- * Agent loop, Verify): the first match, as offsets into the original `text`, from its first to
- * its last non-space character. Null when the quote is not there or is only whitespace.
+ * Every place `quote` is in `text`, compared after whitespace normalisation on both sides
+ * (BUILD-SPEC, Agent loop, Verify), in text order, as offsets into the original `text` from its
+ * first to its last non-space character. A place that would cut an astral character in half is
+ * not a match. Empty when the quote is not there or is only whitespace.
  */
-export function findQuote(text: string, quote: string): TextSpan | null {
+export function findQuotes(text: string, quote: string): TextSpan[] {
   const wanted = normaliseQuote(quote);
-  if (wanted.length === 0) return null;
+  if (wanted.length === 0) return [];
   const haystack = normaliseWithOrigin(text);
-  const at = haystack.text.indexOf(wanted);
-  if (at < 0) return null;
-  const first = haystack.origin[at] as number;
-  const last = haystack.origin[at + wanted.length - 1] as number;
-  return { start: first, end: last + 1 };
+  const found: TextSpan[] = [];
+  for (
+    let at = haystack.text.indexOf(wanted);
+    at >= 0;
+    at = haystack.text.indexOf(wanted, at + 1)
+  ) {
+    const first = haystack.origin[at] as number;
+    const last = haystack.origin[at + wanted.length - 1] as number;
+    const span = { start: first, end: last + 1 };
+    if (!splitsPair(text, span)) found.push(span);
+  }
+  return found;
 }
+
+/** The first place `quote` is in `text` (`findQuotes`), or null when it is not there. */
+export const findQuote = (text: string, quote: string): TextSpan | null =>
+  findQuotes(text, quote)[0] ?? null;

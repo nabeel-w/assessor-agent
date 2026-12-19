@@ -40,7 +40,11 @@ const FILE_ID = EvidenceFileId.generate();
 
 const evidenceOf = (text: string, kind: EvidenceKind): GuardEvidence => {
   const chunk: Chunk = { id: CHUNK_ID, fileId: FILE_ID, text, tokens: 1 };
-  return { chunk: async (id) => ok(id === CHUNK_ID ? chunk : null), kindOf: () => kind };
+  return {
+    chunk: async (id) => ok(id === CHUNK_ID ? chunk : null),
+    before: async () => ok(null),
+    kindOf: () => kind,
+  };
 };
 
 /** Freezes the draft all the way down, so a guard that wrote to it would throw. */
