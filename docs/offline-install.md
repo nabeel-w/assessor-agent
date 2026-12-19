@@ -187,7 +187,7 @@ aa doctor --offline
 | `bundle` | `ok`: the binary matches its line in the bundle's `SHA256SUMS` |
 | `keychain` | `ok` on macOS and Windows; on Linux `skipped` without a Secret Service, when each unlock asks for the passphrase |
 | `sqlite` | `ok`: the settings the engagement database needs and STRICT tables work |
-| `permissions` | `ok`: nothing in the data folder is open to other users (`skipped` on Windows) |
+| `permissions` | `ok`: nothing in the data folder is open to other users (`skipped` on Windows); if it fails, `aa doctor --fix-permissions` narrows them to owner only |
 | `sandbox` | `ok`: the parse worker starts in its sandbox |
 | `ocr` | `ok`: the self-test image is read with the embedded English data |
 | `endpoint` | `skipped (--offline)` |

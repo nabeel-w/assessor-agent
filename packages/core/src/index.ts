@@ -24,6 +24,7 @@ export * from "#src/schemas/agent.ts";
 export * from "#src/schemas/agent-reports.ts";
 export * from "#src/schemas/assessment.ts";
 export * from "#src/schemas/audit.ts";
+export * from "#src/schemas/audit-model-call.ts";
 export * from "#src/schemas/audit-verify.ts";
 export * from "#src/schemas/control-coverage.ts";
 export * from "#src/schemas/controls-matrix.ts";

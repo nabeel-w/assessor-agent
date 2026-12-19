@@ -2,15 +2,13 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type AaError, aaError, err, ok, type Result, type SealedFile } from "@aa/core";
 import { sha256, sha256Of } from "@aa/crypto";
+import { FILE_MODE, FOLDER_MODE } from "@aa/store";
 
 /**
  * The file work of a sealed pack: plaintext is written only into the new folder or file the
  * assessor named with `--out` (BUILD-SPEC, Runtime rules), never over anything already there,
  * and readable by its owner only.
  */
-
-const FOLDER_MODE = 0o700;
-const FILE_MODE = 0o600;
 
 const EXISTS = aaError("USER_CONFLICT", "--out: something is already there; name a new path");
 const writeFailed = (cause: unknown) =>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AaError, aaError, err, type KeyStorePort, memoryKeyStore } from "@aa/core";
@@ -77,6 +77,23 @@ describe.if(process.platform !== "win32")("permissions check", () => {
     const wide = await checkPermissions(root, process.platform);
     expect(wide.status).toBe("failed");
     expect(wide.detail).toStartWith("1 path(s) other users can open, first .;");
+    expect(wide.detail).toEndWith(`run aa doctor --fix-permissions, or chmod -R go-rwx '${root}'`);
+  });
+
+  test("--fix-permissions narrows the data root first, then checks it (#161)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "aa-doctor-fix-"));
+    made.push(root);
+    chmodSync(root, 0o755);
+    writeFileSync(join(root, "engagements.toml"), "", { mode: 0o644 });
+    const fixed = await checkPermissions(root, process.platform, true);
+    expect(fixed).toEqual({
+      name: "permissions",
+      status: "ok",
+      detail: "narrowed 2 path(s) to owner only; data folder private to this user",
+    });
+    expect(statSync(root).mode & 0o777).toBe(0o700);
+    const again = await checkPermissions(root, process.platform, true);
+    expect(again.detail).toBe("data folder private to this user");
   });
 
   test("no data root yet is ok; Windows is skipped", async () => {

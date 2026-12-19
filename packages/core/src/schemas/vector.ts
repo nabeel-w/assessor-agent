@@ -2,7 +2,7 @@ import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { decodedLength } from "#src/base64.ts";
 import { MemoryItemId } from "#src/ids.ts";
-import { ModelServerText } from "#src/schemas/audit.ts";
+import { ModelServerText } from "#src/schemas/audit-model-call.ts";
 import { ModelName } from "#src/schemas/model-provider.ts";
 import { Count } from "#src/schemas/records.ts";
 

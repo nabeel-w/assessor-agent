@@ -80,6 +80,7 @@ describe("the audit table", () => {
       },
       "search.ran": { mode: "keyword", backend: "fts5", match: "all", indexed: 0, hits: 1 },
       "model.key_forgotten": { role: "chat", provider: "openai" },
+      "endpoint.probed": { host: "127.0.0.1:8080", answered: true, status: 200, tls: false },
       "index.rebuilt": { embedded: 2 },
       "rules.settings_changed": { settings: ["assessmentDate", "expectedDocuments"] },
       "rules.ran": { task: "gaps", done: 10, skipped: 2, findings: 40 },

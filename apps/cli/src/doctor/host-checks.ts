@@ -1,5 +1,5 @@
 import { type AaError, KeyStoreEntryName, type KeyStorePort, TERMINAL_UNSAFE_RUN } from "@aa/core";
-import { probeSqlite, widePaths } from "@aa/store";
+import { narrowWidePaths, probeSqlite, widePaths } from "@aa/store";
 import type { DoctorCheck } from "#src/doctor/report.ts";
 
 /** An entry no engagement uses; reading it shows whether the keychain answers, and writes nothing. */
@@ -62,18 +62,34 @@ export function checkSqlite(): DoctorCheck {
   };
 }
 
+/** A path as one POSIX shell word, so the command in a detail can be pasted as it is. */
+const shellWord = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+
+/** What `--fix-permissions` did, put before the check's own detail. */
+async function narrowFirst(dataRoot: string): Promise<string> {
+  const narrowed = await narrowWidePaths(dataRoot);
+  if (!narrowed.ok) return `could not narrow: ${narrowed.error.message}; `;
+  const { narrowed: done, failed } = narrowed.value;
+  if (done === 0 && failed === 0) return "";
+  const missed = failed === 0 ? "" : `, ${failed} could not be changed`;
+  return `narrowed ${done} path(s) to owner only${missed}; `;
+}
+
 /**
  * Checks that nothing under the data root is open to other users (POSIX modes; Windows inherits
  * the ACL of the user's profile, so it is skipped there). The store narrows an engagement's own
- * files each time it opens them, but a wider folder or file found here is reported, not fixed.
+ * files each time it opens them; a wider folder or file found here is reported with the command
+ * that narrows it, and narrowed first only when `fix` is set (`aa doctor --fix-permissions`, #161).
  */
 export async function checkPermissions(
   dataRoot: string,
   platform: NodeJS.Platform,
+  fix = false,
 ): Promise<DoctorCheck> {
   if (platform === "win32") {
     return { name: "permissions", status: "skipped", detail: "Windows: inherited profile ACL" };
   }
+  const fixed = fix ? await narrowFirst(dataRoot) : "";
   const wide = await widePaths(dataRoot);
   if (!wide.ok) return { name: "permissions", status: "failed", detail: wide.error.message };
   if (wide.value === null) {
@@ -81,11 +97,15 @@ export async function checkPermissions(
   }
   const [first] = wide.value;
   if (first === undefined) {
-    return { name: "permissions", status: "ok", detail: "data folder private to this user" };
+    return {
+      name: "permissions",
+      status: "ok",
+      detail: `${fixed}data folder private to this user`,
+    };
   }
   return {
     name: "permissions",
     status: "failed",
-    detail: `${wide.value.length} path(s) other users can open, first ${first}; run chmod -R go-rwx on the data root`,
+    detail: `${fixed}${wide.value.length} path(s) other users can open, first ${first}; run aa doctor --fix-permissions, or chmod -R go-rwx ${shellWord(dataRoot)}`,
   };
 }

@@ -530,7 +530,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa memory add/list/search/edit/delete` | Engagement memory; `search` embeds with the embeddings model when there is one (P3-T3) | embeddings, optional |
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
-| `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |
+| `aa doctor [--offline] [--engagement <id>] [--fix-permissions]` | Check platform, keychain, SQLite, data folder permissions (`--fix-permissions` narrows them to owner only), parse sandbox, OCR, bundle and, with an engagement, its endpoint (the probe is audited as `endpoint.probed`) | no |
 | `aa support [--out <path>]` | Prepare an issue report with no client data (versions, platform, doctor statuses, redacted crash reports); never sends anything (P7-T3, `docs/pilot-support.md`) | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 

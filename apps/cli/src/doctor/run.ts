@@ -28,6 +28,8 @@ export interface DoctorRun extends DoctorDeps {
   readonly offline: boolean;
   /** The data root whose permissions are checked. */
   readonly dataRoot: string;
+  /** Narrow the data root's wide paths before checking them (`--fix-permissions`, #161). */
+  readonly fixPermissions?: boolean;
   /** The engagement's endpoint check, when `--engagement` was given and the run is online. */
   readonly endpoint?: DoctorCheck;
 }
@@ -51,7 +53,7 @@ export async function runDoctor(run: DoctorRun): Promise<DoctorReport> {
     homedir: homedir(),
     keychain: await checkKeychain(run.keyStore, platform),
     sqlite: checkSqlite(),
-    permissions: await checkPermissions(run.dataRoot, platform),
+    permissions: await checkPermissions(run.dataRoot, platform, run.fixPermissions === true),
     endpoint: run.offline ? ENDPOINT_OFFLINE : (run.endpoint ?? ENDPOINT_NEEDS_ENGAGEMENT),
     sandbox: await run.sandboxCheck(command),
     ocr: await checkOcr({ command, assets: bundledAssets }),
