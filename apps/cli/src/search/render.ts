@@ -10,6 +10,8 @@ export const KEYWORD_ONLY: Readonly<Record<KeywordOnlyReason, string>> = {
   model_unavailable: "keyword search only, the embedding model could not be reached",
   index_mismatch:
     "keyword search only, the vector index was built with another embedding model (aa index rebuild)",
+  model_setup_failed:
+    "keyword search only, the embedding model could not be set up (its API key was not found; aa model test says more)",
 };
 
 /**

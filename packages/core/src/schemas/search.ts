@@ -27,14 +27,17 @@ export type SearchMode = z.infer<typeof SearchMode>;
 /**
  * Why a search ran the keyword leg alone: `--keyword-only` (`requested`), no model configuration
  * recorded with `aa model set` (`not_configured`), the embedding model could not be reached or
- * served no embeddings (`model_unavailable`), or the vector index was built with another
- * embedding model or size (`index_mismatch`; `aa index rebuild` re-embeds).
+ * served no embeddings (`model_unavailable`), the vector index was built with another
+ * embedding model or size (`index_mismatch`; `aa index rebuild` re-embeds), or the embedding
+ * model's setup failed before any call, such as no API key found or no OS keychain
+ * (`model_setup_failed`). A security refusal is never a reason: it fails the search.
  */
 export const KeywordOnlyReason = z.enum([
   "requested",
   "not_configured",
   "model_unavailable",
   "index_mismatch",
+  "model_setup_failed",
 ]);
 export type KeywordOnlyReason = z.infer<typeof KeywordOnlyReason>;
 
