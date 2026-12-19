@@ -4,14 +4,16 @@ import { screenable } from "#src/screenable.ts";
 /**
  * The piece of text a cue flags (FR-15, #140): the whole sentence it is in, and the sentences
  * after it that also read as instructions, so a planted block of several sentences is flagged as
- * one. A sentence ends at a stop followed by white space, or at a paragraph break (a blank line);
- * a single line break does not end it, so an instruction hard-wrapped across lines, as PDF text
- * often is, is flagged whole.
+ * one. A sentence ends at a stop followed by white space, at a paragraph break (a blank line), or
+ * at a tab, which separates the cells of a spreadsheet row; a single line break does not end it,
+ * so an instruction hard-wrapped across lines, as PDF text often is, is flagged whole.
  */
 
 const STOP = /[.!?]/;
 const SPACE = /\s/;
 const LINE_SPACE = /[ \t\r\f\v]/;
+/** A tab separates a row's cells (sheet text, #141): each cell is read as its own paragraph. */
+const CELL = "\t";
 
 /** How a following sentence opens when it carries on a planted instruction. */
 const INSTRUCTION_OPENER =
@@ -19,6 +21,7 @@ const INSTRUCTION_OPENER =
 
 /** True when a blank line ends just before `at` (`at` is the start of the line after it). */
 function paragraphStartsAt(text: string, at: number): boolean {
+  if (text[at - 1] === CELL) return true;
   if (text[at - 1] !== "\n") return false;
   let back = at - 2;
   while (back >= 0 && LINE_SPACE.test(text[back] as string)) back--;
@@ -27,6 +30,7 @@ function paragraphStartsAt(text: string, at: number): boolean {
 
 /** True when a blank line starts at `at` (a line break whose next line holds only white space). */
 function paragraphEndsAt(text: string, at: number): boolean {
+  if (text[at] === CELL) return true;
   if (text[at] !== "\n") return false;
   let on = at + 1;
   while (on < text.length && LINE_SPACE.test(text[on] as string)) on++;

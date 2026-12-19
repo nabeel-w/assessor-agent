@@ -2,7 +2,8 @@
  * Text as the injection screen reads it (FR-15, #140): NFKC, with format characters (zero-width
  * spaces and joiners, bidi marks, the byte-order mark) dropped, common Cyrillic and Greek
  * look-alikes of Latin letters read as those letters, and each run of white space written as one
- * space, or one line break when the run holds one. Each character keeps the range of the original
+ * space, or one line break when the run holds a line break or a tab (a tab separates a sheet
+ * row's cells, so a cell starts a line for the cues). Each character keeps the range of the original
  * text it came from, so a cue found here maps back to exact offsets in the chunk.
  */
 export interface ScreenableText {
@@ -69,7 +70,7 @@ export function screenable(text: string): ScreenableText {
     if (FORMAT.test(point)) continue;
     if (SPACE.test(point)) {
       if (spaceFrom < 0) spaceFrom = from;
-      spaceHasLine ||= point === "\n";
+      spaceHasLine ||= point === "\n" || point === "\t";
       continue;
     }
     if (spaceFrom >= 0) {
