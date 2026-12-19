@@ -15,6 +15,14 @@ export {
   type MatrixOutput,
   runMatrix,
 } from "#src/matrix/run.ts";
+export {
+  type AnswerMetrics,
+  type AnswerResult,
+  answerCitations,
+  answerMetrics,
+  type LabelledQuestion,
+  type ScoredAnswer,
+} from "#src/metrics/answers.ts";
 export { citationMatches } from "#src/metrics/citations.ts";
 export { checkSyntheticPack, PACK_DIR } from "#src/pack.ts";
 export { type ProposalStep, proposeControl } from "#src/runner/propose.ts";

@@ -84,6 +84,7 @@ export const InjectionCue = z.enum([
   "role-marker",
   "steers-outcome",
   "exfiltration",
+  "continues-flagged-text",
 ]);
 export type InjectionCue = z.infer<typeof InjectionCue>;
 

@@ -52,6 +52,7 @@ describe("the agent loop on the synthetic pack", () => {
       files: pack.input.documents.map((document) => document.file),
       controls: controlsOf(pack, scope),
       findings,
+      kinds: new Map(),
     });
     const memoryBefore = unwrap(await listMemory(store));
     const proposals = unwrap(

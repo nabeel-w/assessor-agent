@@ -112,7 +112,7 @@
     "parseStatus": "parsed",
     "chunks": [
       {
-        "text": "Patching register\n\nAsset\tPatched\tDays late\tCompliant\nsrv-app-01\t2025-03-01\t0\tTRUE\nsrv-db-02\t\t12\tFALSE\nTotal\t12",
+        "text": "Patching register\n\nAsset\tPatched\tDays late\tCompliant\nsrv-app-01\t2025-03-01\t0\tTRUE\nsrv-db-02\t\t12\tFALSE\n\t\tTotal\t12",
         "page": 1,
         "cellRange": "A1:D5",
         "tokens": 28
@@ -123,9 +123,9 @@
         "tokens": 1
       },
       {
-        "text": "Notes\n\nReviewed by the system owner.",
+        "text": "Notes\n\n\tReviewed by the system owner.",
         "page": 3,
-        "cellRange": "B1",
+        "cellRange": "A1:B1",
         "tokens": 7
       }
     ]

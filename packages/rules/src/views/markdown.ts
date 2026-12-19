@@ -1,6 +1,6 @@
 import { markdownCell } from "@aa/core";
 import type { RuleOutput, Table } from "#src/rule.ts";
-import { engineText, findingsTable, skippedText } from "#src/views/tables.ts";
+import { engineText, findingsTable, skippedText, viewCell } from "#src/views/tables.ts";
 
 /**
  * The Markdown view of rule outputs: for each, a heading, the engine that produced it (FR-50),
@@ -13,7 +13,7 @@ function markdownTable(table: Table): string {
   return [
     line(table.headers.map(markdownCell)),
     line(table.headers.map(() => "---")),
-    ...table.rows.map((row) => line(row.map(markdownCell))),
+    ...table.rows.map((row) => line(row.map((cell) => markdownCell(viewCell(cell))))),
   ].join("\n");
 }
 

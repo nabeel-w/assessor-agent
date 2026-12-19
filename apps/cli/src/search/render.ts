@@ -10,6 +10,8 @@ export const KEYWORD_ONLY: Readonly<Record<KeywordOnlyReason, string>> = {
   model_unavailable: "keyword search only, the embedding model could not be reached",
   index_mismatch:
     "keyword search only, the vector index was built with another embedding model (aa index rebuild)",
+  model_setup_failed:
+    "keyword search only, the embedding model could not be set up (its API key was not found; aa model test says more)",
 };
 
 /**
@@ -33,6 +35,7 @@ export function renderSearchText(report: SearchReport): string {
       `\n${String(index + 1).padStart(3)}. ${evidenceLocationText(hit)}  (score ${hit.score.toPrecision(3)})\n`,
     );
     lines.push(`     ${hit.excerpt}\n`);
+    for (const excerpt of hit.moreExcerpts ?? []) lines.push(`     ${excerpt}\n`);
   });
   return lines.join("");
 }

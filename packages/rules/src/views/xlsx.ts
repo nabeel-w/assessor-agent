@@ -1,7 +1,7 @@
 import { fromPromise, type Result } from "@aa/core";
 import { type CellValue, writeXlsx } from "hucre";
 import type { Cell, RuleOutput, Table } from "#src/rule.ts";
-import { engineText, findingsTable, skippedText } from "#src/views/tables.ts";
+import { engineText, findingsTable, skippedText, viewCell } from "#src/views/tables.ts";
 
 /**
  * The XLSX view of rule outputs (hucre, the approved XLSX library): a Findings sheet with every
@@ -16,30 +16,50 @@ const SHEET_NAME_MAX = 31;
 /** Characters Excel forbids in a sheet name; hucre refuses the whole workbook for one. */
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/g;
 
-const cellValue = (cell: Cell): CellValue => (cell === undefined ? null : cell);
+const cellValue = (cell: Cell): CellValue => viewCell(cell) ?? null;
 
 const tableRows = (table: Table): CellValue[][] => [
   [...table.headers],
   ...table.rows.map((row) => row.map(cellValue)),
 ];
 
-const sheetName = (output: RuleOutput) =>
-  `${output.ruleId} ${output.title}`
+/** A sheet name Excel takes: no forbidden character, no apostrophe at either end, never empty. */
+const cleanName = (name: string, max: number) =>
+  name
     .replace(SHEET_NAME_FORBIDDEN, "-")
-    .slice(0, SHEET_NAME_MAX)
-    .trim();
+    .slice(0, max)
+    .replace(/^[\s']+|[\s']+$/g, "") || "Output";
+
+/**
+ * Each output's sheet name, unique against `Findings` and every other, ignoring case as Excel
+ * does: a clash gets ` (2)`, ` (3)` and so on, the name shortened to leave room for it.
+ */
+function sheetNames(outputs: readonly RuleOutput[]): string[] {
+  const taken = new Set(["findings"]);
+  return outputs.map((output) => {
+    const base = `${output.ruleId} ${output.title}`;
+    let name = cleanName(base, SHEET_NAME_MAX);
+    for (let n = 2; taken.has(name.toLowerCase()); n++) {
+      const suffix = ` (${n})`;
+      name = `${cleanName(base, SHEET_NAME_MAX - suffix.length)}${suffix}`;
+    }
+    taken.add(name.toLowerCase());
+    return name;
+  });
+}
 
 /** The workbook of `outputs`; INTERNAL_UNEXPECTED if the writer fails. */
 export function toXlsx(outputs: readonly RuleOutput[]): Promise<Result<Uint8Array>> {
   const findings = outputs.flatMap((output) => output.findings);
+  const names = sheetNames(outputs);
   return fromPromise(
     writeXlsx({
       sheets: [
         { name: "Findings", rows: tableRows(findingsTable(findings)) },
-        ...outputs.map((output) => {
+        ...outputs.map((output, index) => {
           const skipped = skippedText(output);
           return {
-            name: sheetName(output),
+            name: names[index] ?? "Output",
             rows: [
               ["Produced by", engineText(output.engine)],
               skipped === undefined ? [] : [skipped],

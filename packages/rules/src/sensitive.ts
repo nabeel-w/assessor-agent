@@ -1,4 +1,4 @@
-import { type SensitiveKind, secretMatches } from "@aa/core";
+import { REDACTED, redactSecrets, type SensitiveKind, secretMatches } from "@aa/core";
 
 /**
  * What the redaction check looks for (FR-49, PRD task 14): secrets (keys and tokens of a known
@@ -75,4 +75,17 @@ export function findSensitive(text: string): Sensitive[] {
     .map((line) => line.trim())
     .filter((line) => line !== "")
     .flatMap((line) => [...secretsIn(line), ...personalIn(line)]);
+}
+
+/**
+ * `text` with every secret `findSensitive` would find replaced by `[redacted]`: keys and tokens
+ * of a known shape, and the value after a credential's label (the label stays, so the assessor
+ * still sees what was there). The views use it, so a redaction finding never prints the secret it
+ * points at (FR-49, #141); the finding itself keeps the quote, to find the place at the source.
+ */
+export function maskSecrets(text: string): string {
+  return redactSecrets(text).replace(CREDENTIAL, (whole: string, value: string) => {
+    const bare = value.replace(/[.,;]+$/, "");
+    return looksSecret(bare) ? whole.replace(bare, REDACTED) : whole;
+  });
 }

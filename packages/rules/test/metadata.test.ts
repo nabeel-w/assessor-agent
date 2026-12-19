@@ -79,7 +79,7 @@ describe("documentMetadata", () => {
     const meta = documentMetadata(
       document("a.log", [[...filler, "Version: 9", "DRAFT"].join("\n")]),
     );
-    expect(meta).toEqual({ draft: false });
+    expect(meta).toEqual({ kind: "log", draft: false });
   });
 
   test.each([
@@ -98,5 +98,33 @@ describe("documentMetadata", () => {
   test("a word like 'drafted' in the text is no draft mark", () => {
     const text = `${frontPage("Backup Policy", APPROVED_FIELDS)}\nThis policy was drafted in 2025.`;
     expect(documentMetadata(document("p.docx", [text])).draft).toBe(false);
+  });
+
+  test.each([
+    ["scans/console.png", "image/png", "scan"],
+    ["scans/approval.tif", "image/tiff", "scan"],
+    ["mail/notice.eml", "message/rfc822", "email"],
+    ["archives/upload.zip", "application/zip", "archive"],
+    [
+      "registers/assets.xlsx",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "spreadsheet",
+    ],
+    ["logs/auth.log", "text/plain", "log"],
+    ["configs/jobs.csv", "text/csv", undefined],
+    ["notes/readme.txt", "text/plain", undefined],
+  ] as const)(
+    "a file at %p of type %p with no titled front page is a %p",
+    (path, mediaType, kind) => {
+      expect(documentMetadata(document(path, ["Some text."], { mediaType })).kind).toBe(kind);
+    },
+  );
+
+  test("a titled front page names the kind before the file type does", () => {
+    const text = frontPage("Security committee minutes 2026-02-18", { "Document ID": "MIN-001" });
+    expect(documentMetadata(document("minutes/feb.md", [text])).kind).toBe("minutes");
+    const policy = frontPage("Backup Policy", APPROVED_FIELDS);
+    const scanned = document("scans/policy.png", [policy], { mediaType: "image/png" });
+    expect(documentMetadata(scanned).kind).toBe("policy");
   });
 });

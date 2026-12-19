@@ -27,14 +27,17 @@ export type SearchMode = z.infer<typeof SearchMode>;
 /**
  * Why a search ran the keyword leg alone: `--keyword-only` (`requested`), no model configuration
  * recorded with `aa model set` (`not_configured`), the embedding model could not be reached or
- * served no embeddings (`model_unavailable`), or the vector index was built with another
- * embedding model or size (`index_mismatch`; `aa index rebuild` re-embeds).
+ * served no embeddings (`model_unavailable`), the vector index was built with another
+ * embedding model or size (`index_mismatch`; `aa index rebuild` re-embeds), or the embedding
+ * model's setup failed before any call, such as no API key found or no OS keychain
+ * (`model_setup_failed`). A security refusal is never a reason: it fails the search.
  */
 export const KeywordOnlyReason = z.enum([
   "requested",
   "not_configured",
   "model_unavailable",
   "index_mismatch",
+  "model_setup_failed",
 ]);
 export type KeywordOnlyReason = z.infer<typeof KeywordOnlyReason>;
 
@@ -95,12 +98,17 @@ export function evidenceLocationText(where: EvidenceLocation): string {
  * excerpt of that text around the first span. Path and excerpt are client text: shown to the
  * assessor, never logged.
  */
+/** How many excerpts of later spans a hit shows besides its first. */
+export const MAX_MORE_EXCERPTS = 3;
+
 export const SearchHit = EvidenceLocation.extend({
   chunkId: ChunkId,
   fileId: EvidenceFileId,
   score: z.number(),
   spans: z.array(TextSpan),
   excerpt: z.string(),
+  /** Excerpts around later spans that the first excerpt does not show, a few at most (#127). */
+  moreExcerpts: z.array(z.string()).max(MAX_MORE_EXCERPTS).optional(),
 });
 export type SearchHit = z.infer<typeof SearchHit>;
 

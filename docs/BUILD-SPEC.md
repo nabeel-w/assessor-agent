@@ -251,7 +251,7 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 
 ## Local index, memory and embedding store
 
-Everything the agent knows about an engagement lives in one encrypted SQLite file. There is no vector database server and no background indexer. The index is built during `aa ingest` and updated incrementally.
+Everything the agent knows about an engagement lives in one encrypted SQLite file. There is no vector database server and no background indexer. The keyword index is built during `aa ingest` and the vectors at the next `aa search` (or `aa index rebuild`), both updated incrementally, so ingest needs no model and an unreachable model never fails it (decision 0008, issue #133).
 
 **What gets indexed**
 
@@ -267,7 +267,7 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 1. Normalise the query: Unicode NFKC, lowercase, keep ISM ids (`ISM-1234`), acronyms and version numbers as single tokens.
 2. Keyword leg: blind each token with the index key, run FTS5 `MATCH` with bm25 ranking, top 100. Phrases and span positions are checked in the decrypted chunks, since the index holds no positions.
 3. Vector leg: embed the query (with the instruction prefix the embedding model expects), score the in-memory 1-bit codes by Hamming distance, take the top 1,000, decrypt only the needed int8 shards, rescore exactly, top 100.
-4. Fuse with reciprocal rank fusion (k = 60), apply filters (file, date, control family, memory only), return top k with span positions.
+4. Apply the filters (file, date, control family, memory only) to both legs, fuse with reciprocal rank fusion (k = 60), return top k with span positions. Filtering before fusion keeps a filtered search at k hits when the filtered set holds enough (issue #133).
 5. When no embedding endpoint is configured, run the keyword leg alone and say so in the output.
 
 **Vector store (****`packages/vector`****)**
@@ -275,7 +275,8 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 - Embedding model: Qwen3-Embedding-0.6B through the model server's `/v1/embeddings`, truncated to 512 dimensions (the model supports shortening), L2-normalised, quantised to int8.
 - Storage: shards of 4,096 vectors, each an encrypted blob in the `vector_shards` table, plus encrypted sign-bit codes. 200,000 chunks take about 100 MB of int8 data on disk and about 13 MB of sign codes in memory.
 - The index header records embedding model id, dimensions, quantisation and the endpoint's reported model name. If they change, search refuses vector mode and `aa index rebuild` re-embeds.
-- Embedding runs in batches of 64 with back-pressure; ingest never holds more than one batch of plaintext in memory.
+- Embedding runs in batches of 64 with back-pressure; the sync never holds more than one batch of plaintext in memory. When the model fails part way, the batches stored stay, the search reports how many and runs keyword only.
+- A deleted chunk's vector stays in its shard, skipped at search time, until `aa index rebuild` (decision 0008).
 - No approximate graph index in version 1. Brute force over quantised vectors measured at about 110 ms for 200,000 vectors on one core, which is fast enough. Add a graph index only if a real engagement exceeds 500,000 chunks.
 
 **Engagement memory (****`packages/memory`****)**
@@ -284,7 +285,8 @@ Memory is how the agent gets better within an engagement without sending anythin
 
 - Every assessor decision (accept, edit, reject, with the reason they typed) becomes a memory item linked to the control and the evidence spans.
 - The agent retrieves the top memory items for each control before proposing, so a correction made on one control shapes later ones (for example "this client's patching evidence is in the change tickets, not the policy").
-- Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text.
+- Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text. Version 0.1.0 keeps house-style items per engagement only; the cross-engagement profile store comes after it (decision 0008, issue #146).
+- Decisions reach memory when the review screen (P5-T5) calls `rememberDecision` for every accept, edit and reject, with a test there; until then nothing calls it.
 - The assessor can list, edit and delete memory items with `aa memory`; deletes are audited.
 - How it is stored (P3-T3): each item is a row of `memory_items` with every field but its id sealed, and its embedding a sealed int8 row of `memory_vectors` that records the item's revision and the model's header. Memory has no on-disk keyword index, not even of blinded tokens: at most 10,000 items, each search decrypts them and ranks them with the same bm25 in memory, and embeds any item whose stored vector is missing, of an older revision or of another model, so a model change needs no rebuild. Adding, editing and deleting are audited before the row changes (`memory.added`, `memory.edited`, `memory.deleted`), and a search by counts only (`memory.searched`); a model call that embeds items names their ids in `model.called`.
 
@@ -512,7 +514,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa init` | Create an engagement (wizard) | no |
 | `aa model set \| list \| test` | Choose, list or test the chat and embeddings provider; hosted providers need `--allow-hosted` (Amendment A1) | only `test` |
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
-| `aa ingest <path>` | Add evidence | embeddings only |
+| `aa ingest <path>` | Add evidence (the next `aa search` embeds the new chunks) | no |
 | `aa controls list` | Controls in scope | no |
 | `aa controls diff` | Controls added, removed and revised between two bundled ISM releases, or from the engagement's pin (audited; the pin is unchanged) (FR-3, #84) | no |
 | `aa controls scope set \| list` | Mark a control of the baseline in or out of scope with a reason, audited (FR-4, #84) | no |

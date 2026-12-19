@@ -21,7 +21,12 @@ const answer = (count: number, serverModel = "synthetic-embed-q8") =>
     ),
   );
 
-async function setEmbeddings(world: World, id: string, baseUrl = server.baseUrl) {
+async function setEmbeddings(
+  world: World,
+  id: string,
+  baseUrl = server.baseUrl,
+  extra: string[] = [],
+) {
   const local = ["--provider", "llama-cpp", "--base-url", baseUrl, "--model", "synthetic-embed"];
   const set = await world.run([
     "model",
@@ -31,6 +36,7 @@ async function setEmbeddings(world: World, id: string, baseUrl = server.baseUrl)
     "--role",
     "embeddings",
     ...local,
+    ...extra,
   ]);
   expect(set.code).toBe(0);
 }
@@ -93,6 +99,18 @@ describe("aa search, hybrid (P3-T2)", () => {
     const text = await search("ISM-1173");
     expect(text.code).toBe(0);
     expect(text.stdout).toContain("keyword search only");
+  }, 60_000);
+
+  test("a missing API key leaves the keyword leg alone, and says why", async () => {
+    const { world, id, search } = await ingestedWorld();
+    await setEmbeddings(world, id, server.baseUrl, ["--key-env", "SYNTHETIC_UNSET_EMBED_KEY"]);
+    const json = report((await search("ISM-1173", "--json")).stdout);
+    expect(json).toMatchObject({ mode: "keyword", keywordOnly: "model_setup_failed" });
+    expect(json.hits.map((hit) => hit.path)).toEqual(["evidence/policies/mfa.txt"]);
+    expect(server.requests).toEqual([]);
+    const text = await search("ISM-1173");
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain("the embedding model could not be set up");
   }, 60_000);
 
   test("another server model refuses the vector leg until aa index rebuild", async () => {

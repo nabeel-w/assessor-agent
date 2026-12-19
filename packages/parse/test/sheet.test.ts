@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { cellText } from "#src/sheet/cell-text.ts";
 import { csvRecords } from "#src/sheet/csv-records.ts";
-import { columnLetters, rowSegment } from "#src/sheet/row-segment.ts";
+import { columnLetters, LEADING_GAP_MAX, rowSegment } from "#src/sheet/row-segment.ts";
 
 const records = (text: string) => [...csvRecords(text)];
 
@@ -43,14 +43,25 @@ const rowOf = (cells: Record<number, string>, width = 0): string[] => {
 };
 
 describe("rowSegment", () => {
-  test("spans the first to the last cell with text, keeping gaps as empty fields", () => {
+  test("spans column A to the last cell with text, keeping leading and inner gaps as empty fields", () => {
     expect(rowSegment(4, rowOf({ 1: "b", 3: "d" }, 5))).toEqual({
-      text: "b\t\td",
-      cellRange: "B5:D5",
+      text: "\tb\t\td",
+      cellRange: "A5:D5",
     });
-    expect(rowSegment(0, rowOf({ 2: "c" }))).toEqual({ text: "c", cellRange: "C1" });
+    expect(rowSegment(0, rowOf({ 2: "c" }))).toEqual({ text: "\t\tc", cellRange: "A1:C1" });
     expect(rowSegment(0, [""])).toBeUndefined();
     expect(rowSegment(0, [])).toBeUndefined();
+  });
+
+  test("a row that starts far to the right starts at its first cell, not with thousands of tabs", () => {
+    const far = LEADING_GAP_MAX + 1;
+    expect(rowSegment(0, rowOf({ [far]: "x" }))).toEqual({
+      text: "x",
+      cellRange: `${columnLetters(far)}1`,
+    });
+    expect(rowSegment(0, rowOf({ [LEADING_GAP_MAX]: "x" }))?.text).toBe(
+      `${"\t".repeat(LEADING_GAP_MAX)}x`,
+    );
   });
 
   test("leaves out a range beyond Excel's grid", () => {

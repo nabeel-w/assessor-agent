@@ -49,6 +49,24 @@ const KIND_BY_LAST_WORD: ReadonlyMap<string, EvidenceKind> = new Map([
   ["procedure", "procedure"],
 ]);
 
+/** A word anywhere in a title that names the kind of evidence (`Security committee minutes 2025-02-19`). */
+const KIND_BY_TITLE_WORD: ReadonlyMap<string, EvidenceKind> = new Map([["minutes", "minutes"]]);
+
+/**
+ * A file's media type (or, for a log, its extension) to the kind of evidence it always is. Only
+ * the unambiguous ones: a CSV may be a register or a configuration export, a text file anything.
+ */
+function kindOfFile(file: RuleDocument["file"]): EvidenceKind | undefined {
+  const { mediaType, originalPath } = file;
+  if (mediaType.startsWith("image/")) return "scan";
+  if (mediaType === "message/rfc822" || mediaType === "application/vnd.ms-outlook") return "email";
+  if (mediaType === "application/zip") return "archive";
+  if (mediaType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+    return "spreadsheet";
+  }
+  return /\.log$/i.test(originalPath) ? "log" : undefined;
+}
+
 const DRAFT = /\bdraft\b/i;
 const DRAFT_MARK = /^draft$/i;
 
@@ -59,9 +77,19 @@ function titleOf(line: string): string {
   return dash === -1 ? heading : heading.slice(dash + 3).trim();
 }
 
-function kindOf(title: string | undefined): EvidenceKind | undefined {
-  const lastWord = title?.split(/\s+/).at(-1)?.toLowerCase();
-  return lastWord === undefined ? undefined : KIND_BY_LAST_WORD.get(lastWord);
+/**
+ * The kind of evidence a document is (FR-40): what its titled front page names it by the title's
+ * last word, else a word anywhere in its title, else what its file type always is.
+ */
+function kindOf(document: RuleDocument, title: string | undefined): EvidenceKind | undefined {
+  const words = title?.toLowerCase().split(/\s+/) ?? [];
+  const lastWord = words.at(-1);
+  const byLast = lastWord === undefined ? undefined : KIND_BY_LAST_WORD.get(lastWord);
+  return (
+    byLast ??
+    words.map((word) => KIND_BY_TITLE_WORD.get(word)).find((kind) => kind !== undefined) ??
+    kindOfFile(document.file)
+  );
 }
 
 const frontLines = (document: RuleDocument) => ownLines(document).slice(0, FRONT_LINES);
@@ -100,7 +128,7 @@ export function documentMetadata(document: RuleDocument): DocumentMetadata {
   return {
     ...definedFields({
       title,
-      kind: kindOf(heading === undefined ? undefined : title),
+      kind: kindOf(document, heading === undefined ? undefined : title),
       documentId: only(DocumentId, found.documentId?.value),
       version: found.version?.value,
       status: status?.value,

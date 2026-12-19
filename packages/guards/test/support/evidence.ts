@@ -33,6 +33,7 @@ export function fixtureEvidence(fixtures: Readonly<Record<string, FixtureChunk>>
   }
   const evidence: GuardEvidence = {
     chunk: async (id) => ok(chunks.get(id) ?? null),
+    before: async () => ok(null),
     kindOf: (fileId) => kinds.get(fileId),
   };
   return { evidence, ids, chunks };

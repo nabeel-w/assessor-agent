@@ -75,7 +75,11 @@ describe("apiKeyEntryName", () => {
   });
 
   test("any DNS name, IDN included, with any port fits the entry-name rule and decodes", () => {
-    const label = fc.stringMatching(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
+    // A random label that starts `xn--` is punycode that rarely decodes (`xn--0`), and the URL
+    // parser refuses it; real punycode labels come from `idn`.
+    const label = fc
+      .stringMatching(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/)
+      .filter((text) => !text.startsWith("xn--"));
     const idn = fc.constantFrom("bücher", "münchen", "пример", "例え", "xn--bcher-kva");
     fc.assert(
       fc.property(

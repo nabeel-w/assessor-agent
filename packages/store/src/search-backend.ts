@@ -16,7 +16,9 @@ const FTS_TRIGGER = "search_docs_unindex";
 /**
  * Contentless (no copy of the inserted text is kept), with deletes, so a chunk's row can go
  * when its chunk does. The `ascii` tokeniser splits on anything but letters and digits; blinded
- * tokens are base32, so each is one FTS5 token.
+ * tokens are base32, so each is one FTS5 token. The default `detail=full` stays: tokens go in as
+ * a sorted bag, so its positions say nothing beyond the bag, and `detail=column` would drop the
+ * term counts bm25 ranks by (checked for #127: every score came out 0; decision 0008).
  */
 const FTS_OBJECTS = [
   `CREATE VIRTUAL TABLE ${FTS_TABLE} USING fts5(tokens, content='', contentless_delete=1, tokenize='ascii')`,

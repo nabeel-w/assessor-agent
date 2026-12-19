@@ -57,9 +57,22 @@ const engineRecordRule = (rows: readonly EngineLogRow[]) =>
     evaluate: () => ok({ rows, findings: [] }),
   });
 
+/** The output of a rule that threw: empty, marked failed, so the engine record can say so. */
+const failedOutput = (rule: Rule): RuleOutput => ({
+  ruleId: rule.id,
+  title: rule.title,
+  engine: rule.engine,
+  rows: [],
+  findings: [],
+  table: { headers: [], rows: [] },
+  failed: true,
+});
+
 /**
- * Runs `rules` in order over `input`, each given the outputs before it; the first rule that fails
- * fails the run. A rule skipped for want of a setting is an output, not a failure.
+ * Runs `rules` in order over `input`, each given the outputs before it; the first rule that
+ * returns an error fails the run. A rule that throws is a bug in that rule, not in the evidence:
+ * it is recorded as failed and the others still run, as a throwing model step is (#134). A rule
+ * skipped for want of a setting is an output, not a failure.
  */
 export async function runRules(
   rules: readonly Rule[],
@@ -67,12 +80,21 @@ export async function runRules(
 ): Promise<Result<RuleOutput[]>> {
   const outputs: RuleOutput[] = [];
   for (const rule of rules) {
-    const output = await rule.run(input, outputs);
+    let output: Result<RuleOutput>;
+    try {
+      output = await rule.run(input, outputs);
+    } catch {
+      output = ok(failedOutput(rule));
+    }
     if (!output.ok) return output;
     outputs.push(output.value);
   }
   return ok(outputs);
 }
+
+/** How a rule's step ended, for the engine record. */
+const ruleStatus = (output: RuleOutput): EngineStepStatus =>
+  output.failed === true ? "failed" : output.skippedFor === undefined ? "done" : "skipped";
 
 /** The model step's result; a step that throws is a failed step, never a lost rule output. */
 async function runModel<T>(step: ModelStep<T>, rules: readonly RuleOutput[]): Promise<Result<T>> {
@@ -94,7 +116,7 @@ export async function runTask<T = never>(
   const log: EngineLogRow[] = outputs.value.map((output) => ({
     step: `${output.ruleId} ${output.title}`,
     engine: output.engine,
-    status: output.skippedFor === undefined ? "done" : "skipped",
+    status: ruleStatus(output),
     findings: output.findings.length,
     ...definedFields({ skippedFor: output.skippedFor }),
   }));

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AaErrorCode } from "#src/errors.ts";
 import { EngagementId } from "#src/ids.ts";
 import { ParseFailure } from "#src/parse.ts";
 import { Classification } from "#src/schemas/ism.ts";
@@ -83,5 +84,10 @@ export const IngestReport = z.strictObject({
   /** Evidence copies of an earlier, interrupted run that were removed (`evidence.discarded`). */
   discarded: Count,
   problems: z.array(IngestProblem),
+  /**
+   * Set when every file was taken but adding the new chunks to the keyword index then failed: the
+   * error's code. The evidence is stored, and the next `aa search` indexes the chunks (#127).
+   */
+  notIndexed: AaErrorCode.optional(),
 });
 export type IngestReport = z.infer<typeof IngestReport>;
