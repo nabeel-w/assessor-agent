@@ -112,7 +112,7 @@ async function runChild(
   const jobbed = usesJobObject();
   const limited = usesDataLimit();
   const command = limited
-    ? dataLimitedCommand(options.command, limits.osMemoryLimitBytes, WORKER_ENV)
+    ? dataLimitedCommand(options.command, limits.dataLimitBytes, WORKER_ENV)
     : [...options.command];
   let child: Bun.Subprocess<ReadableStream<Uint8Array>, "pipe", "ignore">;
   try {

@@ -1,10 +1,4 @@
-import {
-  type AuditVerifyReport,
-  EngagementId,
-  type ExpectedHead,
-  ok,
-  type Result,
-} from "@aa/core";
+import { type AuditVerifyReport, EngagementId, type ExpectedHead, ok, type Result } from "@aa/core";
 import { openSealedReader } from "@aa/store";
 import { AUDIT_TABLE } from "@aa/store/audit";
 import { inspect, sealTextOf } from "#src/inspect.ts";

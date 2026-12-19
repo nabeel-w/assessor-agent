@@ -7,12 +7,17 @@ export interface SandboxLimits {
   /** Resident memory of the child; the watchdog kills it when a sample is over this. */
   readonly maxRssBytes: number;
   /**
-   * Memory the OS lets the worker's tree have, without sampling (#85): `RLIMIT_DATA` on each
-   * process on Linux (none on macOS, where the watchdog is the limit), and the whole tree's
-   * committed memory through its Job Object on Windows. A hard backstop behind the watchdog, set
-   * well above `maxRssBytes` because Bun reserves part of it at start.
+   * Committed memory the worker's whole tree may have on Windows, through its Job Object (#85).
+   * A hard backstop behind the watchdog, held without sampling.
    */
   readonly osMemoryLimitBytes: number;
+  /**
+   * `RLIMIT_DATA` on each worker process on Linux (#85; none on macOS, where the watchdog is the
+   * limit). Unlike the Windows figure it counts address space as well as memory in use: Bun
+   * reserves about 60% of the limit as writable address space when it starts (1.3 GiB of a
+   * 2 GiB limit, measured with Bun 1.4), so the figure leaves room above that.
+   */
+  readonly dataLimitBytes: number;
   /** Size of the file handed to the child; a larger file is refused before anything is spawned. */
   readonly maxInputBytes: number;
   /** Bytes the child may write to stdout; the child is killed as soon as it writes more. */
@@ -34,6 +39,7 @@ export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = Object.freeze({
   timeoutMs: 60_000,
   maxRssBytes: 512 * MB,
   osMemoryLimitBytes: 2048 * MiB,
+  dataLimitBytes: 8192 * MiB,
   maxInputBytes: MAX_INPUT_BYTES,
   maxOutputBytes: 256 * MiB,
 });

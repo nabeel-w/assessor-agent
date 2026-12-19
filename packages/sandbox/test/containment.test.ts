@@ -43,11 +43,8 @@ describe("parseInSandbox: a worker's children", () => {
   }, 10_000);
 
   test("a grandchild holding memory is killed with the worker's process group or job", async () => {
-      const beat = join(dir, "alloc");
-      const result = await runHostile("grandchild", { timeoutMs: 3_000 }, undefined, [
-        "alloc",
-        beat,
-      ]);
+    const beat = join(dir, "alloc");
+    const result = await runHostile("grandchild", { timeoutMs: 3_000 }, undefined, ["alloc", beat]);
     expect(result).toEqual({ ok: false, error: SANDBOX_ERRORS.timeout });
     // It ran (the count was written) and has stopped since.
     expect(readBeat(beat)).toBeDefined();
@@ -71,7 +68,7 @@ describe("parseInSandbox: the OS memory limit", () => {
         { mediaType: "text/plain", bytes: SAMPLE },
         {
           command: hostileCommand("alloc-forever"),
-          limits: { timeoutMs: 30_000, osMemoryLimitBytes: 1024 * MiB },
+          limits: { timeoutMs: 30_000, osMemoryLimitBytes: 1024 * MiB, dataLimitBytes: 1024 * MiB },
           rssProbe: blind,
           rssSampleMs: 20,
         },

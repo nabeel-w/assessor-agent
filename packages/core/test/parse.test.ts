@@ -10,8 +10,8 @@ import {
   quotedName,
   shownEntryPart,
 } from "#src/parse.ts";
-import { evidenceLocationText } from "#src/schemas/search.ts";
 import { PARSE_LIMITS } from "#src/parse-limits.ts";
+import { evidenceLocationText } from "#src/schemas/search.ts";
 
 describe("parse schemas", () => {
   test("MediaType takes lowercase types without parameters only", () => {

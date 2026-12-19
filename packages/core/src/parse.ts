@@ -69,6 +69,7 @@ const OTHER_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
  * selectors U+180B to U+180D and U+180F, and the variation selectors U+FE00 to U+FE0F and
  * U+E0100 to U+E01EF. In a name they can only hide that two names differ.
  */
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: each mark is matched alone, on purpose
 const INVISIBLE_MARK = /[\u034F\u17B4\u17B5\u180B-\u180D\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
 
 /**

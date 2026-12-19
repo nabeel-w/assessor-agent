@@ -22,8 +22,8 @@ import {
   PROPOSALS_TABLE,
   RFIS_TABLE,
   RULE_SETTINGS_TABLE,
-  type SealedRow,
   SCOPE_MARKS_TABLE,
+  type SealedRow,
   type TableCodec,
 } from "@aa/store";
 import { encodeFields, type Field, isField } from "#src/canonical.ts";

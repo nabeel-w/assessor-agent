@@ -86,6 +86,9 @@ describe("parseInSandbox: limits", () => {
     expect(DEFAULT_SANDBOX_LIMITS.osMemoryLimitBytes).toBeGreaterThan(
       2 * DEFAULT_SANDBOX_LIMITS.maxRssBytes,
     );
+    expect(DEFAULT_SANDBOX_LIMITS.dataLimitBytes).toBeGreaterThan(
+      DEFAULT_SANDBOX_LIMITS.osMemoryLimitBytes,
+    );
   });
 
   test("refuses oversized input before spawning anything", async () => {
