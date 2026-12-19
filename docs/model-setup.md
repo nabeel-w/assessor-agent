@@ -23,8 +23,10 @@ and record which file you used: `aa` audits the model name the server reports fo
 
 `aa model defaults` prints the recommendation for each tier, with the prompt version, whether it
 is `recorded` (picked from a real evaluation run) or `provisional` (the starting list above), and
-why. **As of v0.1.0 every tier is provisional:** no real model run has been recorded yet, so no
-chat model is named for the local tiers. See "How the defaults are picked" below.
+why. **The local tiers are provisional:** no real local model run has been recorded yet, so no
+chat model is named for them. The `hosted` tier is recorded as rules-only, because the Gemini
+model the evaluation workflow tried missed the targets (#163). See "How the defaults are picked"
+below.
 
 `aa`'s search index stores Qwen3-Embedding vectors at 512 dimensions. If the
 embedding model or its dimensions change, `aa` refuses vector search until `aa index rebuild`
@@ -154,7 +156,12 @@ results that justify it:
 3. A dry run (an offline stand-in model) changes nothing: it only checks the plumbing.
 
 The committed results are in `packages/eval/tuning/results.json` and `results.md`, and a test keeps
-`TIER_DEFAULTS` equal to what they pick. Today they are a dry run, labelled as such.
+`TIER_DEFAULTS` equal to what they pick. Today they record one real run, the `Evaluation (Gemini)`
+tuning run of 19 December 2026 on all 21 controls (#163): gemini-3.1-flash-lite agreed on 61.9%
+of outcomes but proposed "Effective" for 80% of the controls labelled otherwise (9.5% of all
+controls by the PRD's own measure) and found 22.2% of the gaps, so the `hosted` tier is recorded
+as rules-only until a model meets the targets. The local tiers have no recorded run and stay
+provisional.
 
 To record a real run, a maintainer either dispatches the `Evaluation (Gemini)` workflow with
 `kind: tune` (it records the `hosted` tier) or runs, on hardware with the local servers of

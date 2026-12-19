@@ -1,67 +1,47 @@
 {
   "formatVersion": 1,
-  "dryRun": true,
-  "controls": ["ISM-0041", "ISM-0043", "ISM-0428", "ISM-1175", "ISM-1490"],
+  "dryRun": false,
+  "controls": [
+    "ISM-0041",
+    "ISM-0043",
+    "ISM-0123",
+    "ISM-0252",
+    "ISM-0428",
+    "ISM-0430",
+    "ISM-0580",
+    "ISM-0843",
+    "ISM-0859",
+    "ISM-0974",
+    "ISM-1173",
+    "ISM-1175",
+    "ISM-1404",
+    "ISM-1490",
+    "ISM-1507",
+    "ISM-1511",
+    "ISM-1515",
+    "ISM-1546",
+    "ISM-1647",
+    "ISM-1648",
+    "ISM-1690"
+  ],
   "cells": [
     {
-      "label": "weak-laptop",
-      "tier": "weak-laptop",
-      "provider": "llama-cpp",
-      "model": "small-model",
-      "serverVersion": "dry run, no model called",
+      "label": "gemini",
+      "tier": "hosted",
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "serverVersion": null,
       "prompt": "propose@1",
       "metrics": {
-        "outcome-agreement": 0.2,
-        "false-effective": 0,
-        "prd-false-effective": 0,
-        "citation-precision": null,
-        "citation-recall": 0,
-        "control-gap-recall": 1,
+        "outcome-agreement": 0.619048,
+        "false-effective": 0.8,
+        "prd-false-effective": 0.095238,
+        "citation-precision": 0.296296,
+        "citation-recall": 0.390244,
+        "control-gap-recall": 0.222222,
         "finding-recall": null,
         "finding-precision": null,
-        "guard-failure": 0,
-        "needs-assessor": 0
-      },
-      "unsupportedEffective": 0
-    },
-    {
-      "label": "laptop",
-      "tier": "laptop",
-      "provider": "llama-cpp",
-      "model": "medium-model",
-      "serverVersion": "dry run, no model called",
-      "prompt": "propose@1",
-      "metrics": {
-        "outcome-agreement": 0.2,
-        "false-effective": 0,
-        "prd-false-effective": 0,
-        "citation-precision": null,
-        "citation-recall": 0,
-        "control-gap-recall": 1,
-        "finding-recall": null,
-        "finding-precision": null,
-        "guard-failure": 0,
-        "needs-assessor": 0
-      },
-      "unsupportedEffective": 0
-    },
-    {
-      "label": "gpu-server",
-      "tier": "gpu-server",
-      "provider": "vllm",
-      "model": "large-model",
-      "serverVersion": "dry run, no model called",
-      "prompt": "propose@1",
-      "metrics": {
-        "outcome-agreement": 0.2,
-        "false-effective": 0,
-        "prd-false-effective": 0,
-        "citation-precision": null,
-        "citation-recall": 0,
-        "control-gap-recall": 1,
-        "finding-recall": null,
-        "finding-precision": null,
-        "guard-failure": 0,
+        "guard-failure": 0.033333,
         "needs-assessor": 0
       },
       "unsupportedEffective": 0
@@ -79,13 +59,7 @@
         "basis": "BUILD-SPEC starting list: a 20B to 30B open-weight model in 4-bit; no recorded run yet",
         "recorded": null
       },
-      "considered": [
-        {
-          "label": "laptop",
-          "prompt": "propose@1",
-          "reasons": ["nothing-cited"]
-        }
-      ]
+      "considered": []
     },
     {
       "tier": "gpu-server",
@@ -98,13 +72,7 @@
         "basis": "BUILD-SPEC starting list: a 70B to 120B open-weight model; no recorded run yet",
         "recorded": null
       },
-      "considered": [
-        {
-          "label": "gpu-server",
-          "prompt": "propose@1",
-          "reasons": ["nothing-cited"]
-        }
-      ]
+      "considered": []
     },
     {
       "tier": "weak-laptop",
@@ -117,26 +85,26 @@
         "basis": "BUILD-SPEC: rules-only mode, plus a small model for aa ask; no recorded run yet",
         "recorded": null
       },
-      "considered": [
-        {
-          "label": "weak-laptop",
-          "prompt": "propose@1",
-          "reasons": ["nothing-cited"]
-        }
-      ]
+      "considered": []
     },
     {
       "tier": "hosted",
       "default": {
         "tier": "hosted",
-        "mode": "model",
-        "model": "gemini-3.1-flash-lite",
+        "mode": "rules-only",
+        "model": null,
         "prompt": "propose@1",
-        "status": "provisional",
-        "basis": "The evaluation workflow's model (NC only, --allow-hosted); no recorded run yet",
+        "status": "recorded",
+        "basis": "No candidate met the targets on the synthetic pack: rules-only until one does",
         "recorded": null
       },
-      "considered": []
+      "considered": [
+        {
+          "label": "gemini",
+          "prompt": "propose@1",
+          "reasons": ["false-effective-over-target", "gap-recall-under-target"]
+        }
+      ]
     }
   ]
 }

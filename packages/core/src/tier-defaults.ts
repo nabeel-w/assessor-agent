@@ -14,9 +14,10 @@ export const TUNING_TARGETS = {
 /**
  * The recommended setup per hardware tier: the one place `aa model defaults`, the docs and the
  * tuning loop read (P5-T6). Each entry is what `bun run eval:tune` picks from the committed
- * results file (`packages/eval/tuning/results.json`); a test keeps the two equal. No model has
- * been recorded yet, so every tier is provisional: the BUILD-SPEC starting list stands until a
- * recorded run justifies a named model.
+ * results file (`packages/eval/tuning/results.json`); a test keeps the two equal. The hosted tier
+ * is recorded from the Gemini tuning run of 19 December 2026 (#163): gemini-3.1-flash-lite missed
+ * both targets (false Effective 80%, control gap recall 22%), so hosted falls back to rules-only.
+ * The local tiers stay provisional, the BUILD-SPEC starting list, until a run on real hardware.
  */
 export const TIER_DEFAULTS: readonly TierDefault[] = [
   {
@@ -48,11 +49,11 @@ export const TIER_DEFAULTS: readonly TierDefault[] = [
   },
   {
     tier: "hosted",
-    mode: "model",
-    model: "gemini-3.1-flash-lite",
+    mode: "rules-only",
+    model: null,
     prompt: "propose@1",
-    status: "provisional",
-    basis: "The evaluation workflow's model (NC only, --allow-hosted); no recorded run yet",
+    status: "recorded",
+    basis: "No candidate met the targets on the synthetic pack: rules-only until one does",
     recorded: null,
   },
 ].map((entry) => TierDefault.parse(entry));
