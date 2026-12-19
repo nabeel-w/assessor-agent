@@ -67,7 +67,6 @@ export function wixSource(input: MsiInput): string {
     `    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of ${DISPLAY_NAME} is already installed." />`,
     '    <MediaTemplate EmbedCab="yes" />',
     `    <Property Id="ARPURLINFOABOUT" Value="${HOMEPAGE}" />`,
-    '    <Property Id="ARPNOMODIFY" Value="1" />',
     `    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Run setup now (aa setup)" />`,
     '    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />',
     `    <WixVariable Id="WixUILicenseRtf" Value="${NOTICE_RTF}" />`,
