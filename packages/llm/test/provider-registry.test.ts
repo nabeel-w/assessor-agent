@@ -52,18 +52,18 @@ describe("PROVIDER_REGISTRY", () => {
     const shape = Object.fromEntries(
       Object.entries(PROVIDER_REGISTRY).map(([id, row]) => [
         id,
-        [row.maxTokensField, row.seed, row.jsonSchema, row.embeddings],
+        [row.maxTokensField, row.seed, row.jsonSchema, row.embeddings, row.temperature],
       ]),
     );
     expect(shape).toEqual({
-      "llama-cpp": ["max_tokens", true, true, "yes"],
-      ollama: ["max_tokens", true, true, "yes"],
-      vllm: ["max_tokens", true, true, "yes"],
-      openai: ["max_completion_tokens", true, true, "yes"],
-      anthropic: ["max_tokens", false, false, "no"],
-      gemini: ["max_tokens", false, true, "yes"],
-      openrouter: ["max_tokens", false, false, "no"],
-      "openai-compatible": ["max_tokens", false, false, "if_offered"],
+      "llama-cpp": ["max_tokens", true, true, "yes", true],
+      ollama: ["max_tokens", true, true, "yes", true],
+      vllm: ["max_tokens", true, true, "yes", true],
+      openai: ["max_completion_tokens", true, true, "yes", true],
+      anthropic: ["max_tokens", false, false, "no", false],
+      gemini: ["max_tokens", false, true, "yes", true],
+      openrouter: ["max_tokens", false, false, "no", true],
+      "openai-compatible": ["max_tokens", false, false, "if_offered", true],
     });
   });
 

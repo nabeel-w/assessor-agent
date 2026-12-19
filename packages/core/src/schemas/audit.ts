@@ -245,6 +245,8 @@ export const AuditEvent = z.discriminatedUnion("action", [
    * sealed and signed into the chain like the endpoint `engagement.created` records.
    */
   event("model.configured", z.strictObject({ config: ProviderConfig })),
+  /** `aa model forget-key` (#128): a role's keychain API key is removed next. Never the key. */
+  event("model.key_forgotten", z.strictObject({ role: ModelRole, provider: ModelProvider })),
   /**
    * `aa rules set` (P3-T5): which rule settings the assessor changed, by name. Never their values,
    * which are client text (document titles, interview questions).

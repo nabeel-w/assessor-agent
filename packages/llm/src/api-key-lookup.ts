@@ -17,7 +17,7 @@ import {
   parsePlainHttpUrl,
   type Result,
 } from "@aa/core";
-import { endpointMatchesProvider } from "#src/provider-hosts.ts";
+import { endpointIsPinnedBase } from "#src/provider-hosts.ts";
 
 /** The process environment, or a stand-in for tests. */
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -33,7 +33,7 @@ const NO_ENV_KEY = aaError("USER_NOT_FOUND", "The named environment variable hol
 const BAD_REQUEST = aaError("INTERNAL_UNEXPECTED", "The API key provider or source is invalid");
 const WRONG_HOST = aaError(
   "SECURITY_ENDPOINT_NOT_ALLOWED",
-  "This provider's API key is used only with its registered https host; use openai-compatible for another host",
+  "This provider's API key is used only with its registered https base URL; use openai-compatible for another host",
 );
 const HOST_TOO_LONG = aaError(
   "USER_INVALID_ARGUMENT",
@@ -58,12 +58,13 @@ function bindingUrl(binding: KeyBinding): URL | null {
  * stored for one host is never returned for another, two `openai-compatible` services get two
  * entries, and an http downgrade of the same host gets none. The encoding is reversible
  * (`apiKeyEntryOrigin`) and always fits `KeyStoreEntryName`, `xn--` hosts and ports included. A
- * provider id with a registered host (`PROVIDER_HOSTS`) is refused for any other origin.
+ * provider id with a pinned base URL is refused for any other URL, by the same check as the
+ * allow-list (`endpointIsPinnedBase`, #114), so no entry is bound to a URL calls would refuse.
  */
 export function apiKeyEntryName(binding: KeyBinding): Result<KeyStoreEntryName> {
   const url = bindingUrl(binding);
   if (url === null) return err(BAD_REQUEST);
-  if (!endpointMatchesProvider(binding.provider, url)) return err(WRONG_HOST);
+  if (!endpointIsPinnedBase(binding.provider, url)) return err(WRONG_HOST);
   const name = KeyStoreEntryName.safeParse(
     `${ENTRY_PREFIX}/${binding.provider}/${base32(encoder.encode(url.origin))}`,
   );
@@ -118,9 +119,21 @@ export const deleteApiKey = (
   binding: KeyBinding,
 ): Promise<Result<boolean>> => onEntry(binding, (name) => keyStore.delete(name));
 
-async function readKeychain(keyStore: KeyStorePort, binding: KeyBinding): Promise<Result<ApiKey>> {
+/**
+ * The API key stored for the provider and endpoint, or null when there is none; so a caller that
+ * replaces it can put it back if a later step fails (#122).
+ */
+export async function readStoredApiKey(
+  keyStore: KeyStorePort,
+  binding: KeyBinding,
+): Promise<Result<ApiKey | null>> {
   const stored = await onEntry(binding, (name) => keyStore.get(name));
-  return andThen(stored, (value) => (value === null ? err(NO_STORED_KEY) : ApiKey.from(value)));
+  return andThen(stored, (value) => (value === null ? ok(null) : ApiKey.from(value)));
+}
+
+async function readKeychain(keyStore: KeyStorePort, binding: KeyBinding): Promise<Result<ApiKey>> {
+  const stored = await readStoredApiKey(keyStore, binding);
+  return andThen(stored, (key) => (key === null ? err(NO_STORED_KEY) : ok(key)));
 }
 
 function readEnvironment(env: Environment, variable: string): Result<ApiKey> {
@@ -131,7 +144,7 @@ function readEnvironment(env: Environment, variable: string): Result<ApiKey> {
 /**
  * Finds the API key for a configured endpoint where its `apiKey` source says (Amendment A1): the
  * OS keychain entry bound to the provider and endpoint (`apiKeyEntryName`), or the environment
- * variable named at run time. `none` gives null. A provider id with a registered host is refused
+ * variable named at run time. `none` gives null. A provider id with a pinned base URL is refused
  * for any other endpoint, whichever source it names. The key is returned only as a redacted
  * `ApiKey`; no error message ever holds it.
  */
@@ -143,7 +156,7 @@ export async function resolveApiKey(
   const url = bindingUrl(endpoint);
   if (!source.success || url === null) return err(BAD_REQUEST);
   if (source.data.from === "none") return ok(null);
-  if (!endpointMatchesProvider(endpoint.provider, url)) return err(WRONG_HOST);
+  if (!endpointIsPinnedBase(endpoint.provider, url)) return err(WRONG_HOST);
   return source.data.from === "keychain"
     ? readKeychain(deps.keyStore, endpoint)
     : readEnvironment(deps.env, source.data.variable);

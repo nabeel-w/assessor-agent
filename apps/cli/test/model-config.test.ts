@@ -75,7 +75,9 @@ describe("the init wizard's chat model question", () => {
       apiKey: { from: "env", variable: "ANTHROPIC_API_KEY" },
     });
     expect(chosen.value.config.embeddings.provider).toBe("llama-cpp");
-    expect(lines.join("")).toContain("hosted model provider for chat");
+    // The hosted warning waits until the engagement is made (#122).
+    expect(chosen.value.hosted).toEqual(["chat"]);
+    expect(lines.join("")).not.toContain("hosted model provider");
     expect(lines.join("")).not.toContain("is not set");
   });
 
@@ -109,7 +111,8 @@ describe("the init wizard's chat model question", () => {
       chat: { provider: "gemini", model: "gemini-synthetic", apiKey: key },
       embeddings: { provider: "gemini", model: "gemini-embedding-synthetic", apiKey: key },
     });
-    expect(lines.join("")).toContain("hosted model provider for chat and embeddings");
+    expect(chosen.value.hosted).toEqual(["chat", "embeddings"]);
+    expect(lines.join("")).not.toContain("hosted model provider");
     expect(lines.join("")).toContain("MY_GEMINI_KEY is not set in this shell");
   });
 

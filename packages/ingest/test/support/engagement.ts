@@ -2,8 +2,7 @@ import { afterAll } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AuditLog } from "@aa/audit";
-import { auditedEngagement, unwrap } from "@aa/audit/testing";
+import { auditedEngagement, unwrap, wrapLog } from "@aa/audit/testing";
 import {
   type AuditActor,
   type AuditEvent,
@@ -127,14 +126,10 @@ export async function copyOf(engagement: IngestEngagement, file: EvidenceFile) {
  */
 export function recording(engagement: IngestEngagement) {
   const events: { actor: AuditActor; event: AuditEvent }[] = [];
-  const log: AuditLog = {
-    created: engagement.log.created,
-    modelConfig: engagement.log.modelConfig,
-    append: async (actor, event) => {
-      const appended = await engagement.log.append(actor, event);
-      if (appended.ok) events.push({ actor, event });
-      return appended;
-    },
-  };
+  const log = wrapLog(engagement.log, async (actor, event) => {
+    const appended = await engagement.log.append(actor, event);
+    if (appended.ok) events.push({ actor, event });
+    return appended;
+  });
   return { engagement: { ...engagement, log }, events };
 }

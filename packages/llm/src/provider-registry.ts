@@ -19,10 +19,13 @@ export type ProviderBase =
   | { readonly kind: "user" };
 
 /**
- * How the API key is sent. Every provider's OpenAI-compatible endpoint (Anthropic's, Gemini's
- * and Azure OpenAI's v1 API included) takes it as `Authorization: Bearer <key>`.
+ * How the API key can be sent, one entry per style. Every provider's OpenAI-compatible endpoint
+ * (Anthropic's, Gemini's and Azure OpenAI's v1 API included) takes it as
+ * `Authorization: Bearer <key>`. A new style (such as `x-api-key`) is added here and in
+ * `authHeaders`; the transport and redaction tests run over every entry (#114).
  */
-export type AuthStyle = "bearer";
+export const AUTH_STYLES = ["bearer"] as const;
+export type AuthStyle = (typeof AUTH_STYLES)[number];
 
 /** Whether the provider serves `/v1/embeddings`: `if_offered` depends on the server. */
 export type EmbeddingsSupport = "yes" | "no" | "if_offered";
@@ -45,6 +48,11 @@ export interface ProviderProfile {
   readonly maxTokensField: MaxTokensField;
   /** True when the provider takes `seed` (BUILD-SPEC: seed passed where the server supports it). */
   readonly seed: boolean;
+  /**
+   * True when the provider takes `temperature` 0 (BUILD-SPEC: temperature 0 by default). When
+   * false it is not sent and the provider's own default applies.
+   */
+  readonly temperature: boolean;
 }
 
 /** A local server: the assessor's machine or LAN; it takes the whole OpenAI request shape. */
@@ -56,19 +64,27 @@ const localServer = (url: string): ProviderProfile => ({
   jsonSchema: true,
   maxTokensField: "max_tokens",
   seed: true,
+  temperature: true,
 });
 
 /**
- * The registry. Hosted rows follow each provider's OpenAI-compatibility documentation:
+ * The registry. Hosted rows follow each provider's OpenAI-compatibility documentation, checked
+ * again on 19 December 2026 (#114):
  * - `openai`: `max_tokens` is refused by its reasoning models, so `max_completion_tokens`, which
  *   every current chat model takes; `seed` and `json_schema` are supported.
- * - `anthropic`: the OpenAI SDK compatibility layer ignores `seed` and `response_format`, so
- *   neither is sent; it has no embeddings endpoint.
- * - `gemini`: supports `json_schema` structured output; `seed` is not documented, so not sent.
+ * - `anthropic`: its OpenAI SDK compatibility page ignores `seed`; `response_format` takes only
+ *   `json_schema` with `strict: true`, under its structured-output schema rules, which refuse
+ *   (HTTP 400) the length, size and number bounds our zod schemas carry, so the JSON-only
+ *   instruction is used instead (owner decision on #128); Claude 4.7 and later models refuse a
+ *   `temperature` below 1 (HTTP 400), so none is sent; no embeddings endpoint.
+ * - `gemini`: supports `json_schema` structured output and `/embeddings` on its OpenAI
+ *   endpoint; `seed` is not documented there, so not sent.
  * - `openrouter`: `json_schema` and `seed` depend on the model it routes to, so neither is
  *   assumed; it has no embeddings endpoint.
  * - `openai-compatible` (Groq, Mistral, Together, Azure OpenAI, ...): only the common core of the
  *   request is assumed, so neither `json_schema` nor `seed` is sent.
+ * A server that refuses `json_schema` with HTTP 400 anyway is asked once more with the
+ * instruction (#120, `#src/client.ts`).
  */
 export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>> = Object.freeze({
   "llama-cpp": localServer("http://127.0.0.1:8080/v1"),
@@ -82,6 +98,7 @@ export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>>
     jsonSchema: true,
     maxTokensField: "max_completion_tokens",
     seed: true,
+    temperature: true,
   },
   anthropic: {
     base: { kind: "pinned", url: "https://api.anthropic.com/v1/" },
@@ -91,6 +108,7 @@ export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>>
     jsonSchema: false,
     maxTokensField: "max_tokens",
     seed: false,
+    temperature: false,
   },
   gemini: {
     base: { kind: "pinned", url: "https://generativelanguage.googleapis.com/v1beta/openai/" },
@@ -100,6 +118,7 @@ export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>>
     jsonSchema: true,
     maxTokensField: "max_tokens",
     seed: false,
+    temperature: true,
   },
   openrouter: {
     base: { kind: "pinned", url: "https://openrouter.ai/api/v1/" },
@@ -109,6 +128,7 @@ export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>>
     jsonSchema: false,
     maxTokensField: "max_tokens",
     seed: false,
+    temperature: true,
   },
   "openai-compatible": {
     base: { kind: "user" },
@@ -118,6 +138,7 @@ export const PROVIDER_REGISTRY: Readonly<Record<ModelProvider, ProviderProfile>>
     jsonSchema: false,
     maxTokensField: "max_tokens",
     seed: false,
+    temperature: true,
   },
 });
 
@@ -144,4 +165,4 @@ const NO_EMBEDDINGS = aaError(
  * pair with local embeddings. `if_offered` passes: the server decides.
  */
 export const checkEmbeddingsProvider = (provider: ModelProvider): Result<void> =>
-  providerProfile(provider)?.embeddings === "no" ? err(NO_EMBEDDINGS) : ok(undefined);
+  providerProfile(provider).embeddings === "no" ? err(NO_EMBEDDINGS) : ok(undefined);

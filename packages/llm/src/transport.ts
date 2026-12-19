@@ -34,7 +34,10 @@ const REDIRECTED = aaError(
 const TOO_LARGE = aaError("SECURITY_LIMIT_EXCEEDED", "The model reply is larger than the limit");
 const NOT_TEXT_BODY = aaError("INTERNAL_UNEXPECTED", "A model request body was not JSON text");
 
-/** Only these request headers leave the machine; the client's own (`x-stainless-*`, env-set custom headers) never do. */
+/**
+ * Only these request headers leave the machine, with the auth style's own; the client's (such as
+ * `x-stainless-*` and custom headers set from the environment) never do.
+ */
 const FORWARDED_HEADERS = ["accept", "content-type"] as const;
 
 const encoder = new TextEncoder();
@@ -67,8 +70,10 @@ function metered(response: Response, meter: CallMeter): Response {
 /**
  * The `fetch` the openai client is given: the last check before bytes leave. Every request must
  * be under the allowed endpoint; only allow-listed headers and the API key, in the provider's
- * `auth` style, go out (the key is revealed here and nowhere else); redirects are refused, never followed; certificates are always
- * checked, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; and the bytes each way are counted. A refusal is recorded in the meter, then thrown, so the call reports it.
+ * `auth` style, go out (the key is revealed here and nowhere else); redirects are refused, never
+ * followed; certificates are always checked, whatever `NODE_TLS_REJECT_UNAUTHORIZED` says; and
+ * the bytes each way are counted. A refusal is recorded in the meter, then thrown, so the call
+ * reports it.
  */
 export function guardedFetch(
   endpoint: AllowedEndpoint,

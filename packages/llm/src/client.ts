@@ -35,12 +35,18 @@ import {
   runCall,
 } from "#src/call.ts";
 import { checkEmbedRequest, embedAttempt } from "#src/embed.ts";
-import { REPLY_CUT_OFF, REPLY_EMPTY, REPLY_OFF_SCHEMA } from "#src/failure.ts";
+import {
+  REPLY_CUT_OFF,
+  REPLY_EMPTY,
+  REPLY_OFF_SCHEMA,
+  REQUEST_REFUSED,
+  SCHEMA_REQUEST_REFUSED,
+} from "#src/failure.ts";
 import { createLimiter } from "#src/limiter.ts";
 import { checkEmbeddingsProvider, providerProfile } from "#src/provider-registry.ts";
 import { streamAttempt } from "#src/stream.ts";
 import { unfenced } from "#src/structured.ts";
-import { chatParams, chatReply, serverReport, WireReply } from "#src/wire.ts";
+import { chatParams, chatReply, type RequestShape, serverReport, WireReply } from "#src/wire.ts";
 
 export interface LlmClientOptions {
   /** The endpoint of `role` from the engagement's `ProviderConfig`. */
@@ -127,15 +133,17 @@ const repairTurn = (content: string | null, issue: string): LlmMessage[] => [
 ];
 
 /**
- * The `LlmPort` adapter over the openai client (chat completions and embeddings only). Every call passes the
- * endpoint allow-list, is retried by our own policy and is audited; structured output is asked for
- * as `json_schema` or, where the provider does not honour it, by a JSON-only instruction (A1-T3),
- * and either way checked with its zod schema and repaired once. Requests take the shape the
- * endpoint's provider row in `PROVIDER_REGISTRY` gives. The endpoint is copied and frozen here, so a caller that changes its
- * own object mid-call changes neither the request nor its audit entry. Nothing is thrown across
- * the port. Refused here: an endpoint `ModelEndpoint` does not accept, a retry policy outside 1
- * to `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record them) and a timeout
- * outside 1 to 2^31 - 1 ms.
+ * The `LlmPort` adapter over the openai client (chat completions and embeddings only). Every
+ * call passes the endpoint allow-list, is retried by our own policy and is audited. Structured
+ * output is asked for as `json_schema` or, where the provider does not honour it, by a JSON-only
+ * instruction (A1-T3); a `json_schema` request the server refuses with HTTP 400 is asked once
+ * more with the instruction (#120). Either way the reply is checked with its zod schema and
+ * repaired once. Requests take the shape the endpoint's provider row in `PROVIDER_REGISTRY`
+ * gives. The endpoint is copied and frozen here, so a caller that changes its own object mid-call
+ * changes neither the request nor its audit entry. Nothing is thrown across the port. Refused
+ * here: an endpoint `ModelEndpoint` does not accept, a retry policy outside 1 to
+ * `MAX_MODEL_CALL_ATTEMPTS` tries (the audit entry could not record them) and a timeout outside
+ * 1 to 2^31 - 1 ms.
  */
 export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
   const endpoint = frozenEndpoint(options.endpoint);
@@ -173,8 +181,9 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     request: ChatRequest,
     schema: z.ZodType | undefined,
     repair: boolean,
+    shape: RequestShape = settings.profile,
   ): Promise<Result<Completion>> {
-    const params = paramsOf(request, settings.endpoint.model, schema, settings.profile);
+    const params = paramsOf(request, settings.endpoint.model, schema, shape);
     if (!params.ok) return params;
     return runCall(settings, specOf(request, "chat", repair), async (client, signal) => {
       const raw = await client.chat.completions.create(
@@ -198,20 +207,42 @@ export function createLlmClient(options: LlmClientOptions): Result<LlmPort> {
     if (!fixedRequest.ok) return fixedRequest;
     const request = fixedRequest.value;
     const { schema } = request;
-    const first = await complete(request, schema, false);
+    if (schema === undefined) {
+      const plain = await complete(request, undefined, false);
+      return plain.ok ? ok(plain.value.reply) : plain;
+    }
+    const first = await firstStructured(request, schema);
     if (!first.ok) return first;
-    if (schema === undefined) return ok(first.value.reply);
-    if (first.value.issue === null) return ok({ ...first.value.reply, output: first.value.output });
+    const { completion, shape } = first.value;
+    if (completion.issue === null) return ok({ ...completion.reply, output: completion.output });
     // A reply cut off at the length limit would be cut off again: no repair turn.
-    if (first.value.reply.finishReason === "length") return err(REPLY_CUT_OFF);
+    if (completion.reply.finishReason === "length") return err(REPLY_CUT_OFF);
     const messages = [
       ...request.messages,
-      ...repairTurn(first.value.reply.content, first.value.issue),
+      ...repairTurn(completion.reply.content, completion.issue),
     ];
-    const second = await complete({ ...request, messages }, schema, true);
+    const second = await complete({ ...request, messages }, schema, true, shape);
     if (!second.ok) return second;
     if (second.value.issue !== null) return err(unusable(second.value.reply));
     return ok({ ...second.value.reply, output: second.value.output });
+  }
+
+  /**
+   * The first structured request, in the registry's shape. A `json_schema` request the server
+   * refuses with HTTP 400 is sent once more with the schema as a JSON-only instruction (#120);
+   * the shape that was answered is kept for the repair turn.
+   */
+  async function firstStructured(
+    request: ChatRequest,
+    schema: z.ZodType,
+  ): Promise<Result<{ completion: Completion; shape: RequestShape }>> {
+    const asked = await complete(request, schema, false);
+    if (asked.ok) return ok({ completion: asked.value, shape: settings.profile });
+    if (!settings.profile.jsonSchema || asked.error !== REQUEST_REFUSED) return asked;
+    const shape: RequestShape = { ...settings.profile, jsonSchema: false };
+    const instructed = await complete(request, schema, false, shape);
+    if (instructed.ok) return ok({ completion: instructed.value, shape });
+    return instructed.error === REQUEST_REFUSED ? err(SCHEMA_REQUEST_REFUSED) : instructed;
   }
 
   async function* stream(asked: StreamRequest): AsyncGenerator<LlmStreamEvent> {

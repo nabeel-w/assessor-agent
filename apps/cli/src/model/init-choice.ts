@@ -154,5 +154,5 @@ export async function askInitModel(
     embeddings.value === null
       ? baseline
       : withRole(baseline, "embeddings", embeddings.value, allowHosted);
-  return prepareConfig(current, "chat", choice.value, allowHosted, context, context.warn);
+  return prepareConfig(current, "chat", choice.value, allowHosted, context);
 }

@@ -90,14 +90,37 @@ describe("instruction helpers", () => {
     ]);
   });
 
-  test("unfenced removes one surrounding code fence and leaves other text alone", () => {
+  test("unfenced removes one surrounding code fence, whatever its language tag", () => {
     fc.assert(
-      fc.property(fc.jsonValue(), fc.constantFrom("", "json", "JSON"), (value, lang) => {
-        const text = JSON.stringify(value);
-        expect(unfenced(`\`\`\`${lang}\n${text}\n\`\`\`\n`)).toBe(text);
-        expect(unfenced(text)).toBe(text);
-      }),
+      fc.property(
+        fc.jsonValue(),
+        fc.constantFrom("", "json", "JSON", "json5", "jsonc", "application/json"),
+        (value, lang) => {
+          const text = JSON.stringify(value);
+          expect(unfenced(`\`\`\`${lang}\n${text}\n\`\`\`\n`)).toBe(text);
+          expect(unfenced(text)).toBe(text);
+        },
+      ),
     );
-    expect(unfenced('Here: ```json\n{"a":1}\n```')).toBe('Here: ```json\n{"a":1}\n```');
+  });
+
+  test("unfenced takes the one fenced block after a lead-in sentence (#120)", () => {
+    expect(unfenced('Here it is:\n```json\n{"a":1}\n```')).toBe('{"a":1}');
+    expect(unfenced('Here: ```jsonc\n{"a":1}\n```\nDone.')).toBe('{"a":1}');
+    // Two blocks, or a reply that is itself JSON quoting a fence, are left for the schema.
+    const two = 'A:\n```json\n{"a":1}\n```\nB:\n```json\n{"b":2}\n```';
+    expect(unfenced(two)).toBe(two);
+    const quoting = JSON.stringify({ note: 'see\n```json\n{"a":1}\n```' });
+    expect(unfenced(quoting)).toBe(quoting);
+    expect(unfenced("Sure! Here it is.")).toBe("Sure! Here it is.");
+  });
+
+  test("the instruction leaves out the schema's $schema dialect URI (#120)", () => {
+    const schema = jsonSchemaOf(Verdict);
+    expect(schema).toHaveProperty("$schema");
+    const instruction = jsonOnlyInstruction(schema);
+    expect(instruction).not.toContain("$schema");
+    const { $schema: _dialect, ...rest } = schema;
+    expect(instruction).toContain(JSON.stringify(rest));
   });
 });

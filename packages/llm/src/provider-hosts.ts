@@ -24,17 +24,9 @@ const pinnedBase = (provider: ModelProvider): string | undefined =>
   Object.hasOwn(PINNED_BASES, provider) ? PINNED_BASES[provider] : undefined;
 
 /**
- * True when `url` may serve `provider`: the id has no registered host, or the URL's origin is
- * exactly `https://<registered host>`. A key for a fixed id is never sent anywhere else.
- */
-export function endpointMatchesProvider(provider: ModelProvider, url: URL): boolean {
-  const base = pinnedBase(provider);
-  return base === undefined || url.origin === new URL(base).origin;
-}
-
-/**
  * True when `url` is the base URL `provider` is pinned to (a trailing `/` aside), or the id has
- * none. The allow-list uses it, so a fixed id's requests go only under its registered path.
+ * none. The allow-list and the API-key lookup both use it, so a fixed id's key and requests go
+ * only under its registered path.
  */
 export function endpointIsPinnedBase(provider: ModelProvider, url: URL): boolean {
   const base = pinnedBase(provider);
