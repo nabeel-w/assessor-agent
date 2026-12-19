@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { unwrap } from "@aa/audit/testing";
-import { EvalReport } from "@aa/core";
+import { byCodeUnit, EvalReport } from "@aa/core";
 import { reportMarkdown, runEval, scoreRun } from "#src/index.ts";
 import { ingestPack } from "../rules/pack-engagement.ts";
 import { stubRunPlan } from "./pack-plan.ts";
@@ -20,7 +20,7 @@ const REPORT_DIR = process.env.AA_EVAL_REPORT_DIR;
 describe.skipIf(!SLOW)("full evaluation suite with the stub model (nightly)", () => {
   test("it assesses every labelled control and writes its report", async () => {
     const pack = await ingestPack();
-    const ids = pack.labels.controls.map((label) => label.ismId).sort((a, b) => a.localeCompare(b));
+    const ids = pack.labels.controls.map((label) => label.ismId).sort(byCodeUnit);
     const run = unwrap(await runEval(stubRunPlan(pack, ids, false)));
     const report = scoreRun(pack.labels, run);
     if (REPORT_DIR !== undefined && REPORT_DIR !== "") {
@@ -32,7 +32,10 @@ describe.skipIf(!SLOW)("full evaluation suite with the stub model (nightly)", ()
     expect(run.controlScope).toBeUndefined();
     expect(report.controls?.scored).toEqual(ids);
     expect(report.controls?.outcomeAgreement.value).toBe(1);
-    expect(report.controls?.citationPrecision.value).toBe(1);
+    // Every real citation is precise; the last control's made-up one counts against it (#144).
+    const precision = report.controls?.citationPrecision;
+    expect(report.controls?.unresolvedCitations).toBe(1);
+    expect(precision?.hits).toBe((precision?.total ?? 0) - 1);
     expect(report.findings?.recall.value).toBe(1);
   }, 120_000);
 });
