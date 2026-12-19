@@ -6,7 +6,6 @@ import { aaError } from "#src/errors.ts";
 import {
   AuditEntryId,
   BlobId,
-  ChunkId,
   ControlDetailsId,
   DecisionId,
   EngagementId,
@@ -25,12 +24,7 @@ import { ExportName } from "#src/schemas/controls-matrix.ts";
 import { RfiStatus } from "#src/schemas/fieldwork.ts";
 import { Classification, IsmId, IsmVersion } from "#src/schemas/ism.ts";
 import { MemoryKind } from "#src/schemas/memory.ts";
-import {
-  ModelEndpointUrl,
-  ModelName,
-  ModelRole,
-  ProviderConfig,
-} from "#src/schemas/model-provider.ts";
+import { ModelEndpointUrl, ModelRole, ProviderConfig } from "#src/schemas/model-provider.ts";
 import { GuardName, MAX_CITATIONS } from "#src/schemas/proposal.ts";
 import {
   Count,
