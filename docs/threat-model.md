@@ -240,10 +240,10 @@ lock is not found.
   whole group, so a grandchild cannot outlive it (`process-group.ts`). A kill never goes to pid
   0 or 1. On Windows the child is put in a Job Object of its own before it is sent any input,
   and closing the job kills the whole tree (`job-object.ts`, #85, decision 0007).
-- OS memory limit (#85): on Linux the child starts under `RLIMIT_DATA` of 8 GiB, set by
+- OS memory limit (#85): on Linux the child starts under `RLIMIT_DATA` of 16 GiB, set by
   `/bin/sh` just before it execs the worker and inherited by every process it starts
-  (`os-limits.ts`). The figure counts address space: Bun reserves about 60% of it at start, so
-  about 3 GiB is left to allocate. On Windows the job caps the whole tree's committed memory at
+  (`os-limits.ts`). The figure counts address space, and Bun reserves up to about 6 GiB of it at
+  start, so about 10 GiB is left to allocate; lower figures slowed or crashed the OCR parse. On Windows the job caps the whole tree's committed memory at
   2 GiB.
   macOS gets none: its shell refuses `ulimit -d` and its kernel does not apply `RLIMIT_DATA` to
   `mmap`. Where the limit cannot be set the parse is refused (`containment_unavailable`).

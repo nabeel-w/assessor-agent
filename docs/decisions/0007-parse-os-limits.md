@@ -17,7 +17,7 @@ The parse worker's memory was limited only by the parent's watchdog, which sampl
 
 Option 3:
 
-- **Linux:** the worker starts as `/bin/sh -c 'ulimit -d <KiB> || exit 125; shift; exec /usr/bin/env -i …'`, so `RLIMIT_DATA` (8 GiB, soft and hard) is set before the worker runs any code and is inherited by every process it starts. `env -i` keeps the environment to `AA_PARSE=1`, and the pid stays the same, so the process group is unchanged (`packages/sandbox/src/os-limits.ts`). The limit counts address space, and Bun reserves about 60% of it when it starts (1.3 GiB of 2 GiB, measured with Bun 1.4); at 2 GiB the worker run from source stalled in CI, so the figure is 8 GiB, leaving about 3 GiB to allocate.
+- **Linux:** the worker starts as `/bin/sh -c 'ulimit -d <KiB> || exit 125; shift; exec /usr/bin/env -i …'`, so `RLIMIT_DATA` (16 GiB, soft and hard) is set before the worker runs any code and is inherited by every process it starts. `env -i` keeps the environment to `AA_PARSE=1`, and the pid stays the same, so the process group is unchanged (`packages/sandbox/src/os-limits.ts`). The limit counts address space, and Bun sizes its own reservations from it: about 60% of the limit at start, up to about 6 GiB. Measured in CI with Bun 1.4 on the OCR golden run from source: 0.7 s with no limit, 5.9 s at 2 GiB, 0.8 s at 4 GiB, a crash after 40 s at 8 GiB, and 0.7 s at 16 and 64 GiB. So the figure is 16 GiB, above Bun's cap, leaving about 10 GiB to allocate.
 - **Windows:** right after spawn, before the worker is sent any input, it is put in a Job Object with `KILL_ON_JOB_CLOSE`, `DIE_ON_UNHANDLED_EXCEPTION` and a job memory limit of 2 GiB, which counts committed memory only. Closing the job kills the whole tree (`packages/sandbox/src/job-object.ts`). That file is the only one `check:location` lets use `bun:ffi`; AGENTS.md and BUILD-SPEC note the exception.
 - **macOS:** no OS limit. Its shell refuses `ulimit -d`, and its kernel does not apply `RLIMIT_DATA` to `mmap`, where Bun allocates. The worker starts directly, and the watchdog and the process group stay the limit.
 - **Fail closed:** where the limit cannot be set (the shell exits 125, or the job cannot be made), the parse is refused with `containment_unavailable`, and `aa doctor` reports it.
@@ -26,7 +26,7 @@ Option 3:
 ## Accepted risk
 
 - **macOS** relies on the watchdog for memory, with its overshoot between samples and no limit on a grandchild.
-- **Linux** limits each process, not the tree, and at a high figure because of what Bun reserves: a tree of grandchildren can each use up to the limit until the time limit ends the parse.
+- **Linux** limits each process, not the tree, and at a high figure because of what Bun reserves (a backstop against runaway allocation, not a tight cap): a tree of grandchildren can each use up to the limit until the time limit ends the parse.
 - **A grandchild that calls `setsid`** on Linux or macOS leaves the process group and escapes the kill, though not the Linux data limit.
 - **Native calls** in one file: a mistake there runs with the parent's rights. The file is short, covered by tests on Windows in CI (the `sandbox` job), and loads `kernel32.dll` only on Windows.
 

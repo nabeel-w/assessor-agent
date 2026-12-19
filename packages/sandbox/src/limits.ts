@@ -13,9 +13,10 @@ export interface SandboxLimits {
   readonly osMemoryLimitBytes: number;
   /**
    * `RLIMIT_DATA` on each worker process on Linux (#85; none on macOS, where the watchdog is the
-   * limit). Unlike the Windows figure it counts address space as well as memory in use: Bun
-   * reserves about 60% of the limit as writable address space when it starts (1.3 GiB of a
-   * 2 GiB limit, measured with Bun 1.4), so the figure leaves room above that.
+   * limit). Unlike the Windows figure it counts address space as well as memory in use, and Bun
+   * sizes its own reservations from it: about 60% of the limit at start, up to about 6 GiB. Below
+   * that cap the OCR parse ran eight times slower (2 GiB) or crashed (8 GiB) in CI with Bun 1.4,
+   * so the figure sits well above it, a backstop behind the watchdog.
    */
   readonly dataLimitBytes: number;
   /** Size of the file handed to the child; a larger file is refused before anything is spawned. */
@@ -39,7 +40,7 @@ export const DEFAULT_SANDBOX_LIMITS: SandboxLimits = Object.freeze({
   timeoutMs: 60_000,
   maxRssBytes: 512 * MB,
   osMemoryLimitBytes: 2048 * MiB,
-  dataLimitBytes: 8192 * MiB,
+  dataLimitBytes: 16_384 * MiB,
   maxInputBytes: MAX_INPUT_BYTES,
   maxOutputBytes: 256 * MiB,
 });
