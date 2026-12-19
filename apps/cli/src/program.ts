@@ -24,6 +24,7 @@ import { registerSupport } from "#src/commands/support.ts";
 import { registerTui } from "#src/commands/tui.ts";
 import { registerUnlockAndLock } from "#src/commands/unlock.ts";
 import type { Env } from "#src/data-root.ts";
+import type { DoctorCheck } from "#src/doctor/report.ts";
 import type { OpenEngagement } from "#src/engagement/session.ts";
 import type { ModelClient, ModelClientDeps } from "#src/model/client.ts";
 import type { Prompter } from "#src/prompt/prompter.ts";
@@ -45,6 +46,8 @@ export interface ProgramDeps {
   readonly digest: DigestPort;
   /** argv that starts the parse worker (`aa __parse`) for the sandbox. */
   readonly parseCommand: readonly [string, ...string[]];
+  /** `aa doctor`'s parse sandbox check, given the worker's argv; tests swap in one that fails. */
+  readonly sandboxCheck: (command: readonly [string, ...string[]]) => Promise<DoctorCheck>;
   /** The engagement's chat model (`aa map`, `aa gaps`, `aa ask`); tests swap in a scripted one. */
   readonly chatModel: (
     engagement: OpenEngagement,

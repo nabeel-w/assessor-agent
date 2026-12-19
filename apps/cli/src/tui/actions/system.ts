@@ -2,6 +2,7 @@ import { type FieldValues, KEYMAP } from "@aa/ui";
 import { diagnose } from "#src/commands/doctor.ts";
 import { prepareSupportReport } from "#src/commands/support.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
+import { doctorDepsOf } from "#src/doctor/run.ts";
 import { IDLE_VARIABLE, idleMinutes } from "#src/engagement/idle.ts";
 import { renderSupportMarkdown } from "#src/support/issue-report.ts";
 import {
@@ -140,8 +141,8 @@ const doctor: TuiAction = {
   fields: [{ kind: "toggle", name: "offline", label: "Skip every check that uses the network" }],
   async run(context, values: FieldValues) {
     context.work.stage("Running the checks");
-    const { keyStore, env } = context.deps;
-    const run = { offline: flagOf(values, "offline"), keyStore, env };
+    const { env } = context.deps;
+    const run = { ...doctorDepsOf(context.deps), offline: flagOf(values, "offline"), env };
     const result = await diagnose(context.dataRoot, run, context.opened ?? undefined);
     context.store.append({
       kind: "output",
@@ -162,7 +163,7 @@ const support: TuiAction = {
   fields: [],
   async run(context) {
     context.work.stage("Collecting versions, platform and offline checks");
-    const result = await prepareSupportReport(context.dataRoot, context.deps.keyStore);
+    const result = await prepareSupportReport(context.dataRoot, doctorDepsOf(context.deps));
     context.store.append({
       kind: "output",
       title: "Issue report",

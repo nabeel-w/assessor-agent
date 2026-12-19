@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readAuditTrail } from "@aa/audit";
 import { errorCode, unwrap } from "@aa/audit/testing";
-import type { ExportName } from "@aa/core";
+import { DecisionId, type ExportName } from "@aa/core";
 import { openAuditSigningKey } from "@aa/crypto";
 import { DECISIONS_TABLE } from "@aa/store";
 import { scanForCanaries, tempDataRoot } from "@aa/store/testing";
@@ -173,11 +173,39 @@ describe("aa export (P6-T1, FR-32, principle P4)", () => {
         : [];
     const report = unwrap(await exportOf(engagement, true, undefined, { screen }));
     const what = "mobile number";
+    const kind = "personal-information";
     expect(report.redactions).toEqual([
-      { ismId: "ISM-9001", kind: "personal-information", what },
-      { ismId: "ISM-9002", kind: "personal-information", what },
-      { ismId: "ISM-9007", kind: "personal-information", what },
+      { ismId: "ISM-9001", field: "justification", kind, what },
+      { ismId: "ISM-9001", field: "implementation", kind, what },
+      { ismId: "ISM-9002", field: "justification", kind, what },
+      { ismId: "ISM-9002", field: "remediation", kind, what },
+      { ismId: "ISM-9007", field: "justification", kind, what },
     ]);
+    expect(report.unjustified).toEqual([]);
+    unwrap(await engagement.store.close());
+  });
+
+  test("a secret in a control's details stops the export too (#172, #173)", async () => {
+    const engagement = await decidedEngagement();
+    const screen: ExportInput["screen"] = (text) =>
+      text.includes("production firewall's rules") ? [{ kind: "secret", what: "token" }] : [];
+    const refused = await exportOf(engagement, true, undefined, { screen });
+    expect(errorCode(refused)).toBe("SECURITY_REFUSED");
+    if (!refused.ok) expect(refused.error.message).toContain(": ISM-9007.");
+    expect(unwrap(await engagement.store.readExports())).toEqual([]);
+    unwrap(await engagement.store.close());
+  });
+
+  test("a decision stored without a justification is exported and listed to justify (#173)", async () => {
+    const engagement = await decidedEngagement();
+    const [, edited] = engagement.decisions;
+    if (edited === undefined) throw new Error("no edit");
+    const { rationale: _rationale, ...unsaid } = edited;
+    const older = { ...unsaid, id: DecisionId.generate(), at: "2026-12-17T01:40:00Z" };
+    unwrap(await engagement.store.insert(DECISIONS_TABLE, older));
+    const report = unwrap(await exportOf(engagement, true));
+    expect(report.rows).toBe(3);
+    expect(report.unjustified).toEqual(["ISM-9002"]);
     unwrap(await engagement.store.close());
   });
 

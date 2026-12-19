@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { firstImport } from "@aa/core/testing";
 import { parseInSandbox } from "@aa/sandbox";
-import { parseWorkerCommand } from "#src/wiring.ts";
+import { parseWorkerCommand, SELF_ENTRY_PATH, selfParseWorkerCommand } from "#src/wiring.ts";
 import { filesWithCanary } from "./canary-scan.ts";
 import { BINARY, withCompiledBinary } from "./compiled-binary.ts";
 import { entrySummary, parseFixture, SAMPLE_ZIP_ENTRIES } from "./parse-fixtures.ts";
@@ -47,6 +47,28 @@ describe("parse worker command", () => {
       MAIN,
       "__parse",
     ]);
+  });
+
+  test("takes the entry from the CLI's own folder, not from Bun.main", () => {
+    expect(SELF_ENTRY_PATH).toBe(MAIN);
+    expect(selfParseWorkerCommand()).toEqual([process.execPath, MAIN, "__parse"]);
+  });
+
+  test("cannot be steered through a writable Bun.main or process.execPath", () => {
+    const runtime: { main: string } = Bun;
+    const host: { execPath: string } = process;
+    const { main } = runtime;
+    const { execPath } = host;
+    const before = selfParseWorkerCommand();
+    runtime.main = "/$bunfs/root/aa";
+    host.execPath = join(tmpdir(), "not-aa");
+    try {
+      expect(selfParseWorkerCommand()).toEqual(before);
+    } finally {
+      runtime.main = main;
+      host.execPath = execPath;
+    }
+    expect(process.execPath).toBe(execPath);
   });
 });
 

@@ -16,9 +16,10 @@ import {
   blindToken,
   deriveIndexKey,
   type EngagementSession,
+  heldUntilLock,
   type IndexKey,
 } from "@aa/crypto";
-import { CHUNKS_TABLE, type EngagementStore, type IndexEntry, MAX_QUERY_LIMIT } from "@aa/store";
+import { CHUNKS_TABLE, type EngagementStore, type IndexEntry } from "@aa/store";
 import { type KeywordQuery, queryTokens } from "#src/query.ts";
 import { matchText } from "#src/spans.ts";
 import { tokenise } from "#src/tokenise.ts";
@@ -46,8 +47,8 @@ export interface SyncOptions {
 
 /**
  * The keyword leg of search over one unlocked engagement (P3-T1). Holds the engagement's index
- * key, HKDF(DK, `index/tokens`); use it only while the session that opened it is unlocked (the
- * store refuses every call once it locks).
+ * key, HKDF(DK, `index/tokens`), until the session that opened it locks: the key is dropped then,
+ * and every call is USER_ENGAGEMENT_LOCKED.
  */
 export interface KeywordIndex {
   readonly backend: SearchBackend;
@@ -60,7 +61,8 @@ export interface KeywordIndex {
   /**
    * The best chunks for `query`, by bm25, with the matched spans in each. Phrases are checked in
    * the decrypted text (the index keeps no positions), reading further down the ranking until
-   * `limit` hits are found or `MAX_QUERY_LIMIT` candidates were read.
+   * `limit` hits are found or the index has no more candidates, so a phrase of common words never
+   * loses a real hit below a cut-off (#127).
    */
   search(query: KeywordQuery, options?: KeywordSearchOptions): Promise<Result<KeywordHit[]>>;
 }
@@ -156,7 +158,7 @@ async function search(
   if (!tokens.ok) return tokens;
   const page = query.phrases.length > 0 ? Math.max(limit, PHRASE_PAGE) : limit;
   const hits: KeywordHit[] = [];
-  for (let offset = 0; offset < MAX_QUERY_LIMIT && hits.length < limit; offset += page) {
+  for (let offset = 0; hits.length < limit; offset += page) {
     const ranked = store.searchIndex.query({
       tokens: tokens.value,
       match,
@@ -185,11 +187,18 @@ export async function openKeywordIndex(
 ): Promise<Result<KeywordIndex>> {
   const root = session.rootKey();
   if (!root.ok) return root;
-  const key = await deriveIndexKey(root.value);
-  if (!key.ok) return key;
+  const derived = await deriveIndexKey(root.value);
+  if (!derived.ok) return derived;
+  const indexKey = heldUntilLock(session, derived.value);
   return ok({
     backend: store.searchIndex.backend,
-    sync: (options) => sync(store, key.value, options),
-    search: (query, options) => search(store, key.value, query, options),
+    async sync(options) {
+      const key = indexKey();
+      return key.ok ? sync(store, key.value, options) : key;
+    },
+    async search(query, options) {
+      const key = indexKey();
+      return key.ok ? search(store, key.value, query, options) : key;
+    },
   });
 }

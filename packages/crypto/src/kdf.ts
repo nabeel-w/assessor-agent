@@ -75,7 +75,26 @@ export function deriveSubkey(
   return hkdfKey(root, NO_SALT, new TextEncoder().encode(label), algorithm, usages);
 }
 
-/** The AEAD subkey of DK for `label`. */
+/** `row/<table>`, where the table is an identifier, as `aeadKeyLabel.row` builds it. */
+const ROW_LABEL = new RegExp(`^row/${IDENTIFIER.source.slice(1, -1)}$`);
+const FIXED_AEAD_LABELS: ReadonlySet<string> = new Set([
+  aeadKeyLabel.vectors,
+  aeadKeyLabel.auditSigning,
+]);
+
+/**
+ * Throws TypeError unless `label` is one `aeadKeyLabel` builds, so a cast cannot turn
+ * `deriveAeadKey` into a derivation of a file key (`file/<blob-id>`) or the index token key
+ * (`index/tokens`).
+ */
+function requireAeadLabel(label: string): string {
+  if (!FIXED_AEAD_LABELS.has(label) && !ROW_LABEL.test(label)) {
+    throw new TypeError("label is not an AEAD subkey label");
+  }
+  return label;
+}
+
+/** The AEAD subkey of DK for `label`; any label `aeadKeyLabel` does not build throws TypeError. */
 export function deriveAeadKey(root: RootKey, label: HkdfLabel): Promise<Result<AeadKey>> {
-  return hkdfAeadKey(root, NO_SALT, new TextEncoder().encode(label));
+  return hkdfAeadKey(root, NO_SALT, new TextEncoder().encode(requireAeadLabel(label)));
 }

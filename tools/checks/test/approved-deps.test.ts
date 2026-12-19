@@ -57,6 +57,24 @@ describe("check:approved-deps", () => {
     expect(report.violations.map((v) => v.message).join(" ")).toContain("engines");
   });
 
+  test.each([
+    ["overrides", { zod: "4.0.0" }],
+    ["resolutions", { zod: "4.0.0" }],
+    ["patchedDependencies", { "zod@4.0.0": "patches/zod.patch" }],
+  ])("fails when the root holds %s", (field, value) => {
+    const report = checkApprovedDeps(repoWith({ "package.json": rootWith({ [field]: value }) }));
+    expect(rulesOf(report)).toEqual(["approved-deps/resolution"]);
+    expect(report.violations[0]?.message).toContain(field);
+  });
+
+  test("fails when a workspace package.json holds overrides", () => {
+    const files = cleanFiles();
+    const path = "packages/core/package.json";
+    const manifest = JSON.parse(files[path] as string) as Record<string, unknown>;
+    files[path] = JSON.stringify({ ...manifest, overrides: { zod: "4.0.0" } });
+    expect(rulesOf(checkApprovedDeps(memoryRepo(files)))).toEqual(["approved-deps/resolution"]);
+  });
+
   test("fails when @commander-js/extra-typings does not match commander", () => {
     const report = checkApprovedDeps(
       repoWith({

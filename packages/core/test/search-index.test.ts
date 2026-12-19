@@ -10,6 +10,13 @@ describe("normaliseToken", () => {
     expect(normaliseToken("ESSENTIAL")).toBe("essential");
   });
 
+  test("lowercases but does not case-fold (decision 0006): ß and final sigma stay as written", () => {
+    expect(normaliseToken("STRASSE")).toBe("strasse");
+    expect(normaliseToken("Straße")).toBe("straße");
+    expect(normaliseToken("ΟΔΟΣ")).toBe("οδος");
+    expect(normaliseToken("οδοσ")).toBe("οδοσ");
+  });
+
   test("replaces lone surrogates, so its output is always well-formed", () => {
     expect(normaliseToken("a\uD800b")).toBe("a�b");
     expect(normaliseToken("\uDC00")).toBe("�");

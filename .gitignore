@@ -6,3 +6,7 @@ coverage/
 .tmp/
 # The evaluation pack holds synthetic log files as evidence.
 !packages/eval/fixtures/pack/**/*.log
+# Local environment files can hold API keys (Amendment A1): never commit them.
+.env
+.env.*
+!.env.example

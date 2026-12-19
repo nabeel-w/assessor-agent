@@ -83,6 +83,8 @@ export interface RuleOutput<Row = unknown> {
   readonly table: Table;
   /** Set when the rule was skipped: the setting it needs and was not given. */
   readonly skippedFor?: RuleSetting;
+  /** Set when the rule threw: it has no rows or findings, and the task went on without them. */
+  readonly failed?: true;
 }
 
 /** A rule, ready to run. */

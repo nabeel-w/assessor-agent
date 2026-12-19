@@ -64,12 +64,27 @@ const UNSAFE_CHARACTER =
 const OTHER_SPACE = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/u;
 
 /**
+ * Marks that draw nothing on their own and pass the name rules (issue #98): the combining grapheme
+ * joiner U+034F, the Khmer inherent vowels U+17B4 and U+17B5, the Mongolian free variation
+ * selectors U+180B to U+180D and U+180F, and the variation selectors U+FE00 to U+FE0F and
+ * U+E0100 to U+E01EF. In a name they can only hide that two names differ.
+ */
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: each mark is matched alone, on purpose
+const INVISIBLE_MARK = /[\u034F\u17B4\u17B5\u180B-\u180D\u180F\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+
+/**
  * What `quotedName` writes as an escape: unsafe characters, quote marks, hidden spaces (any space
- * but U+0020, a run of spaces, a space at either end) and every combining mark (nonspacing,
- * spacing or enclosing) after the third in a row, which would otherwise pile up over the line.
+ * but U+0020, a run of spaces, a space at either end), marks that draw nothing (`INVISIBLE_MARK`)
+ * and every combining mark (nonspacing, spacing or enclosing) after the third in a row, which
+ * would otherwise pile up over the line.
  */
 const SHOWN_ESCAPED = new RegExp(
-  `${UNSAFE_CHARACTER.source}|${OTHER_SPACE.source}|"|^ | $| (?= )|(?<= ) |(?<=\\p{M}{3})\\p{M}`,
+  [
+    UNSAFE_CHARACTER.source,
+    OTHER_SPACE.source,
+    INVISIBLE_MARK.source,
+    '"|^ | $| (?= )|(?<= ) |(?<=\\p{M}{3})\\p{M}',
+  ].join("|"),
   "gu",
 );
 
@@ -116,6 +131,24 @@ export const EntryName = z
     "unsafe entry name",
   );
 export type EntryName = z.infer<typeof EntryName>;
+
+/**
+ * The name a file inside an archive or email is recorded under when its own name is withheld
+ * (unsafe, or undecodable): `entry-N`, its place in its container. A real file named like this
+ * is withheld too (`isEntryPlaceholder`), so a path part of this form is always a placeholder,
+ * never a real name, and the two can never be confused (issue #98).
+ */
+export const entryPlaceholder = (ordinal: number): string => `entry-${ordinal}`;
+
+/** True if a path part is an `entryPlaceholder`. */
+export const isEntryPlaceholder = (part: string): boolean => /^entry-[1-9][0-9]*$/.test(part);
+
+/**
+ * One part of an entry path as shown to a person: a real name quoted and escaped (`quotedName`),
+ * a placeholder unquoted and in words, so the two cannot look alike.
+ */
+export const shownEntryPart = (part: string): string =>
+  isEntryPlaceholder(part) ? `[name withheld: ${part}]` : quotedName(part);
 
 /**
  * What became of one file inside an archive or email: `parsed`; `unsupported` (no parser for
@@ -204,10 +237,12 @@ export const ParseFailure = z.enum([
   "timeout",
   "memory_limit",
   "watchdog_unavailable",
+  "containment_unavailable",
   "output_limit",
   "crashed",
   "malformed_output",
   "spawn_failed",
+  "cancelled",
   "unexpected",
 ]);
 export type ParseFailure = z.infer<typeof ParseFailure>;

@@ -343,6 +343,10 @@ jobs:
           - { runner: macos-15, target: bun-darwin-arm64, binary: aa }
           - { runner: windows-latest, target: bun-windows-x64, binary: aa.exe }
           - { runner: windows-11-arm, target: bun-windows-arm64, binary: aa.exe }
+          # The musl builds follow INSTALL.md's Alpine steps: checksums on the host, then aa in
+          # alpine:3 with --network none (#113). The sandbox check is left to the glibc rows.
+          - { runner: ubuntu-24.04, target: bun-linux-x64-musl, binary: aa, musl: true }
+          - { runner: ubuntu-24.04-arm, target: bun-linux-arm64-musl, binary: aa, musl: true }
     defaults:
       run:
         shell: bash
@@ -350,6 +354,8 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       AA: ${{ matrix.target }}/${{ matrix.binary }}
+      MUSL: ${{ matrix.musl && 'true' || 'false' }}
+      CHECKS: ${{ matrix.musl && 'bundle ocr' || 'bundle sandbox ocr' }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -400,7 +406,9 @@ jobs:
           probe() { sudo -u nobody curl -sS --max-time 10 -o /dev/null https://github.com; }
           probe
           echo 'block drop out quick proto { tcp, udp } from any to any user nobody' > "$RUNNER_TEMP/aa-offline.pf"
-          sudo pfctl -E || true
+          # -E takes a reference on pf and prints its token; the cleanup step releases it.
+          token="$(sudo pfctl -E 2>&1 | sed -n 's/^Token : //p')"
+          echo "PF_TOKEN=$token" >> "$GITHUB_ENV"
           sudo pfctl -a com.apple/aa-offline -f "$RUNNER_TEMP/aa-offline.pf"
           sudo pfctl -a com.apple/aa-offline -s rules
           if probe; then
@@ -408,6 +416,14 @@ jobs:
             exit 1
           fi
           echo "AA=/tmp/aa-bundle/$AA" >> "$GITHUB_ENV"
+      # INSTALL.md, step 3 on Alpine: the C++ runtime comes from a package mirror, so it goes into
+      # an image first and aa itself runs with networking off.
+      - name: alpine:3 with libstdc++ (musl)
+        if: env.MUSL == 'true'
+        run: |
+          docker run --name aa-musl-base alpine:3 apk add --no-cache libstdc++ libgcc >/dev/null
+          docker commit aa-musl-base aa-musl-base >/dev/null
+          docker rm aa-musl-base >/dev/null
       - name: aa --version and aa doctor --offline with networking blocked
         run: |
           set -euo pipefail
@@ -417,16 +433,27 @@ jobs:
             macOS) offline=(sudo -u nobody env HOME=/tmp/aa-home TMPDIR=/tmp/) && cd /tmp ;;
             Windows) offline=() ;;
           esac
+          if [ "$MUSL" = true ]; then
+            offline=(docker run --rm --network none -v "$PWD:/opt/assessor-agent:ro" aa-musl-base)
+            AA="/opt/assessor-agent/$AA"
+          fi
           "${offline[@]}" "$AA" --version
           "${offline[@]}" "$AA" doctor --offline
           out="$("${offline[@]}" "$AA" doctor --offline --json)"
           echo "$out"
-          for check in bundle sandbox ocr; do
-            if ! grep -A1 "\"name\": \"$check\"" <<<"$out" | grep -q '"status": "ok"'; then
-              echo "::error title=Offline install::$check is not ok on $TARGET"
+          for check in $CHECKS; do
+            status="$(jq -r --arg name "$check" '.checks[] | select(.name == $name) | .status' <<<"$out")"
+            if [ "$status" != ok ]; then
+              echo "::error title=Offline install::$check is ${status:-missing} on $TARGET"
               exit 1
             fi
           done
+      # Leaves a reused (self-hosted) runner as it was: the anchor flushed, pf's reference released.
+      - name: remove the pf rule (macOS)
+        if: always() && runner.os == 'macOS'
+        run: |
+          sudo pfctl -a com.apple/aa-offline -F all || true
+          if [ -n "${PF_TOKEN:-}" ]; then sudo pfctl -X "$PF_TOKEN" || true; fi
 
   # The minisign signature over the final SHA256SUMS. No checkout and no Bun: the only programs
   # that run here are minisign and the shell, and only the signing step sees the key. It waits

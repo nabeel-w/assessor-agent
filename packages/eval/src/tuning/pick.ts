@@ -1,4 +1,5 @@
 import {
+  byCodeUnit,
   TierDefault,
   TUNING_TARGETS,
   type TuningCell,
@@ -48,8 +49,8 @@ const byRank = (a: TuningCell, b: TuningCell) =>
   (falseEffective(a) ?? 1) - (falseEffective(b) ?? 1) ||
   desc(precision(a), precision(b)) ||
   desc(agreement(a), agreement(b)) ||
-  a.label.localeCompare(b.label) ||
-  a.prompt.localeCompare(b.prompt);
+  byCodeUnit(a.label, b.label) ||
+  byCodeUnit(a.prompt, b.prompt);
 
 const metricText = (value: number | null) => (value === null ? "n/a" : String(value));
 

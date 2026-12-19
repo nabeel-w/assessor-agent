@@ -2,6 +2,8 @@ import { auditedEngagement, unwrap } from "@aa/audit/testing";
 import { fixtureSource } from "@aa/controls/testing";
 import {
   type Chunk,
+  type ControlDetails,
+  ControlDetailsId,
   type Decision,
   DecisionId,
   type EvidenceFile,
@@ -13,6 +15,7 @@ import {
 import { sha256Of } from "@aa/crypto";
 import {
   CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
   DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
@@ -29,6 +32,11 @@ import { chunkRecord, engagementRecord, evidenceRecord } from "@aa/store/testing
  *   ISM-9002  edited by the assessor (outcome changed), with the proposal's citations
  *   ISM-9003  only a proposal, never decided: must never be a row
  *   ISM-9007  rejected with the assessor's reason, citing nothing; decided twice, newest counts
+ *
+ * The assessor's control details (#172, #173) cover every responsibility and method: ISM-9001
+ * shared with a provider, examined and tested (an older record of it must not show); ISM-9002
+ * the organisation's, interviewed, with a remediation due; ISM-9007 the provider's, with a
+ * remediation and no date. ISM-9003 has details but no decision, so they never show.
  */
 
 export const CANARY = "Canaryp6t1matrix";
@@ -79,6 +87,38 @@ const decision = (p: Proposal | undefined, over: Partial<Decision>): Decision =>
     at: "2026-12-17T01:00:00Z",
     ...over,
   }) as Decision;
+
+const details = (ismId: string, over: Partial<ControlDetails>): ControlDetails => ({
+  id: ControlDetailsId.generate(),
+  ismId,
+  methods: [],
+  assessor: "Synthetic Assessor",
+  at: "2026-12-17T02:00:00Z",
+  ...over,
+});
+
+/** The assessor's details: the newest record per control counts. */
+const DETAILS: readonly ControlDetails[] = [
+  details("ISM-9001", { implementation: "First draft", at: "2026-12-17T01:30:00Z" }),
+  details("ISM-9001", {
+    implementation: `${CANARY}: MFA on every remote login, enforced by the identity provider.`,
+    responsibility: "Shared",
+    provider: "Synthetic Cloud",
+    methods: ["Examine", "Test"],
+  }),
+  details("ISM-9002", {
+    responsibility: "Organisation",
+    methods: ["Interview"],
+    remediation: `${CANARY}: patch within the policy's two weeks.`,
+    remediationDue: "2027-03-31",
+  }),
+  details("ISM-9003", { implementation: `${CANARY}: never decided, never shown.` }),
+  details("ISM-9007", {
+    responsibility: "Provider",
+    provider: "Synthetic Cloud",
+    remediation: "Export the production firewall's rules.",
+  }),
+];
 
 /** The engagement, its store and log, and the records it holds. */
 export async function decidedEngagement(options: { decideAll?: boolean } = {}) {
@@ -133,5 +173,6 @@ export async function decidedEngagement(options: { decideAll?: boolean } = {}) {
     unwrap(await store.insert(PROPOSALS_TABLE, each));
   }
   for (const each of decisions) unwrap(await store.insert(DECISIONS_TABLE, each));
+  for (const each of DETAILS) unwrap(await store.insert(CONTROL_DETAILS_TABLE, each));
   return { ...audited, decisions, proposals: { accepted, edited, pending, rejected } };
 }

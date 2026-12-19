@@ -1,4 +1,4 @@
-import { lex, lineAt, type SourceViews } from "#src/lexer.ts";
+import { type LexOptions, lex, lineAt, type SourceViews } from "#src/lexer.ts";
 
 /** How a module is referenced. */
 export type ImportKind = "static" | "side-effect" | "dynamic" | "require";
@@ -55,15 +55,17 @@ function parseClause(clause: string): Pick<ImportRef, "names" | "namespace"> {
     .map((item) => IDENTIFIER.exec(item)?.[0])
     .filter((name): name is string => name !== undefined);
   const star = /\*\s*(?:as\s+([A-Za-z_$][\w$]*))?/.exec(body);
-  if (star && star[1] === undefined) names.push("*");
+  // `export * as B from` binds no local name: like `export * from`, it hands on every name.
+  const reExport = clause.trimStart().startsWith("export");
+  if (star && (star[1] === undefined || reExport)) names.push("*");
   const rest = body.replace(/\{[^}]*\}/, "").replace(/\*\s*as\s+[\w$]+/, "");
-  const namespace = star?.[1] ?? IDENTIFIER.exec(rest.trim())?.[0];
+  const namespace = reExport ? undefined : (star?.[1] ?? IDENTIFIER.exec(rest.trim())?.[0]);
   return namespace === undefined ? { names } : { names, namespace };
 }
 
 /** Every module reference in a source file, in source order. */
-export function extractImports(source: string): ImportRef[] {
-  const views = lex(source);
+export function extractImports(source: string, options: LexOptions = {}): ImportRef[] {
+  const views = lex(source, options);
   const refs: { index: number; ref: ImportRef }[] = [];
   const add = (index: number, ref: Omit<ImportRef, "line">) =>
     refs.push({ index, ref: { ...ref, line: lineAt(source, index) } });

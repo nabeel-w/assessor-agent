@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import fc from "fast-check";
-import { isWiderThanPrivate, probeSqlite, widePaths } from "#src/index.ts";
+import { isWiderThanPrivate, narrowWidePaths, probeSqlite, widePaths } from "#src/index.ts";
 
 const POSIX = process.platform !== "win32";
 const made: string[] = [];
@@ -62,6 +71,33 @@ describe.if(POSIX)("widePaths", () => {
     expect(await widePaths(root)).toEqual({
       ok: true,
       value: [".", join("engagements", "open.toml")],
+    });
+  });
+});
+
+describe.if(POSIX)("narrowWidePaths (#161)", () => {
+  test("narrows wide folders to 0700 and files to 0600, and leaves links alone", async () => {
+    const root = dataRoot();
+    chmodSync(root, 0o755);
+    mkdirSync(join(root, "engagements"), { mode: 0o750 });
+    const file = join(root, "engagements", "open.toml");
+    writeFileSync(file, "", { mode: 0o644 });
+    const outside = join(dataRoot(), "outside.txt");
+    writeFileSync(outside, "", { mode: 0o644 });
+    symlinkSync(outside, join(root, "link"));
+    expect(await narrowWidePaths(root)).toEqual({ ok: true, value: { narrowed: 3, failed: 0 } });
+    expect(statSync(root).mode & 0o777).toBe(0o700);
+    expect(statSync(join(root, "engagements")).mode & 0o777).toBe(0o700);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(outside).mode & 0o777).toBe(0o644);
+    expect(lstatSync(join(root, "link")).isSymbolicLink()).toBe(true);
+    expect(await widePaths(root)).toEqual({ ok: true, value: [] });
+  });
+
+  test("a missing data root narrows nothing", async () => {
+    expect(await narrowWidePaths(join(dataRoot(), "absent"))).toEqual({
+      ok: true,
+      value: { narrowed: 0, failed: 0 },
     });
   });
 });

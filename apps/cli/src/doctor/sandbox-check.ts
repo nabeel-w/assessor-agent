@@ -14,8 +14,8 @@ const failed = (detail: string): DoctorCheck => ({ name: "sandbox", status: "fai
 
 /**
  * Starts the parse worker the way ingest will and round-trips a synthetic text file through it.
- * The sandbox refuses to run when its memory watchdog cannot read memory on this platform, so a
- * pass also means the watchdog is active.
+ * The sandbox refuses to run when its memory watchdog cannot read memory on this platform, or
+ * when it cannot put the OS limit on the worker's tree, so a pass also means both are active.
  */
 export async function checkSandbox(input: SandboxCheckInput): Promise<DoctorCheck> {
   const result = await parseInSandbox(
@@ -28,6 +28,9 @@ export async function checkSandbox(input: SandboxCheckInput): Promise<DoctorChec
   );
   if (!result.ok && result.error === SANDBOX_ERRORS.watchdog_unavailable) {
     return failed("memory watchdog cannot read process memory");
+  }
+  if (!result.ok && result.error === SANDBOX_ERRORS.containment_unavailable) {
+    return failed("cannot put the OS memory limit on the parse worker");
   }
   if (!result.ok) return failed(`parse worker failed (${result.error.code})`);
   if (result.value.segments[0]?.text !== SAMPLE) return failed("parse worker answered wrongly");

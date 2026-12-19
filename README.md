@@ -34,7 +34,7 @@ Assessor Agent takes on the repetitive, rule-following work deterministically, u
 | `aa search <query>` | Hybrid keyword and semantic search with citations | optional |
 | `aa gaps --rules-only` | Evidence register, coverage gaps, currency, cross-references | no |
 | `aa map` / `aa ask` | Proposed outcomes and answers, every claim cited to a verbatim quote | yes |
-| `aa review` | Keyboard-driven review screen: accept, edit or reject each proposal | no |
+| `aa review` | Keyboard-driven review screen: accept, edit or reject each proposal, with a justification for each edit and reject; `d` records a control's implementation, responsibility, assessment methods and remediation | no |
 | `aa rfi` | RFI log and chase list | no |
 | `aa export --out <path>` | Controls matrix (XLSX) and report drafts (DOCX, Markdown) | no |
 | `aa seal` / `aa audit verify` | Sign the engagement and verify it offline | no |

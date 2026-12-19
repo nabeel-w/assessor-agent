@@ -7,6 +7,10 @@ export type CappedRead =
  * aborts. The stream is cancelled when it goes over the cap, fails or is aborted, so a pending
  * read never outlives the abort (a process that inherited the pipe cannot hold the reader open);
  * this never throws.
+ *
+ * The bytes go into one buffer that grows in place (a resizable ArrayBuffer reserves
+ * `maxBytes` of address space and commits memory only as it grows), so the whole stream is held
+ * once, never as the chunks read plus a combined copy (#86, memory budget).
  */
 export async function readCapped(
   stream: ReadableStream<Uint8Array>,
@@ -15,8 +19,15 @@ export async function readCapped(
 ): Promise<CappedRead> {
   const reader = stream.getReader();
   const cancel = () => reader.cancel().catch(() => undefined);
+  let buffer: ArrayBuffer;
+  try {
+    buffer = new ArrayBuffer(0, { maxByteLength: maxBytes });
+  } catch {
+    await cancel();
+    return { ok: false, reason: "read_failed" };
+  }
   signal?.addEventListener("abort", cancel, { once: true });
-  const chunks: Uint8Array[] = [];
+  const bytes = new Uint8Array(buffer);
   let total = 0;
   try {
     for (;;) {
@@ -27,12 +38,13 @@ export async function readCapped(
       const { done, value } = await reader.read();
       if (signal?.aborted) return { ok: false, reason: "aborted" };
       if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
+      if (total + value.byteLength > maxBytes) {
         await cancel();
         return { ok: false, reason: "over_limit" };
       }
-      chunks.push(value);
+      buffer.resize(total + value.byteLength);
+      bytes.set(value, total);
+      total += value.byteLength;
     }
   } catch {
     await cancel();
@@ -42,11 +54,5 @@ export async function readCapped(
   } finally {
     signal?.removeEventListener("abort", cancel);
   }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { ok: true, bytes };
+  return { ok: true, bytes: new Uint8Array(buffer, 0, total) };
 }

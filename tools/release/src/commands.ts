@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type FileDigest, parseSums, SUMS_FILE } from "@aa/core";
-import { runBuild } from "@aa/tools-build/run";
+import { staysInRealDist } from "@aa/tools-build/paths";
+import { REPO_ROOT, runBuild } from "@aa/tools-build/run";
 import type { Target } from "@aa/tools-build/targets";
 import { EMBEDDED_DATA } from "@aa/tools-checks/embedded-data";
-import { BUNDLE_DOCS, missingFiles } from "#src/bundle.ts";
+import { BUNDLE_DOCS, licenceFiles, missingFiles } from "#src/bundle.ts";
 import { compareSums, describeDiff, isIdentical } from "#src/checksums.ts";
 import type { Command } from "#src/cli-args.ts";
 import {
@@ -36,10 +37,28 @@ export const EXIT_INTERNAL = 3;
 
 const say = (line: string) => process.stdout.write(`${line}\n`);
 
+/**
+ * The absolute path of a release folder, or of a file or folder in it, once checked to stay in the
+ * repo's real dist/ with symbolic links followed: nothing is deleted or written through a link
+ * that leads elsewhere, before the build would refuse it.
+ */
+function inRealDist(path: string): string {
+  if (!staysInRealDist(REPO_ROOT, path)) {
+    throw new ReleaseError(`${path} leads out of dist/ through a symbolic link`);
+  }
+  return fromRoot(path);
+}
+
+/** Writes SHA256SUMS for a release folder, once it and the file are checked to stay in dist/. */
+function writeSumsIn(outDir: string): Promise<FileDigest[]> {
+  inRealDist(join(outDir, SUMS_FILE));
+  return writeSums(inRealDist(outDir));
+}
+
 /** Builds the targets into an emptied release folder with a fixed epoch, time zone and locale. */
 async function build(outDir: string, targets: readonly Target[]): Promise<number> {
   const env = reproducibleEnv(process.env, resolveEpoch(process.env));
-  rmSync(fromRoot(outDir), { recursive: true, force: true });
+  rmSync(inRealDist(outDir), { recursive: true, force: true });
   say(`SOURCE_DATE_EPOCH=${env.SOURCE_DATE_EPOCH}`);
   for (const target of targets) {
     if (!(await runBuild(target, { outDir, env }))) return EXIT_INTERNAL;
@@ -54,7 +73,7 @@ async function reproduce(targets: readonly Target[]): Promise<number> {
     const outDir = `dist/reproduce/${side}`;
     const code = await build(outDir, targets);
     if (code !== 0) return code;
-    sums.push(await writeSums(fromRoot(outDir)));
+    sums.push(await writeSumsIn(outDir));
   }
   return reportComparison(sums[0] ?? [], sums[1] ?? []);
 }
@@ -85,8 +104,9 @@ function inventory() {
 }
 
 async function writeOut(outDir: string, name: string, text: string): Promise<void> {
-  mkdirSync(fromRoot(outDir), { recursive: true });
-  await Bun.write(join(fromRoot(outDir), name), text);
+  const target = inRealDist(join(outDir, name));
+  mkdirSync(dirname(target), { recursive: true });
+  await Bun.write(target, text);
   say(`wrote ${outDir}/${name}`);
 }
 
@@ -100,25 +120,33 @@ function licenceText(spdx: string): string {
 
 /** Copies each shipped package's licence and notice files into a fresh third-party/ folder. */
 async function writeNotices(outDir: string, notices: readonly PackageNotices[]): Promise<void> {
-  rmSync(join(fromRoot(outDir), THIRD_PARTY_DIR), { recursive: true, force: true });
+  rmSync(inRealDist(join(outDir, THIRD_PARTY_DIR)), { recursive: true, force: true });
   const files = notices.flatMap((entry) => entry.files);
   for (const file of files) {
     const bytes = repo.readBytes(file.source);
     if (bytes === undefined) throw new ReleaseError(`cannot read ${file.source}`);
-    await Bun.write(join(fromRoot(outDir), file.target), bytes);
+    await Bun.write(inRealDist(join(outDir, file.target)), bytes);
   }
   say(
     `wrote ${outDir}/${THIRD_PARTY_DIR}/ (${files.length} files from ${notices.length} packages)`,
   );
 }
 
+/** The licence texts and notice files the `licences` step writes for this checkout's bun.lock. */
+function shippedLicenceFiles(): string[] {
+  const { packages } = inventory();
+  return licenceFiles(licenceTextsToShip(packages, EMBEDDED_DATA), packageNotices(repo, packages));
+}
+
 /**
  * Turns a built release folder into the offline bundle: checks that every target's binary, the
- * SBOM and the licence report are there, then adds the guides. `checksums` runs after it.
+ * SBOM, the licence report and the licence texts and notices it names are there, then adds the
+ * guides. `checksums` runs after it.
  */
 async function bundle(outDir: string): Promise<number> {
   const dir = fromRoot(outDir);
-  const missing = existsSync(dir) ? missingFiles(listFiles(dir)) : missingFiles([]);
+  const present = existsSync(dir) ? listFiles(dir) : [];
+  const missing = missingFiles(present, undefined, shippedLicenceFiles());
   for (const path of missing) say(`missing: ${outDir}/${path}`);
   if (missing.length > 0) {
     say("not a complete release folder: run build, sbom and licences into it first");
@@ -177,7 +205,7 @@ export async function run(command: Command): Promise<number> {
     case "bundle":
       return bundle(command.outDir);
     case "checksums": {
-      const digests = await writeSums(fromRoot(command.outDir));
+      const digests = await writeSumsIn(command.outDir);
       say(`wrote ${command.outDir}/${SUMS_FILE} (${digests.length} files)`);
       return 0;
     }

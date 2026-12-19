@@ -33,8 +33,8 @@ describe("buildCrashReport", () => {
     const report = buildCrashReport(plantedError(CANARY), context());
     expect(CrashReport.parse(report)).toEqual(report);
     expect(report).toMatchObject({
-      format: 1,
-      at: AT,
+      format: 2,
+      at: "2026-12-16",
       version: "0.1.0",
       platform: "linux",
       arch: "x64",
@@ -117,6 +117,15 @@ describe("stackFrames", () => {
   test("a frame-shaped line inside the message is never taken as a frame", () => {
     const message = `bad\n    at x (packages/core/src/${CANARY}.ts:1:1)`;
     const error = withStack(message, ["    at y (packages/core/src/ids.ts:2:3)"]);
+    expect(stackFrames(error)).toEqual([{ file: "packages/core/src/ids.ts", line: 2, column: 3 }]);
+  });
+
+  test("a nested error's frame-shaped message line without a source extension is dropped (#119)", () => {
+    const error = withStack("boom", [
+      "    at y (packages/core/src/ids.ts:2:3)",
+      "Caused by: Error: wrapped",
+      "    at node_modules/x/AcmeCorp-report:1:1",
+    ]);
     expect(stackFrames(error)).toEqual([{ file: "packages/core/src/ids.ts", line: 2, column: 3 }]);
   });
 

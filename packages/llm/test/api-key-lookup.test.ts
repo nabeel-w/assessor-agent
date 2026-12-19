@@ -16,6 +16,7 @@ import {
   storeApiKey,
 } from "#src/api-key-lookup.ts";
 import { PROVIDER_HOSTS } from "#src/provider-hosts.ts";
+import { PROVIDER_REGISTRY } from "#src/provider-registry.ts";
 
 /** Synthetic keys; they must never appear anywhere but `reveal()`. */
 const PLANTED = "sk-test-PLANTED-a1t1-0000";
@@ -75,7 +76,11 @@ describe("apiKeyEntryName", () => {
   });
 
   test("any DNS name, IDN included, with any port fits the entry-name rule and decodes", () => {
-    const label = fc.stringMatching(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
+    // A random label that starts `xn--` is punycode that rarely decodes (`xn--0`), and the URL
+    // parser refuses it; real punycode labels come from `idn`.
+    const label = fc
+      .stringMatching(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/)
+      .filter((text) => !text.startsWith("xn--"));
     const idn = fc.constantFrom("bücher", "münchen", "пример", "例え", "xn--bcher-kva");
     fc.assert(
       fc.property(
@@ -99,11 +104,14 @@ describe("apiKeyEntryName", () => {
     });
   });
 
-  test("a provider id with a registered host is refused for any other origin", () => {
+  test("a provider id with a pinned base URL is refused for any other URL (#114)", () => {
     for (const [provider, host] of Object.entries(PROVIDER_HOSTS)) {
       const id = provider as ModelProvider;
-      expect(apiKeyEntryName(endpoint(id, `https://${host}/v1`)).ok).toBe(true);
+      const { base } = PROVIDER_REGISTRY[id];
+      if (base.kind !== "pinned") throw new Error(`${id} has no pinned base URL`);
+      expect(apiKeyEntryName(endpoint(id, base.url)).ok).toBe(true);
       for (const url of [
+        `https://${host}/other-path/v1`,
         "https://gateway.example/v1",
         `http://${host}/v1`,
         `https://${host}:8443/v1`,

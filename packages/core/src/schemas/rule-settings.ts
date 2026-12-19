@@ -3,7 +3,7 @@ import { plaintextAtRest } from "#src/at-rest.ts";
 import { EngagementId, RuleSettingsId } from "#src/ids.ts";
 import { Proposal } from "#src/schemas/agent.ts";
 import { RuleId } from "#src/schemas/assessment.ts";
-import { ExpectedDocument, PlainDate } from "#src/schemas/eval-labels.ts";
+import { ExpectedDocument } from "#src/schemas/eval-labels.ts";
 import {
   GapRequestRow,
   HouseStyle,
@@ -13,7 +13,7 @@ import {
 } from "#src/schemas/fieldwork.ts";
 import { IsmId } from "#src/schemas/ism.ts";
 import { LintRuleSet } from "#src/schemas/matrix-lint.ts";
-import { Count } from "#src/schemas/records.ts";
+import { Count, PlainDate } from "#src/schemas/records.ts";
 import { EngineLogRow, EngineRecord, RuleFinding, RuleSetting } from "#src/schemas/rules.ts";
 import { ConfirmedColumnMapping } from "#src/schemas/rules-annex.ts";
 
@@ -75,6 +75,8 @@ export const RuleOutputJson = z.strictObject({
   title: z.string().min(1),
   engine: EngineRecord,
   skippedFor: RuleSetting.optional(),
+  /** The rule threw; it has no rows or findings (#134). */
+  failed: z.literal(true).optional(),
   findings: z.array(RuleFinding),
   rows: z.array(z.unknown()),
 });

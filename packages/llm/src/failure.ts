@@ -71,12 +71,29 @@ export const REPLY_OFF_SCHEMA = aaError(
 );
 
 /**
+ * HTTP 400: the server refused the request itself. The client asks once more with the schema as
+ * a JSON-only instruction when the refused request carried `response_format: json_schema`
+ * (#120), since a server marked as honouring it may still not.
+ */
+export const REQUEST_REFUSED = aaError(
+  "INTERNAL_MODEL_UNAVAILABLE",
+  "The model server refused the request (HTTP 400)",
+);
+/** HTTP 400 with `json_schema`, then again with the schema as an instruction. */
+export const SCHEMA_REQUEST_REFUSED = aaError(
+  "INTERNAL_MODEL_UNAVAILABLE",
+  "The model server refused the request (HTTP 400), both with response_format json_schema and with the schema as a JSON-only instruction; check the model name and the server's request options",
+);
+
+/**
  * What an HTTP error status means, as hosted providers use it on their OpenAI-compatible
- * endpoints: 401 and 403 are a key the provider refused (the assessor fixes the key), 404 a model
- * or path it does not serve (the assessor fixes the model name), 429 a rate limit or spent quota,
- * and anything else the server's own failure. Only 5xx is retried (BUILD-SPEC).
+ * endpoints: 400 a request the server refused, 401 and 403 a key the provider refused (the
+ * assessor fixes the key), 404 a model or path it does not serve (the assessor fixes the model
+ * name), 429 a rate limit or spent quota, and anything else the server's own failure. Only 5xx is
+ * retried (BUILD-SPEC).
  */
 function httpError(status: number): AaError {
+  if (status === 400) return REQUEST_REFUSED;
   if (status === 401 || status === 403) {
     return aaError(
       "USER_INVALID_ARGUMENT",

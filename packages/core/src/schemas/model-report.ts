@@ -22,14 +22,31 @@ export const ModelConfigReport = z.strictObject({
 });
 export type ModelConfigReport = z.infer<typeof ModelConfigReport>;
 
-/** `aa model test --json`: one tiny synthetic prompt to the chat model. */
+/**
+ * `aa model test --json`: one tiny synthetic call to the chat model (a prompt) or the embeddings
+ * model (one text to embed, #122).
+ */
 export const ModelTestReport = z.strictObject({
   engagementId: EngagementId,
+  role: ModelRole,
   provider: ModelProvider,
   host: z.string(),
   model: ModelName,
   /** The model id the server reported, or null when it named none. */
   serverModel: z.string().nullable(),
   latencyMs: z.int().nonnegative(),
+  /** The embeddings model's vector length; null for the chat model. */
+  dimensions: z.int().positive().nullable(),
 });
 export type ModelTestReport = z.infer<typeof ModelTestReport>;
+
+/** `aa model forget-key --json` (#128): the role whose keychain API key was asked to go. */
+export const ModelKeyForgetReport = z.strictObject({
+  engagementId: EngagementId,
+  role: ModelRole,
+  provider: ModelProvider,
+  host: z.string(),
+  /** False when the keychain held no key for that provider and endpoint. */
+  removed: z.boolean(),
+});
+export type ModelKeyForgetReport = z.infer<typeof ModelKeyForgetReport>;

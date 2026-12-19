@@ -4,6 +4,7 @@ import { completion, type MockModelServer, mockModelServer } from "@aa/llm/testi
 import { renderDoctorText } from "#src/doctor/render.ts";
 import { computeDoctorReport } from "#src/doctor/report.ts";
 import {
+  auditTrail,
   engagementFolders,
   jsonErrorCode,
   NAME,
@@ -130,6 +131,11 @@ describe("aa doctor --engagement (A1-T4)", () => {
     const offline = await world.run(["doctor", "--engagement", id, "--offline", "--json"]);
     expect(JSON.parse(offline.stdout).checks.at(-1).status).toBe("skipped");
     expect(server.requests).toHaveLength(1);
+    // The online probe is on the record (#161); the offline run probed nothing.
+    const probes = (await auditTrail(world, id)).filter((e) => e.action === "endpoint.probed");
+    expect(probes.map((e) => [e.actor, e.payload])).toEqual([
+      ["assessor", { host: `127.0.0.1:${server.port}`, answered: true, status: 500, tls: false }],
+    ]);
   });
 
   test("an unknown engagement is reported before any check runs", async () => {

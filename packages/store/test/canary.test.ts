@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import {
   ChunkId,
+  ControlDetailsId,
   DecisionId,
   EvidenceFileId,
   type MemoryItem,
@@ -20,6 +21,7 @@ import { sha256Of } from "@aa/crypto";
 import { AUDIT_TABLE } from "#src/audit.ts";
 import {
   CHUNKS_TABLE,
+  CONTROL_DETAILS_TABLE,
   DECISIONS_TABLE,
   ENGAGEMENT_TABLE,
   EVIDENCE_FILES_TABLE,
@@ -123,6 +125,17 @@ const CANARY = {
    */
   proposalId: "the planted proposal's id",
   assessor: "CANARY-assessor-name-Jo-Bloggs-58ae",
+  /**
+   * An assessor's control details (#172, #173): its control, assessor and time as above. Its
+   * responsibility and methods are closed sets, too short to scan for.
+   */
+  implementation: "CANARY-implementation-mfa-on-vpn-7c2b",
+  responsibility: "Shared",
+  provider: "CANARY-provider-Acme-Cloud-41d9",
+  methods: "Examine",
+  businessDecision: "CANARY-business-decision-legacy-app-6e0f",
+  remediation: "CANARY-remediation-patch-monthly-93ab",
+  remediationDue: "2045-09-17",
 } as const;
 const UNSCANNED: ReadonlySet<string> = new Set([
   "label",
@@ -134,6 +147,8 @@ const UNSCANNED: ReadonlySet<string> = new Set([
   "evidenceQuality",
   "tools",
   "proposalId",
+  "responsibility",
+  "methods",
 ]);
 const CANARIES = Object.entries(CANARY)
   .filter(([field]) => !UNSCANNED.has(field))
@@ -244,6 +259,20 @@ async function plantedStore() {
   const decision = { id: DecisionId.generate(), proposalId: proposal.id, ismId, outcome };
   const decided = { ...decision, action: "reject" as const, rationale, assessor, at: decidedAt };
   unwrap(await store.insert(DECISIONS_TABLE, decided));
+  const details = {
+    id: ControlDetailsId.generate(),
+    ismId,
+    implementation: CANARY.implementation,
+    responsibility: CANARY.responsibility,
+    provider: CANARY.provider,
+    methods: [CANARY.methods],
+    businessDecision: CANARY.businessDecision,
+    remediation: CANARY.remediation,
+    remediationDue: CANARY.remediationDue,
+    assessor,
+    at: decidedAt,
+  };
+  unwrap(await store.insert(CONTROL_DETAILS_TABLE, details));
   unwrap(await store.writeEvidence(evidence.blobId, bytesSource(body(CANARY.evidence))));
   const temp = store.tempFile();
   unwrap(await temp.write(bytesSource(body(CANARY.temp))));
@@ -267,6 +296,7 @@ async function plantedStore() {
     rfi,
     proposal,
     decided,
+    details,
   };
   return { store, temp, rows };
 }
@@ -294,6 +324,7 @@ describe("canary scan of the engagement folder", () => {
     expect(unwrap(await store.get(MEMORY_ITEMS_TABLE, rows.memory.id))).toEqual(rows.memory);
     expect(unwrap(await store.get(PROPOSALS_TABLE, rows.proposal.id))).toEqual(rows.proposal);
     expect(unwrap(await store.get(DECISIONS_TABLE, rows.decided.id))).toEqual(rows.decided);
+    expect(unwrap(await store.get(CONTROL_DETAILS_TABLE, rows.details.id))).toEqual(rows.details);
     const evidence = collectingSink();
     unwrap(await store.readEvidence(rows.evidence, evidence.sink));
     expect(evidence.bytes().equals(body(CANARY.evidence))).toBe(true);

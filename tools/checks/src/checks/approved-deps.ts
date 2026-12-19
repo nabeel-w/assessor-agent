@@ -14,6 +14,13 @@ const COMMANDER = "commander";
 const COMMANDER_TYPINGS = "@commander-js/extra-typings";
 const WORKSPACE_REF = "workspace:*";
 
+/**
+ * Fields that change what an install resolves or patch what it unpacks, past every pinned
+ * version: Bun reads `overrides` and `resolutions` from the root, and `patchedDependencies`
+ * rewrites a package's files. None may appear in any package.json.
+ */
+const RESOLUTION_FIELDS = ["overrides", "resolutions", "patchedDependencies"] as const;
+
 const violation = (file: string, rule: string, message: string): Violation => ({
   file,
   line: 0,
@@ -94,6 +101,17 @@ export function checkApprovedDeps(repo: Repo): CheckReport {
       if (found) violations.push(found);
     }
     violations.push(...commanderViolations(manifest));
+    for (const field of RESOLUTION_FIELDS) {
+      if (field in manifest.data) {
+        violations.push(
+          violation(
+            manifest.path,
+            "approved-deps/resolution",
+            `${field} is not allowed: it changes what an install resolves past the approved versions`,
+          ),
+        );
+      }
+    }
   }
   const root = manifests.find((m) => m.path === "package.json");
   if (root?.data) violations.push(...rootViolations(root));

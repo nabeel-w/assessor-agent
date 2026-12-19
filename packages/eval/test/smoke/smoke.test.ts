@@ -51,14 +51,19 @@ describe("evaluation smoke run with the stub model", () => {
     expect(controls?.failed.hits).toBe(0);
   });
 
-  test("every citation is precise; only quotes the stub could not find are unrecalled", () => {
-    const cited = [...stubAnswers(pack, scope).values()].flatMap((a) =>
-      a.draft.citations.filter((c) => c.chunkId !== "no-such-chunk"),
-    );
+  test("every real citation is precise, a made-up one counts against precision (#144), and only quotes the stub could not find are unrecalled", () => {
+    const citations = [...stubAnswers(pack, scope).values()].flatMap((a) => a.draft.citations);
+    const cited = citations.filter((c) => c.chunkId !== "no-such-chunk");
+    const madeUp = citations.length - cited.length;
+    expect(madeUp).toBeGreaterThan(0);
     const labelled = pack.labels.controls
       .filter((label) => scope.includes(label.ismId))
       .flatMap((label) => label.evidence);
-    expect(report.controls?.citationPrecision).toMatchObject({ hits: cited.length, value: 1 });
+    expect(report.controls?.unresolvedCitations).toBe(madeUp);
+    expect(report.controls?.citationPrecision).toMatchObject({
+      hits: cited.length,
+      total: cited.length + madeUp,
+    });
     expect(report.controls?.citationRecall).toMatchObject({
       hits: cited.length,
       total: labelled.length,

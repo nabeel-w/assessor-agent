@@ -9,12 +9,13 @@
 | Prompt versions | propose 1.0.0 | propose 1.1.0, repair 1.0.0 |
 | Started | 2026-12-16T01:00:00Z | 2026-12-16T02:00:00Z |
 
-**Release gate: passed.** Head is no worse than base on the false "Effective" rate and citation precision.
+**Release gate: passed.** Head is no worse than base on the false "Effective" rate and citation precision. This verdict does not bind: both runs must be scored on the same signed-off labels and control scope.
 
 | Metric | Base | Head | Change | Verdict |
 |---|---|---|---|---|
 | Outcome agreement | 81.0% | 95.2% | +14.3 pp | better |
 | False "Effective" rate | 20.0% | 10.0% | -10.0 pp | better |
+| False "Effective" rate (PRD target) | 4.8% | 4.8% | ±0.0 pp | same |
 | Citation precision | 97.0% | 100.0% | +3.0 pp | better |
 | Citation recall | 78.0% | 100.0% | +22.0 pp | better |
 | Gap recall (controls) | 55.6% | 88.9% | +33.3 pp | better |
@@ -24,7 +25,7 @@
 | Left for the assessor | 4.8% | 4.8% | ±0.0 pp | same |
 | Time per control, median | 8676 ms | 6352 ms | -2324 ms | better |
 | Time per control, 95th percentile | 12271 ms | 8757 ms | -3514 ms | better |
-| Peak memory per control, highest | 217.0 MiB | 217.0 MiB | ±0.0 MiB | same |
+| Peak memory of the run | 217.0 MiB | 217.0 MiB | ±0.0 MiB | same |
 
 ## Controls that came right
 

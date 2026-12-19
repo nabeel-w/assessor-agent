@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { dirname } from "node:path";
 import {
+  commandOutput,
   parseProcStatusRss,
   parsePsRss,
   parseTasklistRss,
@@ -29,6 +31,15 @@ describe("RSS parsing", () => {
     await child.exited;
     expect(await probe(child.pid)).toBeUndefined();
     expect(await platformRssProbe("aix")(process.pid)).toBeUndefined();
+  });
+
+  test("a system tool that does not answer by its deadline is killed and gives nothing", async () => {
+    const started = performance.now();
+    const hung = [process.execPath, "-e", "console.log(1); setTimeout(() => {}, 20000)"];
+    expect(await commandOutput(hung, dirname(process.execPath), 200)).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(5_000);
+    const quick = [process.execPath, "-e", "console.log(42)"];
+    expect(await commandOutput(quick, dirname(process.execPath))).toBe("42\n");
   });
 
   test("finds tasklist under SystemRoot, never on PATH", () => {

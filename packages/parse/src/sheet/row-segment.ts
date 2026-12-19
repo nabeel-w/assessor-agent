@@ -35,16 +35,25 @@ function rowRange(row: number, firstCol: number, lastCol: number): string | unde
 }
 
 /**
- * One spreadsheet row as a segment: the cells from its first to its last with text, joined with
- * tabs (an empty cell in between stays an empty field, so columns line up), with that range in
+ * How many empty cells before a row's first text are kept as empty fields. A sheet stores only the
+ * cells it has, so a row whose one cell is far to the right would otherwise turn a few bytes into
+ * thousands of tabs; a row that starts further right starts at its first cell, as its range says.
+ */
+export const LEADING_GAP_MAX = 64;
+
+/**
+ * One spreadsheet row as a segment: the cells from column A (or, past `LEADING_GAP_MAX` empty
+ * cells, from its first with text) to its last with text, joined with tabs. An empty cell, leading
+ * or in between, stays an empty field, so a row lines up with its header (#141). That range is in
  * A1 notation. `row` is 0-based and `cells[col]` is the text of 0-based column `col`, "" when the
  * cell is empty; a row with no text gives undefined.
  */
 export function rowSegment(row: number, cells: readonly string[]): ParsedSegment | undefined {
-  const first = cells.findIndex((text) => text !== "");
-  if (first < 0) return undefined;
   const last = cells.findLastIndex((text) => text !== "");
-  const segment: ParsedSegment = { text: cells.slice(first, last + 1).join("\t") };
-  const cellRange = rowRange(row, first, last);
+  if (last < 0) return undefined;
+  const first = cells.findIndex((text) => text !== "");
+  const start = first > LEADING_GAP_MAX ? first : 0;
+  const segment: ParsedSegment = { text: cells.slice(start, last + 1).join("\t") };
+  const cellRange = rowRange(row, start, last);
   return cellRange === undefined ? segment : { ...segment, cellRange };
 }

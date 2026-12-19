@@ -1,7 +1,14 @@
 import type { EngineRecord, RuleFinding, RuleSetting } from "@aa/core";
-import { type RuleOutput, type Table, tableOf } from "#src/rule.ts";
+import { type Cell, type RuleOutput, type Table, tableOf } from "#src/rule.ts";
+import { maskSecrets } from "#src/sensitive.ts";
 
 /** What the Markdown and XLSX views share: the engine line and the findings table. */
+
+/**
+ * A cell as both views print it: text with any secret in it masked, so no view (nor the export
+ * made from it) repeats a password or key a redaction finding quotes (FR-49, #141).
+ */
+export const viewCell = (cell: Cell): Cell => (typeof cell === "string" ? maskSecrets(cell) : cell);
 
 /** The engine as one line of text: `rules FR-40 v1`, or the model and its prompt version. */
 export const engineText = (engine: EngineRecord): string =>
@@ -34,8 +41,13 @@ export const RULE_SETTING_TEXT: Readonly<Record<RuleSetting, string>> = {
   justifications: "the justification requests",
 };
 
-/** The line a skipped output carries in both views; undefined for one that ran. */
-export const skippedText = (output: RuleOutput): string | undefined =>
-  output.skippedFor === undefined
+/** The line a failed rule's output carries in every view. */
+export const FAILED_TEXT = "Failed: the rule stopped unexpectedly, so it gave no rows or findings.";
+
+/** The line a skipped or failed output carries in both views; undefined for one that ran. */
+export const skippedText = (output: RuleOutput): string | undefined => {
+  if (output.failed === true) return FAILED_TEXT;
+  return output.skippedFor === undefined
     ? undefined
     : `Skipped: not run without ${RULE_SETTING_TEXT[output.skippedFor]}.`;
+};

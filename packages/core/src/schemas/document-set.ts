@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PlainDate } from "#src/schemas/eval-labels.ts";
+import { PlainDate } from "#src/schemas/records.ts";
 
 /**
  * One row of the document set and currency check (FR-41, PRD tasks 2 and 7): a governance

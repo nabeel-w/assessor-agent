@@ -116,7 +116,10 @@ export function registerMemory(program: Command, deps: CommandDeps): void {
   engagementCommand(memory, "search", "search memory by keyword and meaning")
     .argument("<query...>", 'words to find; "quoted words" must appear together')
     .option("--limit <n>", `how many hits to show, 1 to ${MAX_SEARCH_HITS}`, parseLimit, 10)
-    .option("--any", "find items with any of the words, not all of them")
+    .option(
+      "--any",
+      "keyword matches need any of the words, not all (a hybrid search also ranks items by meaning)",
+    )
     .option("--keyword-only", "search by keyword alone, without the embedding model")
     .option("--kind <kind>", "only items of this kind", parseKindFilter)
     .action(async (words, options) => {

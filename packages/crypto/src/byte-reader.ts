@@ -2,11 +2,18 @@ import { zeroise } from "#src/zeroise.ts";
 
 const EMPTY = new Uint8Array(0);
 
+/** An error the source threw, kept apart from programmer errors in the code that reads it. */
+export class SourceError extends Error {
+  constructor(cause: unknown) {
+    super("The byte source failed", { cause });
+  }
+}
+
 /**
  * Reads exact-size blocks from a source that yields byte pieces of any size, such as a
  * `ReadableStream` or `Bun.file(path).stream()`. It holds at most one source piece, so memory
  * stays bounded by the block size plus the source's own piece size. Errors from the source are
- * thrown to the caller.
+ * thrown to the caller as `SourceError`.
  */
 export class ByteReader {
   readonly #iterator: AsyncIterator<Uint8Array>;
@@ -17,10 +24,18 @@ export class ByteReader {
     this.#iterator = source[Symbol.asyncIterator]();
   }
 
+  async #pull(): Promise<IteratorResult<Uint8Array>> {
+    try {
+      return await this.#iterator.next();
+    } catch (cause) {
+      throw new SourceError(cause);
+    }
+  }
+
   /** Pulls pieces until one has bytes or the source ends; true when bytes are pending. */
   async #fill(): Promise<boolean> {
     while (this.#pending.byteLength === 0 && !this.#done) {
-      const next = await this.#iterator.next();
+      const next = await this.#pull();
       if (next.done) this.#done = true;
       else this.#pending = next.value;
     }

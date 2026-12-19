@@ -1,4 +1,5 @@
 import { type BannedPattern, nodeModule, scanBanned, valueUse } from "#src/banned.ts";
+import { inParameterScope } from "#src/params.ts";
 import type { Repo } from "#src/repo.ts";
 import type { CheckReport } from "#src/types.ts";
 
@@ -30,6 +31,20 @@ const NETWORK_BUN_APIS = [
 ];
 
 /**
+ * Files that hand `Bun` itself to a helper on purpose: the parse child's network refusal, which
+ * pins each refused API, and the tests that probe it and that check Bun.main cannot steer a thread.
+ */
+const BUN_PROBES = [
+  "packages/core/src/offline.ts",
+  "packages/core/test/support/network-probe.ts",
+  "packages/core/test/support/offline-probe.ts",
+  "packages/parse/test/ocr-script.test.ts",
+];
+
+/** Globals that open connections, other than fetch. */
+const SOCKET_GLOBALS = ["WebSocket", "XMLHttpRequest", "EventSource"];
+
+/**
  * Network bans apply to every code file of every workspace except packages/llm, tests
  * included, so CI never reaches the network.
  */
@@ -37,21 +52,29 @@ export const NETWORK_PATTERNS: readonly BannedPattern[] = [
   outsideLlm({
     rule: "network/fetch",
     message: "fetch is only allowed in packages/llm",
-    token: new RegExp(
-      `${valueUse("fetch")}|\\b(?:globalThis|window|self)\\s*\\??\\.\\s*fetch\\b`,
-      "g",
-    ),
+    // `typeof fetch` reads a type, and `({ fetch }) => …` names a parameter: neither calls it.
+    token: new RegExp(String.raw`(?<!\btypeof\s+)(?:${valueUse("fetch")})`, "g"),
+    tokenExcept: inParameterScope,
+    hostApi: { globalThis: ["fetch"] },
   }),
   outsideLlm({
     rule: "network/socket-api",
     message: "WebSocket, XMLHttpRequest and EventSource are only allowed in packages/llm",
-    token: /\b(?:WebSocket|XMLHttpRequest|EventSource)\b/g,
+    token: new RegExp(`\\b(?:${SOCKET_GLOBALS.join("|")})\\b`, "g"),
+    hostApi: { globalThis: SOCKET_GLOBALS },
   }),
   outsideLlm({
     rule: "network/bun-api",
     message: `Bun's network APIs (${NETWORK_BUN_APIS.join(", ")}) are only allowed in packages/llm`,
-    bunApi: NETWORK_BUN_APIS,
+    hostApi: { Bun: NETWORK_BUN_APIS },
   }),
+  {
+    rule: "network/bun-api",
+    message:
+      "outside packages/llm, Bun may only be used by naming a property: an alias, a spread or passing Bun on hides whether a network API is reached",
+    exempt: [NETWORK_WORKSPACE, ...BUN_PROBES],
+    hostEscape: ["Bun"],
+  },
   outsideLlm({
     rule: "network/module",
     message:

@@ -34,7 +34,7 @@ function groupsBy(
   }
   return [...groups.values()]
     .filter((group) => group.length > 1)
-    .map((group) => group.sort((a, b) => originalFirst(pathOf(a), pathOf(b))));
+    .map((group) => group.sort(originalFirst));
 }
 
 /** Copy path to original path: exact copies first, then the same text in another file. */

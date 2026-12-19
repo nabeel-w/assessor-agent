@@ -79,6 +79,7 @@ export { columnOf, type TextTable, textTables } from "#src/text-tables.ts";
 export { toMarkdown } from "#src/views/markdown.ts";
 export {
   engineText,
+  FAILED_TEXT,
   findingsTable,
   RULE_SETTING_TEXT,
   skippedText,

@@ -63,7 +63,7 @@ Six targets, all first class. A feature is not done until it passes on all six.
 - Bun version pinned in `.bun-version` and `package.json` `engines` (at least 1.4.4). Upgrades are their own pull request with a full six-platform run.
 - Build command per target: `bun build apps/cli/src/main.ts --compile --target=<target> --format=esm --minify --sourcemap=linked --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile dist/<target>/aa`. The two `no-compile-autoload` flags are mandatory, so a stray `.env` or `bunfig.toml` in an evidence folder cannot change behaviour. Since P2-T5 (#77) `tools/build` runs the same options through `Bun.build` in process, adding the OCR worker thread's script as a second entrypoint (`ocr-worker.js` next to the entry) and a plugin that compiles in tesseract.js-core's inlined-WASM builds (one SIMD, one plain). It is the one build runner: `bun run build:*` call it in process, and `tools/release` runs it in a child process with its own output folder and reproducible environment. The build sets `root` to the repo root and defines `import.meta.url`, `import.meta.dir` and the other module-location globals (and CommonJS `__filename`/`__dirname`) to the binary's embedded root, so no build-machine path is compiled in and two checkouts in different folders build identical binaries; product code must not depend on its own source path. The owner's decision on #77 (2026-12-16) adds three rules: the output is ESM (`--format=esm`), because the default CommonJS bytecode output rejects the top-level await in Ink and yoga-layout; a plugin compiles Ink's own DevTools module (`ink/build/devtools.js`, which Ink's reconciler imports only with `DEV=true` and when `react-devtools-core` resolves, and which imports that optional peer, never installed, and a check that dials `localhost:8097`) in as an empty module, so neither Ink's DevTools hook nor React DevTools is in the binary and `DEV=true` connects nowhere (PR #105 review B1); and a darwin-x64 binary cross-compiled by Bun, which keeps Bun's own Developer ID signature that no longer matches (so the keychain refuses `Bun.secrets`), is re-signed ad hoc (`codesign --force --sign -`) wherever it runs unsigned: in CI's macOS smoke test, and by `tools/build` for a dev build into `dist/` (on a Mac; elsewhere it prints the command). The release tool's builds stay as compiled, so they reproduce on any host; shipped darwin binaries get their Developer ID signature in the release workflow. `tools/build` writes only to `dist/` or a folder under it, and refuses an output folder that a symbolic link sends out of the real `dist/`.
 - Do not use Bun's experimental `--aot` mode; it cannot cross-compile.
-- **No native addons (****`.node`**** files) and no ****`bun:ffi`**** in product code.** They break cross-compiling or need per-platform shared libraries. The only exception is the optional OS memory-limit helper described in the Security section, and only after a separate decision.
+- **No native addons (****`.node`**** files) and no ****`bun:ffi`**** in product code.** They break cross-compiling or need per-platform shared libraries. The only exception is the Windows Job Object helper described in the Security section (`packages/sandbox/src/job-object.ts`, decision 0007), the one file `check:location` lets use `bun:ffi`.
 - Embedded assets (ISM OSCAL snapshot, OCR language data, report templates) are added with `with { type: "file" }` imports and read through one `assets` module.
 - Paths: always `node:path` and `os.homedir()`; never hard-code `/` or `\\`. Default data root: `$XDG_DATA_HOME/assessor-agent` on Linux, `~/Library/Application Support/Assessor Agent` on macOS, `%LOCALAPPDATA%\\Assessor Agent` on Windows, overridable with `--data-dir` or `AA_DATA_DIR`.
 - File permissions: create engagement folders with mode `0700` and files `0600` on Linux and macOS; on Windows rely on the user profile ACL and refuse to create engagements on network shares unless `--allow-network-share` is passed.
@@ -228,6 +228,8 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
 
 **What is plaintext on disk** (the complete list): engagement id, creation time, format versions, ISM version, classification level, model endpoint host, model provider id and the name of the API-key environment variable if one was given (Amendment A1; never the key), Argon2 parameters and salt, wrapped keys, the audit chain head hash, each audit entry's id, sequence number and previous-entry hash, and the other fields of `audit/seal.json` (format version, engagement id, entry count, signing time, public key and signature). Nothing else. The audit fields are in clear so that `aa audit verify` can check the chain and the signed head with no key, by hashing every entry's stored row, sealed columns included; an entry's time, actor, action and payload are encrypted (Amendment A2). The seal's entry count and signing time show how many entries there are and when the last was written; the product owner accepted that (Amendment A2).
 
+**What is plaintext outside engagements** (the complete list): the crash reports in `<data-root>/crash-reports/` (P7-T3, #119), each built field by field from closed sets with no client data by construction (`CrashReport` in `packages/core`). A report keeps the `aa` command name, which helps support, and only the UTC day of the crash, not its time; its file name (`crash-<day>-<n>.json`) and file times say no more. At most 20 are kept, the oldest removed first. They are not engagement data, so `aa destroy` leaves them.
+
 **Runtime rules**
 
 - SQLite runs with `journal_mode=WAL`, `secure_delete=ON`, `temp_store=MEMORY`, foreign keys on, strict tables. The canary test scans `-wal` and `-shm` files too.
@@ -245,13 +247,13 @@ On headless Linux, where `Bun.secrets` has no keychain, the KEK wrap is skipped 
   - *Note on the ratio grace (P2-T4, for the security owner to sign off):* the 100:1 ratio holds for each archive entry and for the whole parsed file, meaning everything inflated or decoded at every nesting level and from every attachment, measured against the file's own bytes. One grace of 100 KiB per parsed file (after Apache POI's `GRACE_ENTRY_SIZE`) lets tiny, repetitive files through, such as a sheet of blank cells. It is added once to the whole-file bound, and it is the only pool that entries above their own 100:1 draw their excess from, so it never multiplies with entries, archives or nesting: a file can never expand past 100 × its size + 100 KiB. Zip-based documents (DOCX, XLSX, PPTX) pass the same zip checks, with every part's real size measured, and their leaf parser is then given only a canonical copy rebuilt from the records that were checked (fresh local headers and directory, no extra fields, no data descriptors, no comment, never larger than the file), so the leaf's zip reader cannot find a directory, header or size the checks did not read. Layouts no honest writer produces (bytes between the directory and its end record, an end-record signature after the one used, two Zip64 fields in one record, local headers that disagree with their central record, a data-descriptor entry that claims no data) are refused outright. The limits cap bytes inflated, not text returned; P2-T6 should budget total segment text per file below the sandbox's 256 MiB output frame (see #89).
 - OCR limits per image (P2-T5): 20 million pixels and 16,384 pixels a side, read from the image's own header before anything decodes it, and 30 seconds of OCR. They bound one image, not the file's expansion: an image inside a zip or an email that breaks one is recorded as a `failed` entry and the files beside it are still read; an image parsed as the top file breaks a parse limit.
 - The parent validates every child response against its zod schema and drops anything that does not match.
-- OS-level limits (rlimit on Linux and macOS, a Job Object on Windows) through a small FFI helper are a later, separately approved step; until then the watchdog is the limit.
+- OS-level limits (#85, decision 0007): the child starts under `RLIMIT_DATA` (16 GiB, of which Bun reserves up to about 6 GiB as address space at start), set by `/bin/sh` before it execs the worker, on Linux (macOS gets none, since its shell refuses `ulimit -d` and its kernel does not apply the limit to `mmap`, so there the watchdog stays the limit); on Windows it is put in a Job Object, through a small FFI helper (`packages/sandbox/src/job-object.ts`), that kills its whole tree when closed and caps the tree's committed memory at 2 GiB. A parse whose limit cannot be set is refused.
 
 **Prompt-injection controls**: evidence text is always wrapped as quoted data in prompts; tools are read-only; the model can only propose, never set outcomes; guards check that every cited quote exists in the cited span; a screening pass flags instruction-like text in evidence for the assessor.
 
 ## Local index, memory and embedding store
 
-Everything the agent knows about an engagement lives in one encrypted SQLite file. There is no vector database server and no background indexer. The index is built during `aa ingest` and updated incrementally.
+Everything the agent knows about an engagement lives in one encrypted SQLite file. There is no vector database server and no background indexer. The keyword index is built during `aa ingest` and the vectors at the next `aa search` (or `aa index rebuild`), both updated incrementally, so ingest needs no model and an unreachable model never fails it (decision 0008, issue #133).
 
 **What gets indexed**
 
@@ -267,7 +269,7 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 1. Normalise the query: Unicode NFKC, lowercase, keep ISM ids (`ISM-1234`), acronyms and version numbers as single tokens.
 2. Keyword leg: blind each token with the index key, run FTS5 `MATCH` with bm25 ranking, top 100. Phrases and span positions are checked in the decrypted chunks, since the index holds no positions.
 3. Vector leg: embed the query (with the instruction prefix the embedding model expects), score the in-memory 1-bit codes by Hamming distance, take the top 1,000, decrypt only the needed int8 shards, rescore exactly, top 100.
-4. Fuse with reciprocal rank fusion (k = 60), apply filters (file, date, control family, memory only), return top k with span positions.
+4. Apply the filters (file, date, control family, memory only) to both legs, fuse with reciprocal rank fusion (k = 60), return top k with span positions. Filtering before fusion keeps a filtered search at k hits when the filtered set holds enough (issue #133).
 5. When no embedding endpoint is configured, run the keyword leg alone and say so in the output.
 
 **Vector store (****`packages/vector`****)**
@@ -275,7 +277,8 @@ Everything the agent knows about an engagement lives in one encrypted SQLite fil
 - Embedding model: Qwen3-Embedding-0.6B through the model server's `/v1/embeddings`, truncated to 512 dimensions (the model supports shortening), L2-normalised, quantised to int8.
 - Storage: shards of 4,096 vectors, each an encrypted blob in the `vector_shards` table, plus encrypted sign-bit codes. 200,000 chunks take about 100 MB of int8 data on disk and about 13 MB of sign codes in memory.
 - The index header records embedding model id, dimensions, quantisation and the endpoint's reported model name. If they change, search refuses vector mode and `aa index rebuild` re-embeds.
-- Embedding runs in batches of 64 with back-pressure; ingest never holds more than one batch of plaintext in memory.
+- Embedding runs in batches of 64 with back-pressure; the sync never holds more than one batch of plaintext in memory. When the model fails part way, the batches stored stay, the search reports how many and runs keyword only.
+- A deleted chunk's vector stays in its shard, skipped at search time, until `aa index rebuild` (decision 0008).
 - No approximate graph index in version 1. Brute force over quantised vectors measured at about 110 ms for 200,000 vectors on one core, which is fast enough. Add a graph index only if a real engagement exceeds 500,000 chunks.
 
 **Engagement memory (****`packages/memory`****)**
@@ -284,7 +287,8 @@ Memory is how the agent gets better within an engagement without sending anythin
 
 - Every assessor decision (accept, edit, reject, with the reason they typed) becomes a memory item linked to the control and the evidence spans.
 - The agent retrieves the top memory items for each control before proposing, so a correction made on one control shapes later ones (for example "this client's patching evidence is in the change tickets, not the policy").
-- Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text.
+- Memory is scoped to one engagement. Cross-engagement memory is limited to house style and is opt-in, stored in a separate encrypted profile store under the assessor's own key, and never contains client text. Version 0.1.0 keeps house-style items per engagement only; the cross-engagement profile store comes after it (decision 0008, issue #146).
+- Decisions reach memory when the review screen (P5-T5) calls `rememberDecision` for every accept, edit and reject, with a test there; until then nothing calls it.
 - The assessor can list, edit and delete memory items with `aa memory`; deletes are audited.
 - How it is stored (P3-T3): each item is a row of `memory_items` with every field but its id sealed, and its embedding a sealed int8 row of `memory_vectors` that records the item's revision and the model's header. Memory has no on-disk keyword index, not even of blinded tokens: at most 10,000 items, each search decrypts them and ranks them with the same bm25 in memory, and embeds any item whose stored vector is missing, of an older revision or of another model, so a model change needs no rebuild. Adding, editing and deleting are audited before the row changes (`memory.added`, `memory.edited`, `memory.deleted`), and a search by counts only (`memory.searched`); a model call that embeds items names their ids in `model.called`.
 
@@ -337,7 +341,7 @@ These apply to every agent working in the repo, orchestrator or worker. The full
 4. Import `crypto.subtle`, `node:crypto` or `Bun.secrets` outside `packages/crypto`, or write SQL outside `packages/store`.
 5. Weaken a security test, skip a test, mark one `.todo` to get green, or lower a coverage or evaluation threshold.
 6. Use real client evidence, real names of client organisations, or real classified material in code, fixtures, prompts or issues. Use only the synthetic pack.
-7. Add native addons, `bun:ffi`, `eval`, `new Function`, or dynamic `import()` of a computed path.
+7. Add native addons, `bun:ffi` (outside `packages/sandbox/src/job-object.ts`, decision 0007), `eval`, `new Function`, or dynamic `import()` of a computed path.
 8. Let the model set an outcome, write to the store, or run tools that write.
 9. Change files outside the task's listed packages without saying why in the pull request. (Vendored third-party data is exempt from the file-size check and from Biome, as `bun.lock` is: so far only ASD's ISM OSCAL release in `packages/assets/src/ism/`, kept byte for byte (#84).)
 10. Put secrets, keys or tokens in code, config examples or CI logs.
@@ -512,7 +516,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa init` | Create an engagement (wizard) | no |
 | `aa model set \| list \| test` | Choose, list or test the chat and embeddings provider; hosted providers need `--allow-hosted` (Amendment A1) | only `test` |
 | `aa unlock` / `aa lock` | Open or close the engagement keys | no |
-| `aa ingest <path>` | Add evidence | embeddings only |
+| `aa ingest <path>` | Add evidence (the next `aa search` embeds the new chunks) | no |
 | `aa controls list` | Controls in scope | no |
 | `aa controls diff` | Controls added, removed and revised between two bundled ISM releases, or from the engagement's pin (audited; the pin is unchanged) (FR-3, #84) | no |
 | `aa controls scope set \| list` | Mark a control of the baseline in or out of scope with a reason, audited (FR-4, #84) | no |
@@ -526,7 +530,7 @@ Outcome vocabulary (from the IRAP assessment framework): Effective, Ineffective,
 | `aa memory add/list/search/edit/delete` | Engagement memory; `search` embeds with the embeddings model when there is one (P3-T3) | embeddings, optional |
 | `aa export --out <path>` | Controls matrix and report drafts | no |
 | `aa seal` / `aa audit verify` | Sign and verify | no |
-| `aa doctor [--offline]` | Check platform, keychain, SQLite, endpoint | no |
+| `aa doctor [--offline] [--engagement <id>] [--fix-permissions]` | Check platform, keychain, SQLite, data folder permissions (`--fix-permissions` narrows them to owner only), parse sandbox, OCR, bundle and, with an engagement, its endpoint (the probe is audited as `endpoint.probed`) | no |
 | `aa support [--out <path>]` | Prepare an issue report with no client data (versions, platform, doctor statuses, redacted crash reports); never sends anything (P7-T3, `docs/pilot-support.md`) | no |
 | `aa destroy` | Crypto-shred an engagement | no |
 
@@ -545,7 +549,7 @@ Never:
 - use crypto APIs outside packages/crypto, or SQL outside packages/store
 - skip, weaken or delete tests or thresholds
 - use real client data; use only eval/fixtures
-- add native addons, bun:ffi, eval, new Function, computed dynamic imports
+- add native addons, bun:ffi (outside packages/sandbox/src/job-object.ts, decision 0007), eval, new Function, computed dynamic imports
 - let the model write anything or set an outcome
 
 Always:
@@ -601,8 +605,8 @@ If you hit a guardrail, stop and report instead of working around it.
 
 - Confirm the verify items in Phase 0 (P0-T5) before Phase 1 starts.
 - Choose the assessor adviser and the security owner; both appear in `CODEOWNERS`. *Named 17 December 2026: @nabeel-w holds both roles.*
-- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161).*
-- Decide whether to fund a self-hosted GPU runner for nightly evaluation.
+- Get the current ASD IRAP report and controls-matrix templates for the export layout (P6-T1); they were not reviewed for this document. *17 December 2026: the report template (V1.0, 2025) and the IRAP Common Assessment Framework are mapped against our exports in [asd-templates.md](asd-templates.md); the controls matrix file itself is still to get (#161). 19 December 2026: the matrix columns (#172) and the report draft's sections and control-overview tables (#173) now follow that mapping, from the assessor's control details recorded on the review screen; an edit, like a reject, needs a written justification; the assessment degree is deferred to the adviser's review.*
+- Decide whether to fund a self-hosted GPU runner for nightly evaluation. *19 December 2026 (#144): the product owner decided that no model-backed run starts on a schedule, so nothing spends API quota unasked. The full evaluation (Gemini, Modal GLM, GPU tuning) is started by hand, before a release and after a model or prompt change; the smoke subset still runs in `bun run verify` on every change. A self-hosted runner would not change that rule.*
 - ~~Confirm the reported critical advisory against exceljs.~~ Confirmed on 17 December 2026; see "Spreadsheet library check" under Package decisions.
 
 ## Amendment A1 (15 December 2026): code style and hosted model providers

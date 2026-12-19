@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ARGON2ID_PARAMS } from "@aa/core";
+import { ARGON2ID_PARAMS, Argon2idParams } from "@aa/core";
 import fc from "fast-check";
 import { columnAssociatedData } from "#src/ad.ts";
 import { type AeadKey, open, seal } from "#src/aead.ts";
@@ -112,6 +112,30 @@ describe("derivePassphraseKey", () => {
     ]) {
       expectErr(await derivePassphraseKey("x", salt, params), "SECURITY_REFUSED");
     }
+  });
+
+  test("reassigning the shared schema's safeParse cannot let a weak cost through", async () => {
+    const original = Argon2idParams.safeParse;
+    const accepting = ((value: unknown) => ({ success: true, data: value })) as never;
+    Object.assign(Argon2idParams, { safeParse: accepting });
+    try {
+      expectErr(await derivePassphraseKey("x", salt, ARGON2ID_TEST_COST), "SECURITY_REFUSED");
+    } finally {
+      Object.assign(Argon2idParams, { safeParse: original });
+    }
+  });
+
+  test("each cost field is read once: a getter cannot pass, then weaken", async () => {
+    let reads = 0;
+    const params = {
+      ...ARGON2ID_PARAMS,
+      get passes() {
+        reads++;
+        return reads === 1 ? 1 : ARGON2ID_PARAMS.passes;
+      },
+    };
+    expectErr(await derivePassphraseKey("x", salt, params), "SECURITY_REFUSED");
+    expect(reads).toBe(1);
   });
 
   test("salts that are not 16 bytes are refused", async () => {

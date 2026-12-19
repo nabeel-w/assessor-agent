@@ -13,12 +13,13 @@ import {
   TextRun,
   WidthType,
 } from "docx";
-import type { ReportBlock, ReportDraft } from "#src/report.ts";
+import type { ReportBlock, ReportDraft } from "#src/report-model.ts";
 
 /**
  * The report draft as DOCX, with docx (P6-T2): the marking in every page's header and footer,
- * the title and draft notice, then each section as a numbered heading with its notes in italics
- * and its tables full width, the header row repeated on each page. Built in memory; the store
+ * the title and draft notice, then each section as a heading (its title carries the ASD template's
+ * section number, #173), its subheadings one level down, its notes in italics and its tables full
+ * width, the header row repeated on each page. Built in memory; the store
  * encrypts the bytes into `exports/` (BUILD-SPEC, boundary 3). Text is client text, so any
  * character XML 1.0 cannot hold is replaced, and a line break becomes a break in the run: Word and
  * LibreOffice refuse a document with either left raw.
@@ -44,6 +45,8 @@ function blockDocx(block: ReportBlock): Paragraph | Table {
   if (block.kind === "text") return new Paragraph({ children: runs(block.text) });
   if (block.kind === "note")
     return new Paragraph({ children: runs(block.text, { italics: true }) });
+  if (block.kind === "heading")
+    return new Paragraph({ heading: HeadingLevel.HEADING_2, children: runs(block.text) });
   return new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     rows: [
@@ -74,11 +77,8 @@ export function reportDocx(draft: ReportDraft): Promise<Result<Uint8Array>> {
         children: [
           new Paragraph({ heading: HeadingLevel.TITLE, children: runs(draft.title) }),
           new Paragraph({ children: runs(draft.notice, { bold: true }) }),
-          ...draft.sections.flatMap((section, index) => [
-            new Paragraph({
-              heading: HeadingLevel.HEADING_1,
-              children: runs(`${index + 1}. ${section.title}`),
-            }),
+          ...draft.sections.flatMap((section) => [
+            new Paragraph({ heading: HeadingLevel.HEADING_1, children: runs(section.title) }),
             ...section.blocks.flatMap((block) => {
               const made = blockDocx(block);
               return made instanceof Table ? [made, new Paragraph({})] : [made];

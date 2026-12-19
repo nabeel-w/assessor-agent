@@ -1,5 +1,6 @@
 import {
   type EntryStatus,
+  entryPlaceholder,
   err,
   type MediaType,
   ok,
@@ -129,7 +130,7 @@ function containerContext(
   const place = (name: string | undefined) => {
     ordinal += 1;
     if (isSafeEntryName(name)) return { path: [...path, name] };
-    return { path: [...path, `entry-${ordinal}`], nameWithheld: true as const };
+    return { path: [...path, entryPlaceholder(ordinal)], nameWithheld: true as const };
   };
 
   const recordUnread: ContainerContext["recordUnread"] = (name, status) => {

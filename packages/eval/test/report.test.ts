@@ -80,7 +80,7 @@ describe("compareReports", () => {
     expect(comparisonMarkdown(comparison)).toContain("**Release gate: blocked.**");
   });
 
-  test("lower time is better and a missing section is not compared", async () => {
+  test("lower time is better, and a gating metric head does not measure blocks (#130)", async () => {
     const labels = await committedLabels();
     const fast = perfectRun(labels);
     const slow = {
@@ -92,7 +92,13 @@ describe("compareReports", () => {
     expect(timed.metrics.find((m) => m.metric === "time-p50-ms")?.verdict).toBe("better");
     const partial = compareReports(scoreRun(labels, fast), scoreRun(labels, rulesOnly));
     expect(partial.metrics.find((m) => m.metric === "outcome-agreement")?.verdict).toBe("n/a");
-    expect(partial).toMatchObject({ fixed: [], broken: [], releaseBlocked: false });
+    expect(partial).toMatchObject({
+      fixed: [],
+      broken: [],
+      notMeasured: ["false-effective", "citation-precision"],
+      releaseBlocked: true,
+    });
+    expect(comparisonMarkdown(partial)).toContain("Head does not measure");
   });
 });
 

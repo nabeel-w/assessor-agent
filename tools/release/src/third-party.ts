@@ -1,7 +1,7 @@
 import { posix } from "node:path";
+import { byCodeUnit } from "@aa/core";
 import type { Repo } from "@aa/tools-checks/repo";
 import type { PackageId, PackageRecord } from "#src/inventory.ts";
-import { byCodeUnit } from "#src/order.ts";
 
 /** The release folder that holds each shipped package's own licence and notice files. */
 export const THIRD_PARTY_DIR = "third-party";

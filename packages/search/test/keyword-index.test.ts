@@ -155,4 +155,20 @@ describe("the keyword index", () => {
     expect(hits.map((hit) => hit.chunk.id)).toEqual([(e.chunks[0] as Chunk).id]);
     unwrap(await store.close());
   });
+
+  test("a phrase hit ranked below the first 1,000 candidates is still found", async () => {
+    const e = await engagement();
+    const file = (e.files[0] as EvidenceFile).id;
+    // Every chunk holds the same words, so they tie on score and rank in index order: the one
+    // chunk with the phrase in order comes last, after more candidates than one page of 1,000.
+    const decoys = Array.from({ length: 1_050 }, (_, i) =>
+      chunkRecord(file, `Weeks two of change window ${i}.`),
+    );
+    const target = chunkRecord(file, "Two weeks of change window 9999.");
+    unwrap(await e.store.insertAll([...decoys, target].map((c) => tableRecord(CHUNKS_TABLE, c))));
+    unwrap(await e.index.sync({ batchSize: 512 }));
+    const hits = unwrap(await e.index.search(unwrap(parseQuery('"two weeks" change window'))));
+    expect(hits.map((hit) => hit.chunk.id)).toContain(target.id);
+    unwrap(await e.store.close());
+  }, 60_000);
 });

@@ -12,7 +12,7 @@ const POLICY = frontPage("Access Control Policy", {
 });
 
 describe("FR-49 documents-reviewed appendix", () => {
-  test("lists every file in path order with its facts, marking and hash", async () => {
+  test("lists every file in path order with its facts, kind, marking and hash", async () => {
     const output = unwrap(
       await documentsReviewed.run(
         inputOf(
@@ -22,10 +22,16 @@ describe("FR-49 documents-reviewed appendix", () => {
       ),
     );
     expect(output.rows).toEqual([
-      { path: "a/scan.png", label: "OS", sha256: expect.any(String), readable: false },
+      {
+        path: "a/scan.png",
+        label: "OS",
+        sha256: expect.any(String),
+        readable: false,
+      },
       {
         path: "b/policy.docx",
         title: "Access Control Policy",
+        kind: "policy",
         documentId: "POL-002",
         version: "2.0",
         approved: "2024-06-10",
@@ -34,7 +40,8 @@ describe("FR-49 documents-reviewed appendix", () => {
         readable: true,
       },
     ]);
-    expect(output.table.headers[0]).toBe("Document");
+    expect(output.table.headers.slice(0, 2)).toEqual(["Document", "Type"]);
+    expect(output.table.rows[1]?.[1]).toBe("policy");
     expect(output.table.rows[0]?.[0]).toBe("a/scan.png");
     expect(output.findings).toEqual([]);
   });

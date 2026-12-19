@@ -4,6 +4,7 @@ import {
   BM25_B,
   BM25_K1,
   bm25Idf,
+  byCodeUnit,
   ChunkId,
   type EvidenceFileId,
   err,
@@ -160,7 +161,7 @@ function queryPostings(db: Database, query: IndexQuery): IndexHit[] {
 function bagOf(tokens: readonly BlindedToken[]): [BlindedToken, number][] {
   const counts = new Map<BlindedToken, number>();
   for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
-  return [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return [...counts].sort(([a], [b]) => byCodeUnit(a, b));
 }
 
 function addEntries(db: Database, backend: SearchBackend, entries: readonly IndexEntry[]): void {

@@ -26,21 +26,35 @@ export interface ScoredControl {
   readonly result: ControlRunResult | undefined;
 }
 
-/** Citation precision and recall over the scored controls (PRD FR-21). */
+/** A control's citations with a repeat (same file, same normalised quote) counted once. */
+function distinctCitations(citations: readonly EvalCitation[]): EvalCitation[] {
+  const byKey = new Map(citations.map((c) => [`${c.path}\u0000${normaliseQuote(c.quote)}`, c]));
+  return [...byKey.values()];
+}
+
+/**
+ * Citation precision and recall over the scored controls (PRD FR-21). A citation repeated in one
+ * control counts once, as findings are de-duplicated (#130); a citation of a span id that names no
+ * chunk, made up by the model, counts as cited and wrong (#144).
+ */
 export function citationMetrics(controls: readonly ScoredControl[]): {
   precision: EvalRatio;
   recall: EvalRatio;
+  unresolved: number;
 } {
   let precise = 0;
   let cited = 0;
   let recalled = 0;
   let labelled = 0;
+  let unresolved = 0;
   for (const { label, result } of controls) {
-    const citations = result?.citations ?? [];
-    cited += citations.length;
+    const citations = distinctCitations(result?.citations ?? []);
+    const madeUp = result?.unresolvedCitations ?? 0;
+    unresolved += madeUp;
+    cited += citations.length + madeUp;
     precise += citations.filter((c) => label.evidence.some((q) => citationMatches(c, q))).length;
     labelled += label.evidence.length;
     recalled += label.evidence.filter((q) => citations.some((c) => citationMatches(c, q))).length;
   }
-  return { precision: ratio(precise, cited), recall: ratio(recalled, labelled) };
+  return { precision: ratio(precise, cited), recall: ratio(recalled, labelled), unresolved };
 }

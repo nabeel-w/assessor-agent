@@ -11,6 +11,9 @@ export interface KeywordQuery {
   readonly phrases: readonly (readonly string[])[];
 }
 
+/** `ISM 1173` as typed: the id `ISM-1173`, as the tokeniser reads it in the evidence (#127). */
+const SPACED_ISM_ID = /\bISM\s+(\d{4})(?!\p{N})/giu;
+
 /** Text in straight or curly double quotes is a phrase. */
 const QUOTED = /["“”]([^"“”]*)["“”]?/g;
 
@@ -39,7 +42,8 @@ export const queryTokens = (query: KeywordQuery): string[] => [
  * Parses what the assessor typed. Quoted text is a phrase; outside quotes, each word separated by
  * spaces is a term, or a phrase when the tokeniser splits it (`AES-256`, `multi-factor`, `don't`),
  * so it matches only where its parts are together. `ISM-1234`, dotted acronyms and version
- * numbers are single terms. An unclosed quote runs to the end of the query.
+ * numbers are single terms, and `ISM 1173` with a space is the id too. An unclosed quote runs to
+ * the end of the query.
  */
 export function parseQuery(input: string): Result<KeywordQuery> {
   const terms = new Set<string>();
@@ -49,10 +53,12 @@ export function parseQuery(input: string): Result<KeywordQuery> {
     if (tokens.length === 1) terms.add(tokens[0] as string);
     else if (tokens.length > 1) phrases.set(tokens.join(" "), tokens);
   };
-  const unquoted = input.replace(QUOTED, (_quoted, inner: string) => {
-    add(inner);
-    return " ";
-  });
+  const unquoted = input
+    .replace(SPACED_ISM_ID, "ISM-$1")
+    .replace(QUOTED, (_quoted, inner: string) => {
+      add(inner);
+      return " ";
+    });
   for (const word of unquoted.split(/\s+/u)) add(word);
   const query = { terms: [...terms], phrases: [...phrases.values()] };
   const tokens = queryTokens(query).length;

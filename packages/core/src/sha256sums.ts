@@ -25,11 +25,15 @@ export function isPlainRelativePath(path: string): boolean {
   return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 }
 
-/** Parses a checksums file: `<hex>  <path>` lines (text mode) or `<hex> *<path>` (binary mode). */
+/**
+ * Parses a checksums file: `<hex>  <path>` lines (text mode) or `<hex> *<path>` (binary mode).
+ * A line may end in CRLF, as it does in a copy that passed through Windows tools or git's
+ * `autocrlf` (#113); the line break is not part of the path.
+ */
 export function parseSums(text: string): ParsedSums {
   const digests: FileDigest[] = [];
   const seen = new Set<string>();
-  const lines = text.split("\n");
+  const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
   if (lines.at(-1) === "") lines.pop();
   for (const [index, line] of lines.entries()) {
     const match = /^([0-9a-f]+) [ *](.+)$/.exec(line);

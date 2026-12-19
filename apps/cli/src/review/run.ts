@@ -5,6 +5,7 @@ import { startIdleTimer } from "#src/engagement/idle.ts";
 import { closeEngagement, type OpenEngagement } from "#src/engagement/session.ts";
 import { contextOf } from "#src/memory/run.ts";
 import type { CommandDeps } from "#src/program.ts";
+import { recordControlDetails } from "#src/review/details.ts";
 import { reviewItems } from "#src/review/load.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 
@@ -43,8 +44,8 @@ export const assessorName = (name: string): Result<string> => {
 
 /**
  * `aa review` on an open engagement: loads the queue, shows the screen, and records each
- * accept, edit and reject as the assessor's decision and a memory item (FR-30, FR-31), audited
- * as the assessor's. After `idleMinutes` with no key the idle lock (P6-T4) records
+ * accept, edit and reject as the assessor's decision and a memory item (FR-30, FR-31), and each
+ * details form as the control's details (#172, #173), audited as the assessor's. After `idleMinutes` with no key the idle lock (P6-T4) records
  * `engagement.locked` with reason `idle`, drops the keys and closes the screen; the decisions
  * already recorded stay.
  */
@@ -56,6 +57,8 @@ export async function runReview(
   const items = await reviewItems(opened, deps);
   if (!items.ok) return items;
   const context = contextOf(opened, deps.clock);
+  const inScope = new Set<string>(items.value.map((item) => item.control.ismId));
+  const who = { assessor: review.assessor, clock: deps.clock, inScope };
   let decisions = 0;
   const locked = new AbortController();
   let idleLock: Promise<unknown> = Promise.resolve();
@@ -78,6 +81,10 @@ export async function runReview(
       const recorded = await recordDecision(context, { ...request, assessor: review.assessor });
       if (recorded.ok) decisions += 1;
       return map(recorded, (value) => value.decision);
+    },
+    onDetails: async (request) => {
+      idle.touch();
+      return recordControlDetails(opened, request, who);
     },
   });
   idle.stop();

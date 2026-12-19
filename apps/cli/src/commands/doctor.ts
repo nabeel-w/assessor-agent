@@ -1,10 +1,10 @@
-import { EXIT_CODE, type KeyStorePort, ok } from "@aa/core";
+import { EXIT_CODE, ok } from "@aa/core";
 import type { Command } from "@commander-js/extra-typings";
 import { DATA_DIR_HELP, dataRootFrom, type Env } from "#src/data-root.ts";
 import { checkEndpoint } from "#src/doctor/endpoint-check.ts";
 import { renderDoctorText } from "#src/doctor/render.ts";
 import { type DoctorReport, hasFailedCheck } from "#src/doctor/report.ts";
-import { runDoctor } from "#src/doctor/run.ts";
+import { type DoctorDeps, doctorDepsOf, runDoctor } from "#src/doctor/run.ts";
 import { type OpenEngagement, withEngagement } from "#src/engagement/session.ts";
 import { configReport } from "#src/model/config.ts";
 import { ENGAGEMENT_HELP } from "#src/options.ts";
@@ -13,10 +13,10 @@ import type { CommandDeps } from "#src/program.ts";
 import { shouldUseColor } from "#src/terminal.ts";
 
 /** What `aa doctor` reads beyond the data folder. */
-export interface DiagnoseRun {
+export interface DiagnoseRun extends DoctorDeps {
   readonly offline: boolean;
-  readonly keyStore: KeyStorePort;
   readonly env: Env;
+  readonly fixPermissions?: boolean;
 }
 
 /**
@@ -32,7 +32,10 @@ export async function diagnose(
     engagement === undefined || run.offline ? undefined : await checkEndpoint(engagement, run.env);
   const report = await runDoctor({
     offline: run.offline,
+    fixPermissions: run.fixPermissions === true,
     keyStore: run.keyStore,
+    parseCommand: run.parseCommand,
+    sandboxCheck: run.sandboxCheck,
     dataRoot,
     ...(endpoint !== undefined && { endpoint }),
   });
@@ -45,7 +48,9 @@ export async function diagnose(
  * the bundle, keychain, SQLite, data folder permissions, parse sandbox and OCR. With
  * `--engagement` it unlocks that engagement, shows its active model providers (never a key) and,
  * unless `--offline`, probes its model endpoint (reachable, TLS certificate valid); that probe is
- * the only network use. Exits with the internal-error code when a check fails.
+ * the only network use. `--fix-permissions` first narrows every folder and file of the data root
+ * that other users can open to owner only (POSIX; #161). Exits with the internal-error code when
+ * a check fails.
  */
 export function registerDoctor(program: Command, deps: CommandDeps): void {
   program
@@ -55,11 +60,20 @@ export function registerDoctor(program: Command, deps: CommandDeps): void {
     )
     .option("--offline", "skip every check that would use the network")
     .option("--engagement <id>", `${ENGAGEMENT_HELP}: also show its model providers (unlocks it)`)
+    .option(
+      "--fix-permissions",
+      "first narrow data folder paths other users can open to owner only",
+    )
     .option("--data-dir <path>", DATA_DIR_HELP)
     .option("--json", "print the report as JSON")
     .action(async (options) => {
       const engagementId = options.engagement;
-      const run = { offline: options.offline === true, keyStore: deps.keyStore, env: deps.env };
+      const run = {
+        ...doctorDepsOf(deps),
+        offline: options.offline === true,
+        fixPermissions: options.fixPermissions === true,
+        env: deps.env,
+      };
       const dataRoot = dataRootFrom(options.dataDir, deps.env);
       const diagnosed =
         engagementId === undefined

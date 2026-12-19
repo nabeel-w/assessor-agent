@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { PromptVersion } from "#src/ports/llm.ts";
 import { RuleId } from "#src/schemas/assessment.ts";
-import { DocumentId, EvidenceKind, PlainDate } from "#src/schemas/eval-labels.ts";
+import { DocumentId, EvidenceKind } from "#src/schemas/eval-labels.ts";
 import { Classification } from "#src/schemas/ism.ts";
-import { Count, Sha256Hex } from "#src/schemas/records.ts";
+import { Count, PlainDate, Sha256Hex } from "#src/schemas/records.ts";
 
 /**
  * What the deterministic rules (`@aa/rules`, PRD FR-40 to FR-50) report, and the engine record

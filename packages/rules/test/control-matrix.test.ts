@@ -1,22 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { unwrap } from "@aa/store/testing";
 import { proposeColumnMapping } from "#src/control-columns.ts";
-import type { RuleDocument } from "#src/input.ts";
 import { controlMatrix } from "#src/rules/control-matrix.ts";
-import { document, inputOf } from "./support.ts";
+import { document, inputOf, workbook } from "./support.ts";
 
-const row = (...cells: string[]) => cells.join("\t");
+const row = (...cells: string[]) => cells;
 
-/** A spreadsheet whose chunks are `pages`, each a list of chunks of rows, as ingest stores them. */
-function sheet(path: string, pages: readonly (readonly string[])[]): RuleDocument {
-  const texts = pages.flat();
-  const pageOf = pages.flatMap((chunks, page) => chunks.map(() => page + 1));
-  const base = document(path, texts, { mediaType: "text/csv" });
-  return {
-    ...base,
-    chunks: base.chunks.map((chunk, i) => ({ ...chunk, page: pageOf[i], cellRange: "A1:C9" })),
-  };
-}
+const CSV = { file: { mediaType: "text/csv" }, cellRange: "A1:C9" } as const;
 
 const HEADER = row("Control", "Topic", "Implementation status", "Implementation statement");
 
@@ -70,18 +60,21 @@ describe("proposed column mapping", () => {
 
 describe("FR-42 client control matrix", () => {
   test("reads each control once across overlapping chunks, flagging ids it normalised", async () => {
-    const annex = sheet("annex.csv", [
+    const annex = workbook(
+      "annex.csv",
       [
-        [HEADER, row("ISM-1507", "Privileged access", "Effective", "Approved by the owner.")].join(
-          "\n",
-        ),
+        [1, [HEADER, row("ISM-1507", "Privileged access", "Effective", "Approved by the owner.")]],
         [
-          row("ISM-1507", "Privileged access", "Effective", "Approved by the owner."),
-          row("ism 0974", "MFA", "Effective", "All users use MFA."),
-          row("41", "SSP", "Not implemented"),
-        ].join("\n"),
+          1,
+          [
+            row("ISM-1507", "Privileged access", "Effective", "Approved by the owner."),
+            row("ism 0974", "MFA", "Effective", "All users use MFA."),
+            row("41", "SSP", "Not implemented"),
+          ],
+        ],
       ],
-    ]);
+      CSV,
+    );
     const output = unwrap(await controlMatrix.run(inputOf(annex)));
     expect(output.rows).toEqual([
       {
@@ -133,11 +126,15 @@ describe("FR-42 client control matrix", () => {
   });
 
   test("reads every sheet of a workbook with its own header row", async () => {
-    const book = sheet("controls.xlsx", [
-      [["Cover", "Prepared for the assessor"].join("\n")],
-      [["Gaps", row("Control ID", "Outcome"), row("ISM-0430", "Effective")].join("\n")],
-      [[row("ISM control", "Status"), row("ISM-1511", "Implemented")].join("\n")],
-    ]);
+    const book = workbook(
+      "controls.xlsx",
+      [
+        [1, [["Cover"], ["Prepared for the assessor"]]],
+        [2, [["Gaps"], row("Control ID", "Outcome"), row("ISM-0430", "Effective")]],
+        [3, [row("ISM control", "Status"), row("ISM-1511", "Implemented")]],
+      ],
+      { cellRange: "A1:C9" },
+    );
     const output = unwrap(await controlMatrix.run(inputOf(book)));
     expect(output.rows.map((r) => [r.ismId, r.status])).toEqual([
       ["ISM-0430", "Effective"],
@@ -145,13 +142,27 @@ describe("FR-42 client control matrix", () => {
     ]);
   });
 
+  test("a row with one filled cell does not end a sheet's table", async () => {
+    const rows = [
+      HEADER,
+      row("ISM-1507", "Privileged access", "Effective"),
+      ["Reviewed quarterly"],
+      row("ISM-0974", "MFA", "Effective"),
+    ];
+    const annex = workbook("annex.csv", [[1, rows]], CSV);
+    const output = unwrap(await controlMatrix.run(inputOf(annex)));
+    expect(output.rows.map((r) => r.ismId)).toEqual(["ISM-1507", "ISM-0974"]);
+  });
+
   test("skips sheets and prose that are not control matrices", async () => {
-    const assets = sheet("assets.csv", [[[row("ID", "Asset"), row("1", "web-01")].join("\n")]]);
-    const unprefixed = sheet("plain.csv", [
-      [[row("Control", "Topic"), row("1507", "x")].join("\n")],
-    ]);
+    const assets = workbook("assets.csv", [[1, [row("ID", "Asset"), row("1", "web-01")]]], CSV);
+    const unprefixed = workbook(
+      "plain.csv",
+      [[1, [row("Control", "Topic"), row("1507", "x")]]],
+      CSV,
+    );
     const prose = document("policy.md", [
-      [HEADER, row("ISM-1507", "Privileged access")].join("\n"),
+      [HEADER, row("ISM-1507", "Privileged access")].map((cells) => cells.join("\t")).join("\n"),
     ]);
     const output = unwrap(await controlMatrix.run(inputOf(assets, unprefixed, prose)));
     expect(output.rows).toEqual([]);
@@ -159,9 +170,11 @@ describe("FR-42 client control matrix", () => {
   });
 
   test("reads with the mapping the assessor confirmed, even unprefixed ids", async () => {
-    const plain = sheet("plain.csv", [
-      [[row("Ref", "Control", "What we do"), row("R1", "1507", "Approve requests")].join("\n")],
-    ]);
+    const plain = workbook(
+      "plain.csv",
+      [[1, [row("Ref", "Control", "What we do"), row("R1", "1507", "Approve requests")]]],
+      CSV,
+    );
     const columnMappings = [
       { path: "plain.csv", columns: { controlId: "Control", statement: "What we do" } },
     ];

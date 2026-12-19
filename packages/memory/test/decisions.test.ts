@@ -91,7 +91,12 @@ describe("recordDecision (P5-T5, FR-30, FR-31)", () => {
     const { context, store, proposal: p } = await withProposal();
     const base = { proposalId: p.id, ismId: p.ismId, assessor: ASSESSOR };
     const edit = unwrap(
-      await recordDecision(context, { ...base, action: "edit", outcome: "Ineffective" }),
+      await recordDecision(context, {
+        ...base,
+        action: "edit",
+        outcome: "Ineffective",
+        reason: "Synthetic: the tickets show six weeks.",
+      }),
     );
     const reject = unwrap(
       await recordDecision(context, {
@@ -108,6 +113,7 @@ describe("recordDecision (P5-T5, FR-30, FR-31)", () => {
         ismId: "ISM-1173",
         action: "edit",
         outcome: "Not applicable",
+        reason: "Synthetic: the system has no wireless network.",
         assessor: ASSESSOR,
       }),
     );
@@ -129,6 +135,9 @@ describe("recordDecision (P5-T5, FR-30, FR-31)", () => {
       ],
       [{ ...base, action: "reject", reason: REASON }, "USER_INVALID_ARGUMENT"],
       [{ ...base, action: "edit" }, "USER_INVALID_ARGUMENT"],
+      // Every outcome needs a written justification (#172): an edit must say why too.
+      [{ ...base, action: "edit", outcome: "Ineffective" }, "USER_INVALID_ARGUMENT"],
+      [{ ...base, action: "edit", outcome: "Ineffective", reason: " " }, "USER_INVALID_ARGUMENT"],
       [{ ...base, action: "accept", outcome: "Ineffective" }, "USER_INVALID_ARGUMENT"],
       [{ ...base, action: "accept", proposalId: undefined }, "USER_INVALID_ARGUMENT"],
       [{ ...base, action: "accept", proposalId: ProposalId.generate() }, "USER_NOT_FOUND"],

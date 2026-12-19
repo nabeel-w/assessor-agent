@@ -25,8 +25,10 @@ export type EvalCitation = z.infer<typeof EvalCitation>;
  * The run's result for one control. `outcome` is the last proposal's, absent only when the
  * control `failed`. `failure` says why a failed control failed, as an error code and its fixed
  * message (never a key, an address or the model's words), where the runner knows. `durationMs`
- * is the wall time spent on the control; `peakRssBytes` the process's peak resident memory while
- * it ran, where the runner measured it.
+ * is the wall time spent on the control; `peakRssBytes` the process's peak resident memory up to
+ * the end of the control (the run's peak so far, so it only grows), where the runner measured it.
+ * `unresolvedCitations` counts the citations whose span id named no chunk (made up by the model):
+ * they are not in `citations`, and count against citation precision (#144).
  */
 export const ControlRunResult = z
   .strictObject({
@@ -38,6 +40,7 @@ export const ControlRunResult = z
     guards: z.array(GuardCheck),
     durationMs: z.number().nonnegative(),
     peakRssBytes: Count.optional(),
+    unresolvedCitations: Count.optional(),
     failure: AaErrorJson.optional(),
   })
   .refine(

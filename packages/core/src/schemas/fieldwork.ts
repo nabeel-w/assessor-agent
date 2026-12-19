@@ -2,9 +2,8 @@ import { z } from "zod";
 import { plaintextAtRest } from "#src/at-rest.ts";
 import { RfiId } from "#src/ids.ts";
 import { AssessmentOutcome, RuleId } from "#src/schemas/assessment.ts";
-import { PlainDate } from "#src/schemas/eval-labels.ts";
 import { IsmId } from "#src/schemas/ism.ts";
-import { Count } from "#src/schemas/records.ts";
+import { Count, PlainDate } from "#src/schemas/records.ts";
 import { FindingKind } from "#src/schemas/rules.ts";
 
 /**

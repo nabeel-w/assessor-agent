@@ -1,5 +1,5 @@
-import { type InterviewPackRow, type InterviewQuestion, ok } from "@aa/core";
-import { distinctSorted, inOrder } from "#src/order.ts";
+import { byCodeUnit, type InterviewPackRow, type InterviewQuestion, ok } from "@aa/core";
+import { distinctSorted } from "#src/order.ts";
 import { type Column, defineRule } from "#src/rule.ts";
 import { evenText } from "#src/text.ts";
 
@@ -23,13 +23,13 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): T[][] {
 }
 
 /** The form a group shows: the first in code-unit order, so input order cannot change it. */
-const shownAs = (texts: readonly string[]) => [...texts].sort(inOrder)[0] ?? "";
+const shownAs = (texts: readonly string[]) => [...texts].sort(byCodeUnit)[0] ?? "";
 
 /** What to bring, once each whatever its case or spacing, in code-unit order. */
 const bringList = (items: readonly string[]) =>
   groupBy(items, evenText)
     .map(shownAs)
-    .sort((a, b) => inOrder(evenText(a), evenText(b)));
+    .sort((a, b) => byCodeUnit(evenText(a), evenText(b)));
 
 interface Merged {
   readonly question: string;
@@ -47,14 +47,15 @@ function mergeQuestions(asked: readonly InterviewQuestion[]): Merged[] {
       merged: same.length,
     }))
     .sort(
-      (a, b) => inOrder(a.ismIds[0] ?? "", b.ismIds[0] ?? "") || inOrder(a.question, b.question),
+      (a, b) =>
+        byCodeUnit(a.ismIds[0] ?? "", b.ismIds[0] ?? "") || byCodeUnit(a.question, b.question),
     );
 }
 
 function packRows(questions: readonly InterviewQuestion[]): InterviewPackRow[] {
   const packs = groupBy(questions, (item) => evenText(item.role))
     .map((asked) => ({ role: shownAs(asked.map((item) => item.role)), asked }))
-    .sort((a, b) => inOrder(evenText(a.role), evenText(b.role)));
+    .sort((a, b) => byCodeUnit(evenText(a.role), evenText(b.role)));
   return packs.flatMap(({ role, asked }, pack) =>
     mergeQuestions(asked).map((merged, index) => ({
       role,

@@ -1,4 +1,4 @@
-import { type IsmId, type MemoryItem, ok, type Result } from "@aa/core";
+import { type IsmId, MAX_SEARCH_HITS, type MemoryItem, ok, type Result } from "@aa/core";
 import { anyWordQuery } from "@aa/search";
 import type { EngagementStore } from "@aa/store";
 import { listMemory } from "#src/items.ts";
@@ -36,7 +36,8 @@ export async function memoryForControl(
     query,
     text: control.statement,
     match: "any",
-    limit: limit + chosen.length,
+    // Enough to skip the linked items already chosen, within the search's own cap.
+    limit: Math.min(limit + chosen.length, MAX_SEARCH_HITS),
   });
   if (!found.ok) return found;
   const seen = new Set(chosen.map((item) => item.id));

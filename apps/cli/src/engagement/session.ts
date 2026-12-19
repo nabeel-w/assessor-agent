@@ -1,4 +1,4 @@
-import { type AuditHead, type AuditLog, openAuditLog } from "@aa/audit";
+import { type AuditHead, type AuditLog, lockedEvent, openAuditLog } from "@aa/audit";
 import {
   type AaError,
   aaError,
@@ -22,6 +22,8 @@ import {
 import {
   ENGAGEMENT_TABLE,
   type EngagementStore,
+  type InstanceLock,
+  lockEngagementInstance,
   openStore,
   readDestructionRecord,
   removeDestructionRecord,
@@ -172,12 +174,40 @@ async function openLogged(
   return stale.ok ? ok({ ...loaded, ...keys, store, log: log.value }) : stale;
 }
 
+/** The single-instance lock each open engagement holds until it is closed (issue #103). */
+const instanceLocks = new WeakMap<OpenEngagement, InstanceLock>();
+
+/** Unlocks the keys, opens the store and the log; on any failure undoes what it opened. */
+async function unlockAndOpen(
+  dataRoot: string,
+  loaded: LoadedManifest,
+  method: UnlockWith,
+  deps: EngagementDeps,
+): Promise<Result<OpenEngagement>> {
+  const keys = await unlockKeys(loaded.manifest, method, deps);
+  if (!keys.ok) return keys;
+  const store = await openStore(dataRoot, keys.value.session);
+  if (!store.ok) {
+    keys.value.session.lock();
+    return store;
+  }
+  const opened = await openLogged(dataRoot, loaded, keys.value, store.value, deps);
+  if (!opened.ok) {
+    await store.value.close();
+    keys.value.session.lock();
+  }
+  return opened;
+}
+
 /**
  * Opens an engagement for one command (each `aa` process is one session; principle P6): loads
- * its manifest, unlocks its keys, opens its store and its audit log, which checks the chain and
+ * its manifest, takes the engagement's single-instance lock (a second `aa` on it stops here with
+ * USER_CONFLICT, before the secret is asked or the store and the audit log are opened), unlocks
+ * its keys, opens its store and its audit log, which checks the chain and
  * the seal with the data key, checks the manifest against the engagement row and the log's
  * creation entry, records `engagement.unlocked`, and removes a premature destruction record. Any
- * failure after the unlock closes the store and locks the session before it returns.
+ * failure after the unlock closes the store, locks the session and drops the instance lock before
+ * it returns.
  */
 export async function openEngagement(
   dataRoot: string,
@@ -187,18 +217,11 @@ export async function openEngagement(
 ): Promise<Result<OpenEngagement>> {
   const loaded = await loadManifest(dataRoot, engagementId);
   if (!loaded.ok) return loaded;
-  const keys = await unlockKeys(loaded.value.manifest, method, deps);
-  if (!keys.ok) return keys;
-  const store = await openStore(dataRoot, keys.value.session);
-  if (!store.ok) {
-    keys.value.session.lock();
-    return store;
-  }
-  const opened = await openLogged(dataRoot, loaded.value, keys.value, store.value, deps);
-  if (!opened.ok) {
-    await store.value.close();
-    keys.value.session.lock();
-  }
+  const instance = lockEngagementInstance(dataRoot, loaded.value.manifest.id);
+  if (!instance.ok) return instance;
+  const opened = await unlockAndOpen(dataRoot, loaded.value, method, deps);
+  if (opened.ok) instanceLocks.set(opened.value, instance.value);
+  else instance.value.release();
   return opened;
 }
 
@@ -206,9 +229,10 @@ export async function openEngagement(
 const closing = new WeakMap<OpenEngagement, Promise<Result<AuditHead>>>();
 
 /**
- * Ends the session: records `engagement.locked` with `reason`, closes the store and locks the
- * session, which drops the data key and every key derived from it. The store is closed and the
- * session locked even when the record fails; the first failure is returned. Only the first call
+ * Ends the session: records `engagement.locked` with `reason`, closes the store, locks the
+ * session, which drops the data key and every key derived from it, and drops the instance lock.
+ * The store is closed, the session locked and the lock dropped even when the record fails; the
+ * first failure is returned. Only the first call
  * does this: a later one (the command's exit after the idle lock fired) returns its result.
  */
 export function closeEngagement(
@@ -224,12 +248,11 @@ async function lockAndClose(
   engagement: OpenEngagement,
   reason: LockReason,
 ): Promise<Result<AuditHead>> {
-  const locked = await engagement.log.append("system", {
-    action: "engagement.locked",
-    payload: { reason },
-  });
+  const event = lockedEvent(engagement.store, reason);
+  const locked = event.ok ? await engagement.log.append("system", event.value) : event;
   const closed = await engagement.store.close();
   const dropped = engagement.session.lock();
+  instanceLocks.get(engagement)?.release();
   if (!locked.ok) return locked;
   if (!closed.ok) return closed;
   return dropped.ok ? locked : dropped;

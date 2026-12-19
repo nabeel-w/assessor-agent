@@ -36,6 +36,25 @@ describe("staysInRealDist (PR #105 review note 1)", () => {
     expect(staysInRealDist(REPO_ROOT, `${BASE}/target-link/host`)).toBe(false);
   });
 
+  test("refuses a dangling link, which a write would follow out of dist/, and a link loop", async () => {
+    await symlink(join(outside, "not-made"), join(REPO_ROOT, BASE, "real", "dangling"));
+    await symlink(join(REPO_ROOT, BASE, "real", "b"), join(REPO_ROOT, BASE, "real", "a"));
+    await symlink(join(REPO_ROOT, BASE, "real", "a"), join(REPO_ROOT, BASE, "real", "b"));
+    expect(staysInRealDist(REPO_ROOT, `${BASE}/real/dangling`)).toBe(false);
+    expect(staysInRealDist(REPO_ROOT, `${BASE}/real/a`)).toBe(false);
+  });
+
+  test("refuses everything when dist/ itself is a link", async () => {
+    const root = await mkdtemp(join(tmpdir(), "aa-dist-link-"));
+    try {
+      await symlink(outside, join(root, DIST), "junction");
+      expect(staysInRealDist(root, DIST)).toBe(false);
+      expect(staysInRealDist(root, `${DIST}/release`)).toBe(false);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("the build refuses such a folder, for the out-dir or the target's folder, and writes nothing", async () => {
     expect(await buildInProcess("host", `${BASE}/link`)).toBe(false);
     expect(await buildInProcess("host", `${BASE}/target-link`)).toBe(false);

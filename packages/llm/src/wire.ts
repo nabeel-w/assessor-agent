@@ -64,11 +64,14 @@ const wireTool = (tool: LlmTool): ChatCompletionTool => ({
 });
 
 /** The registry flags that shape a provider's request (`PROVIDER_REGISTRY`). */
-export type RequestShape = Pick<ProviderProfile, "jsonSchema" | "maxTokensField" | "seed">;
+export type RequestShape = Pick<
+  ProviderProfile,
+  "jsonSchema" | "maxTokensField" | "seed" | "temperature"
+>;
 
 /**
  * The request body for `request` in the provider's `shape`: the length cap under the field the
- * provider reads, `seed` only where it is taken, and `schema` as a `json_schema` response format
+ * provider reads, `seed` and `temperature` only where they are taken, and `schema` as a `json_schema` response format
  * where it is honoured, otherwise as a JSON-only instruction in the leading system message (A1-T3).
  * Throws when a schema cannot be written as JSON Schema (a programmer error: a transform or a
  * custom type).
@@ -89,7 +92,7 @@ export function chatParams(
     model,
     messages: messages.map(wireMessage),
     [shape.maxTokensField]: request.maxTokens ?? DEFAULT_MAX_TOKENS,
-    temperature: request.temperature ?? DEFAULT_TEMPERATURE,
+    ...(shape.temperature && { temperature: request.temperature ?? DEFAULT_TEMPERATURE }),
     ...(shape.seed && { seed: request.seed ?? DEFAULT_SEED }),
     ...(tools.length > 0 && { tools: tools.map(wireTool) }),
     ...(jsonSchema !== undefined &&

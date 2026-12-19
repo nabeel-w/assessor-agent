@@ -80,13 +80,17 @@ What stops an unreviewed commit from being signed:
    Windows binaries in it are unsigned; the darwin-x64 one still carries Bun's own signature,
    which no longer matches, so re-sign it ad hoc (`codesign --force --sign -`) before it uses
    the keychain (#77 item 4).
-8. **bundle-check** (every run that makes a draft, no secrets, six native runners): follows the
-   bundle's `INSTALL.md` on each platform. It checks that platform's files against `SHA256SUMS`
-   with the platform's own tools (`sha256sum`, `shasum`, PowerShell `Get-FileHash`), then runs
-   `aa --version` and `aa doctor --offline` with networking blocked (`sudo unshare --net` on
-   Linux, a `pf` rule on macOS that drops all traffic from the user running `aa`, an outbound firewall rule for
-   the binary on Windows). The `bundle`, `sandbox` and `ocr` checks must be `ok`. This is the
-   P7-T2 acceptance criterion "installs and verifies on all six platforms with networking off".
+8. **bundle-check** (every run that makes a draft, no secrets, six native runners and the two
+   musl builds): follows the bundle's `INSTALL.md` on each platform. It checks that platform's
+   files against `SHA256SUMS` with the platform's own tools (`sha256sum`, `shasum`, PowerShell
+   `Get-FileHash`), then runs `aa --version` and `aa doctor --offline` with networking blocked
+   (`sudo unshare --net` on Linux, a `pf` rule on macOS that drops all traffic from the user
+   running `aa`, an outbound firewall rule for the binary on Windows, an `alpine:3` container with
+   `--network none` for musl). It reads `aa doctor --offline --json` with `jq`: the `bundle`,
+   `sandbox` and `ocr` checks must be `ok` (`bundle` and `ocr` for musl). On macOS a last step
+   flushes the `pf` anchor and releases pf, so a reused runner is left as it was (#113). This is
+   the P7-T2 acceptance criterion "installs and verifies on all six platforms with networking
+   off".
 9. **sign-sums** (tag only, `release` environment, after bundle-check): downloads minisign 2.0.1
    (pinned by SHA-256), signs `SHA256SUMS` and replaces the draft artefact with the signed one. No checkout and no Bun run
    in this job; only the signing step sees the key, which is removed by a trap set before it is
@@ -100,6 +104,7 @@ What stops an unreviewed commit from being signed:
 | `sbom.cdx.json` | CycloneDX 1.6 SBOM: the embedded Bun runtime (`required`, version from `.bun-version`), and every package in `bun.lock`, `scope: required` for the run-time closure of the shipped workspaces, `excluded` for build and test tooling; licence and SHA-512 from the lockfile; a `dependencies` graph from the product to the runtime and its direct packages and from each package to what it requires |
 | `INSTALL.md` | The offline install guide ([`docs/offline-install.md`](offline-install.md)): checking the bundle, installing on each platform, verifying with `aa doctor --offline` |
 | `MODEL-SETUP.md` | The model server guide ([`docs/model-setup.md`](model-setup.md)): llama.cpp `llama-server` (default) and Ollama, set up offline |
+| `PROVIDERS.md` | The provider guide ([`docs/providers.md`](providers.md)): connecting `aa` to a model server, refusals, hosted providers (#128) |
 | `LICENCES.md` | Licence report: the runtime, totals and every package, with the verdict of the licence gate of `tools/checks` (a package that is missing but not platform-specific fails, as in the gate); then the embedded data, the licence texts shipped and each shipped package's notice files |
 | `LICENCE-Apache-2.0.txt` | Full text of each licence in `LICENCE_TEXTS` that the embedded data is under (the OCR pack's `eng` data is Apache-2.0, though its npm package declares MIT) or that a shipped package names (tesseract.js, tesseract.js-core, msgreader, openai and others are Apache-2.0); listed in `LICENCES.md` under Licence texts |
 | `third-party/<name>@<version>/` | Each shipped package's own `LICENSE`, `LICENCE`, `COPYING` and `NOTICE` files, copied unchanged, so their copyright lines ship; `LICENCES.md` names the packages that carry none |
@@ -261,7 +266,7 @@ means and how to write the notes.
      `verify` job's own check for this;
    - checks that **verify**, **reproducible** and **hardened-runtime** passed;
    - after the run, reads the notices: any skipped signing step is listed there.
-5. Check that **bundle-check** passed on all six platforms. The **assets** job then attaches one
+5. Check that **bundle-check** passed on all six platforms and both musl builds. The **assets** job then attaches one
    archive per target, `assessor-agent-<version>-<target>.tar.gz` (the target's folder beside
    `SHA256SUMS`, the guides, the SBOM and the licence files, executable bits set), plus
    `SHA256SUMS` and `SHA256SUMS.minisig`, to the release. Check them:
@@ -283,7 +288,7 @@ bun run release reproduce --target bun-linux-x64 --target bun-darwin-arm64   # -
 bun run release build --out dist/release            # all eight targets; --out may come before or after the targets
 bun run release sbom --out dist/release
 bun run release licences --out dist/release         # fails on a disallowed licence or a missing package
-bun run release bundle --out dist/release           # adds INSTALL.md and MODEL-SETUP.md; needs all eight targets
+bun run release bundle --out dist/release           # adds the guides (INSTALL.md, MODEL-SETUP.md, ...); needs all eight targets
 bun run release checksums --out dist/release
 bun run release compare dist/a/SHA256SUMS dist/b/SHA256SUMS
 bun run release version --tag v0.1.0

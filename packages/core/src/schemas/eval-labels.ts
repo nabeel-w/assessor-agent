@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { AssessmentOutcome, EvidenceQuality, RuleId } from "#src/schemas/assessment.ts";
 import { Classification, IsmId } from "#src/schemas/ism.ts";
+import { PlainDate } from "#src/schemas/records.ts";
 
 /**
  * The labels of the synthetic evaluation pack (P4-T1, PRD FR-15 and FR-20): what each file is,
@@ -16,10 +17,6 @@ export const PackPath = z
   .max(200)
   .regex(/^(?:[a-z0-9][a-z0-9_.-]*\/)*[a-z0-9][a-z0-9_.-]*$/, "must be a relative pack path");
 export type PackPath = z.infer<typeof PackPath>;
-
-/** A calendar date, `YYYY-MM-DD`. */
-export const PlainDate = z.iso.date();
-export type PlainDate = z.infer<typeof PlainDate>;
 
 /** A governance document's own id, as its front page gives it, for example `POL-004`. */
 export const DocumentId = z.string().regex(/^[A-Z]{2,5}-\d{3}$/, "must look like POL-004");
@@ -139,7 +136,10 @@ export const ControlLabel = z
         ? c.evidence.length > 0 && c.quality !== undefined
         : c.outcome !== "No visibility" || c.evidence.length === 0,
     "an evidenced outcome cites a quote and grades it; No visibility cites nothing",
-  );
+  )
+  // A grade grades cited evidence, so none stands alone, whatever the outcome (#125). Not
+  // implemented, Not applicable and Not assessed may still cite evidence without a grade.
+  .refine((c) => c.quality === undefined || c.evidence.length > 0, "a grade needs cited evidence");
 export type ControlLabel = z.infer<typeof ControlLabel>;
 
 /** Two files that say opposite things about one topic (FR-24), and the controls it bears on. */
@@ -151,7 +151,10 @@ export const ContradictionLabel = z.strictObject({
 export type ContradictionLabel = z.infer<typeof ContradictionLabel>;
 
 /** A document the assessor's expected-documents list asks for (FR-41). */
-export const ExpectedDocument = z.strictObject({ documentId: DocumentId, title: z.string() });
+export const ExpectedDocument = z.strictObject({
+  documentId: DocumentId,
+  title: z.string().min(1).max(200),
+});
 export type ExpectedDocument = z.infer<typeof ExpectedDocument>;
 
 /** Whether the assessor adviser has checked the labels; only signed labels gate a release. */
@@ -217,6 +220,11 @@ export const EvalLabels = z
     if (new Set(ids).size !== ids.length) issue("each control is labelled once");
     for (const id of ids) {
       if (!scope.has(id)) issue(`a labelled control is out of scope: ${id}`);
+    }
+    // The reverse too (#125): a control in scope with no label would be dropped silently.
+    const labelled = new Set(ids);
+    for (const id of scope) {
+      if (!labelled.has(id)) issue(`a control in scope is not labelled: ${id}`);
     }
   });
 export type EvalLabels = z.infer<typeof EvalLabels>;

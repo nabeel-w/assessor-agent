@@ -1,10 +1,12 @@
 # Evaluation of a hosted model on the synthetic pack (P4-T3, issue #45). Owner decision on #110
 # (2026-12-16): evaluation runs use Gemini through GEMINI_API_KEY in the `runner` environment;
-# the workflow is free and public, so runs stay small and start only by hand or on a schedule,
-# never from a pull request; only synthetic evidence (P4-T1) is ever sent.
+# the workflow is free and public, so runs stay small and start only by hand, never on a schedule
+# or from a pull request (owner decision on #144, 19 December 2026: every model-backed run is
+# started by a person, so nothing spends API quota unasked); only synthetic evidence (P4-T1) is
+# ever sent.
 #
 # What keeps it that way:
-# - Triggers are workflow_dispatch and a weekly schedule only. There is no pull_request or
+# - The one trigger is workflow_dispatch. There is no schedule, and no pull_request or
 #   pull_request_target trigger, so code from a fork never runs with the secret.
 # - The runner (`bun run eval:matrix`) refuses any pack but the bundled synthetic one, exactly as
 #   its labels list it, and the pack's engagement is NC, so the hosted gate lets Gemini read it
@@ -42,9 +44,6 @@ on:
         description: "Controls to assess: subset (5 controls), all (21), or a list such as ISM-0041,ISM-0123"
         type: string
         default: subset
-  # Weekly, Monday 05:23 UTC, with the defaults. GitHub runs a schedule on the default branch only.
-  schedule:
-    - cron: "23 5 * * 1"
 
 # One evaluation at a time; a second waits rather than spending the quota twice at once.
 concurrency:

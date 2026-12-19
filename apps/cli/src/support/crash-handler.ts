@@ -29,8 +29,8 @@ export function crashDataRoot(args: readonly string[], env: Env): string {
 
 /**
  * Reports a crash without any client data: builds the redacted report, saves it under the data
- * root and tells the user where it is and that nothing was sent. If it cannot be saved, the report
- * itself is printed, since it is redacted by design. Never throws.
+ * root and tells the user where it is and that nothing was sent. If it cannot be saved, one line
+ * says so; the first line already names the error and its code (#119). Never throws.
  */
 export function reportCrash(error: unknown, deps: CrashDeps): void {
   const report = buildCrashReport(error, deps.context);
@@ -44,7 +44,7 @@ export function reportCrash(error: unknown, deps: CrashDeps): void {
     );
   } else if (deps.dataRoot !== undefined) {
     lines.push(
-      `aa: the crash report (no client data) could not be saved: ${JSON.stringify(report)}`,
+      "aa: the crash report could not be saved; run `aa support` to prepare an issue report (SUPPORT.md)",
     );
   }
   try {

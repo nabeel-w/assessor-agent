@@ -3,9 +3,11 @@ import { Box, type Key, Text, useApp, useInput, useWindowSize } from "ink";
 import { useEffect, useRef, useState } from "react";
 import { ControlList } from "#src/review/ControlList.tsx";
 import { DetailPane, HelpPane } from "#src/review/DetailPane.tsx";
+import { detailsPrompt } from "#src/review/details-form.ts";
 import { pressKey } from "#src/review/keys.ts";
 import {
   decided,
+  detailed,
   initialState,
   type KeyPress,
   type Mode,
@@ -14,7 +16,7 @@ import {
   resized,
   selectedItem,
 } from "#src/review/state.ts";
-import type { DecideHandler, ReviewItem } from "#src/review/types.ts";
+import type { DecideHandler, DetailsHandler, ReviewItem } from "#src/review/types.ts";
 
 /** Rows the screen uses besides the list: the header, the message and the key line. */
 const CHROME_ROWS = 3;
@@ -29,6 +31,8 @@ export interface ReviewScreenProps {
   /** False with NO_COLOR or without a colour terminal: no colour or inverse at all. */
   readonly color: boolean;
   readonly onDecide: DecideHandler;
+  /** Records a control's details (#172, #173). */
+  readonly onDetails: DetailsHandler;
   /** Called on every key, so the idle lock's wait starts again. */
   readonly onActivity?: () => void;
   /** Aborted when the engagement locks (the idle lock fired): the screen then closes. */
@@ -61,7 +65,7 @@ const OUTCOMES = AssessmentOutcome.options;
 function keyLine(mode: Mode): string {
   switch (mode.kind) {
     case "browse":
-      return "a accept  e edit  r reject  f status  o outcome  [ ] evidence  ? help  q quit";
+      return "a accept  e edit  r reject  d details  f status  o outcome  [ ] evidence  ? help  q quit";
     case "help":
       return "Any key returns to the list";
     case "outcome": {
@@ -69,12 +73,12 @@ function keyLine(mode: Mode): string {
       const choices = OUTCOMES.map((o, i) => `${i + 1} ${o}`).join("  ");
       return `${mode.action} outcome: [${chosen}] (Up/Down or 1-${OUTCOMES.length}, Enter, Esc)  ${choices}`;
     }
-    case "reason": {
-      const need = mode.action === "reject" ? "required" : "optional";
-      return `Reason (${need}; Enter saves, Esc cancels): ${mode.text}_`;
-    }
+    case "reason":
+      return `Justification (required; Enter saves, Esc cancels): ${mode.text}_`;
+    case "details":
+      return detailsPrompt(mode);
     case "saving":
-      return "Recording the decision...";
+      return "Recording...";
   }
 }
 
@@ -87,14 +91,16 @@ function header(title: string, state: ReviewState): string {
 
 /**
  * The review screen (P5-T5, FR-30, FR-31): the control list on the left, the selected control's
- * proposal, decision and highlighted evidence on the right. Every accept, edit and reject goes to
- * `onDecide`, which records it; the screen only shows what was recorded.
+ * proposal, decision, details and highlighted evidence on the right. Every accept, edit and
+ * reject goes to `onDecide` and every details form to `onDetails`, which record them; the screen
+ * only shows what was recorded.
  */
 export function ReviewScreen({
   title,
   items,
   color,
   onDecide,
+  onDetails,
   onActivity,
   locked,
   onQuit,
@@ -132,6 +138,15 @@ export function ReviewScreen({
         apply(
           result.ok
             ? decided(current.current, result.value)
+            : refused(current.current, result.error.message),
+        ),
+      );
+    }
+    if (step.intent?.kind === "details") {
+      void onDetails(step.intent.request).then((result) =>
+        apply(
+          result.ok
+            ? detailed(current.current, result.value)
             : refused(current.current, result.error.message),
         ),
       );

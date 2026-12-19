@@ -57,7 +57,7 @@ When `aa` hits an error it did not expect, it stops with exit code 3 and prints:
 
 ```text
 aa: internal error (TypeError, ENOENT)
-aa: a crash report with no client data was saved to <data root>/crash-reports/crash-<id>.json
+aa: a crash report with no client data was saved to <data root>/crash-reports/crash-<day>-<n>.json
 aa: nothing was sent anywhere; run `aa support` to prepare an issue report (SUPPORT.md)
 ```
 
@@ -68,8 +68,8 @@ and macOS; on Windows, your profile's permissions). It holds exactly these field
 
 | Field | Example | Notes |
 |---|---|---|
-| `format` | `1` | the report's format version |
-| `at` | `2026-12-16T01:02:03.456Z` | when it crashed (UTC) |
+| `format` | `2` | the report's format version |
+| `at` | `2026-12-16` | the day it crashed (UTC); never the time |
 | `version`, `platform`, `arch`, `bun` | `0.1.0`, `linux`, `x64`, `1.4.4` | left out when not one of the known values |
 | `command` | `init` | the `aa` command that ran, only if it is one of `aa`'s own commands; never an argument or option value |
 | `error.name` | `TypeError` | a built-in error class, or `[redacted]` for any other name |
@@ -78,7 +78,8 @@ and macOS; on Windows, your profile's permissions). It holds exactly these field
 
 A stack location is kept only if its file is one of `aa`'s own source files or a bundled
 library's, as the release binary's source map names them (`apps/`, `packages/` or `tools/` under
-`<name>/src/`, or `node_modules/`). Function names are dropped. A path on your machine never
+`<name>/src/`, or `node_modules/`) ending in `.ts`, `.tsx`, `.js`, `.mjs` or `.cjs`. Function
+names are dropped. A path on your machine never
 matches, so a run from source keeps no locations at all. The maintainers read the locations
 against the `aa.map` file that ships with each binary.
 
@@ -91,10 +92,15 @@ which such text could travel.
 
 When `aa` reads crash reports for `aa support`, it checks each file against the same strict
 schema. A file that was edited to hold anything else, or that is not a crash report at all, is
-counted as unreadable and never shown.
+counted as unreadable and never shown. So are reports of format 1 (before v0.2.0), which kept
+the exact time of the crash.
 
-If the report cannot be saved (a read-only disk, for example), `aa` prints the same report on
-the terminal instead. The parse sandbox's child process writes no files, so it saves no crash
+The report is named after the day it crashed and its number that day (`crash-2026-12-16-1.json`),
+and its file times are set to that day, so neither says when in the day `aa` ran. At most 20
+reports are kept: saving another removes the oldest.
+
+If the report cannot be saved (a read-only disk, for example), `aa` prints one line saying so
+after the error's name and code; the report itself is not printed. The parse sandbox's child process writes no files, so it saves no crash
 report; a crash there shows up as a failed file in the command that started it.
 
 Crash reports are not engagement data and are not encrypted or removed by `aa destroy`. Delete

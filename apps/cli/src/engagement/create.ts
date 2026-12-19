@@ -1,4 +1,4 @@
-import { createAuditLog } from "@aa/audit";
+import { createAuditLog, lockedEvent } from "@aa/audit";
 import {
   type Classification,
   type ClockPort,
@@ -31,7 +31,7 @@ import {
 } from "@aa/store";
 import { manifestText } from "#src/engagement/manifest.ts";
 import { pinAuditKey } from "#src/engagement/pin.ts";
-import { type PreparedConfig, recordConfig } from "#src/model/record.ts";
+import { type PreparedConfig, recordConfig, type UndoKey, warnHosted } from "#src/model/record.ts";
 
 /** Everything the `aa init` wizard collects (FR-1). */
 export interface InitAnswers {
@@ -50,6 +50,14 @@ export interface InitAnswers {
 export interface CreateDeps {
   readonly keyStore: KeyStorePort;
   readonly clock: ClockPort;
+  /** Where the hosted-provider warning goes, once the engagement exists. */
+  readonly warn: (line: string) => void;
+}
+
+/** What a failed init has to undo: the store it opened, the API key it stored. */
+interface Opened {
+  store?: EngagementStore;
+  undoKey?: UndoKey;
 }
 
 interface Built {
@@ -60,8 +68,8 @@ interface Built {
 /**
  * The engagement's files, in an order that makes it exist only once all are in place: the audit
  * log is started first (its creation entry and first seal; the engagement row must not exist
- * yet), then the row, then the chosen model (if any), then the session's lock is recorded, the store closed, the public key
- * pinned, and `engagement.toml` written last.
+ * yet), then the row, then the chosen model (if any), then the session's lock is recorded, the
+ * store closed, the public key pinned, and `engagement.toml` written last.
  */
 async function build(
   answers: InitAnswers,
@@ -69,7 +77,7 @@ async function build(
   paths: EngagementPaths,
   dataRoot: string,
   deps: CreateDeps,
-  opened: { store?: EngagementStore },
+  opened: Opened,
 ): Promise<Result<Built>> {
   const { session } = keys;
   const id = session.engagementId;
@@ -100,11 +108,11 @@ async function build(
   if (answers.model !== null) {
     const recorded = await recordConfig(answers.model, log.value, deps.keyStore);
     if (!recorded.ok) return recorded;
+    opened.undoKey = recorded.value;
   }
-  const locked = await log.value.append("system", {
-    action: "engagement.locked",
-    payload: { reason: "exit" },
-  });
+  const lockEvent = lockedEvent(store.value, "exit");
+  if (!lockEvent.ok) return lockEvent;
+  const locked = await log.value.append("system", lockEvent.value);
   if (!locked.ok) return locked;
   const closed = await store.value.close();
   if (!closed.ok) return closed;
@@ -126,17 +134,19 @@ async function build(
 }
 
 /**
- * Undoes a failed init: closes the store if it was opened, removes the folder and deletes the
- * KEK and the pin from the keychain, so no half-made engagement or orphan secret is left (#93).
- * Its own failures are not reported: the error that stopped init is.
+ * Undoes a failed init: closes the store if it was opened, removes the folder, deletes the KEK
+ * and the pin from the keychain and puts back any API key it replaced, so no half-made engagement
+ * or orphan secret is left (#93, #122). Its own failures are not reported: the error that stopped
+ * init is.
  */
 async function cleanUp(
   id: EngagementId,
   paths: EngagementPaths,
   keyStore: KeyStorePort,
-  store: EngagementStore | undefined,
+  opened: Opened,
 ): Promise<void> {
-  await store?.close();
+  await opened.store?.close();
+  await opened.undoKey?.();
   await removeEngagementFolder(paths);
   await keyStore.delete(kekEntryName(id));
   await keyStore.delete(auditKeyPinEntryName(id));
@@ -163,13 +173,14 @@ export async function createEngagement(
     { keyStore: deps.keyStore },
   );
   if (!keys.ok) return keys;
-  const opened: { store?: EngagementStore } = {};
+  const opened: Opened = {};
   try {
     const built = await build(answers, keys.value, paths.value, dataRoot, deps, opened);
     if (!built.ok) {
-      await cleanUp(id, paths.value, deps.keyStore, opened.store);
+      await cleanUp(id, paths.value, deps.keyStore, opened);
       return built;
     }
+    if (answers.model !== null) warnHosted(answers.model, deps.warn);
     const { publicKey, pinned } = built.value;
     return ok({
       engagementId: id,

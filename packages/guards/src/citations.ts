@@ -2,6 +2,7 @@ import {
   type Chunk,
   ChunkId,
   type CitationClaim,
+  type InjectionFlag,
   MIN_QUOTE_CHARS,
   normaliseQuote,
   ok,
@@ -9,8 +10,8 @@ import {
   type Span,
 } from "@aa/core";
 import type { GuardEvidence } from "#src/evidence.ts";
-import { overlapsFlag, screenText } from "#src/injection.ts";
-import { findQuote } from "#src/quote.ts";
+import { overlapsFlag, screenChunk } from "#src/injection.ts";
+import { findQuotes } from "#src/quote.ts";
 
 /**
  * What the guards found for one citation: its chunk is not there (`missing`), its quote is too
@@ -28,14 +29,35 @@ export type CitationCheck =
       readonly flagged: boolean;
     };
 
-/** Checks one citation against its chunk (null: no such chunk). */
-function checkOne(claim: CitationClaim, chunk: Chunk | null): CitationCheck {
-  if (chunk === null) return { status: "missing" };
+/** A cited chunk as read, with the injection flags of its text. */
+interface ReadChunk {
+  readonly chunk: Chunk;
+  readonly flags: readonly InjectionFlag[];
+}
+
+/**
+ * Checks one citation against its chunk (null: no such chunk). When the quote is in the text more
+ * than once, an occurrence outside flagged text is preferred, so a clean copy is not refused for a
+ * flagged one (#140).
+ */
+function checkOne(claim: CitationClaim, read: ReadChunk | null): CitationCheck {
+  if (read === null) return { status: "missing" };
   if (normaliseQuote(claim.quote).length < MIN_QUOTE_CHARS) return { status: "too-short" };
-  const at = findQuote(chunk.text, claim.quote);
-  if (at === null) return { status: "unmatched" };
+  const { chunk, flags } = read;
+  const found = findQuotes(chunk.text, claim.quote);
+  const at = found.find((place) => !overlapsFlag(place, flags)) ?? found[0];
+  if (at === undefined) return { status: "unmatched" };
   const span: Span = { chunkId: chunk.id, ...at, quote: chunk.text.slice(at.start, at.end) };
-  return { status: "verified", span, chunk, flagged: overlapsFlag(at, screenText(chunk.text)) };
+  return { status: "verified", span, chunk, flagged: overlapsFlag(at, flags) };
+}
+
+/** The chunk with its flags, screened with the chunk before it in the file; null for none. */
+async function readChunk(evidence: GuardEvidence, id: ChunkId): Promise<Result<ReadChunk | null>> {
+  const chunk = await evidence.chunk(id);
+  if (!chunk.ok || chunk.value === null) return chunk.ok ? ok(null) : chunk;
+  const before = await evidence.before(chunk.value);
+  if (!before.ok) return before;
+  return ok({ chunk: chunk.value, flags: screenChunk(chunk.value.text, before.value?.text) });
 }
 
 /**
@@ -46,7 +68,7 @@ export async function checkCitations(
   claims: readonly CitationClaim[],
   evidence: GuardEvidence,
 ): Promise<Result<CitationCheck[]>> {
-  const chunks = new Map<string, Chunk | null>();
+  const chunks = new Map<string, ReadChunk | null>();
   for (const { chunkId } of claims) {
     if (chunks.has(chunkId)) continue;
     const id = ChunkId.safeParse(chunkId);
@@ -54,7 +76,7 @@ export async function checkCitations(
       chunks.set(chunkId, null);
       continue;
     }
-    const read = await evidence.chunk(id.data);
+    const read = await readChunk(evidence, id.data);
     if (!read.ok) return read;
     chunks.set(chunkId, read.value);
   }

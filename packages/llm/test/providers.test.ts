@@ -63,7 +63,8 @@ describe.each(PROVIDERS)("provider %s", (provider, baseUrl) => {
       profile.maxTokensField === "max_tokens" ? "max_completion_tokens" : "max_tokens";
     expect(body).not.toHaveProperty(otherField);
     expect("seed" in body).toBe(profile.seed);
-    expect(body.temperature).toBe(0);
+    expect("temperature" in body).toBe(profile.temperature);
+    if (profile.temperature) expect(body.temperature).toBe(0);
     expect(audit.events[0]?.payload).toMatchObject({
       provider,
       host: new URL(baseUrl).host,
