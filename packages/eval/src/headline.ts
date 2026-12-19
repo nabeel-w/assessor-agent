@@ -40,6 +40,11 @@ const SPECS: Record<EvalMetric, Spec> = {
     (r) => r.controls?.falseEffective,
     true,
   ),
+  "prd-false-effective": ratioMetric(
+    'False "Effective" rate (PRD target)',
+    false,
+    (r) => r.controls?.prdFalseEffective,
+  ),
   "citation-precision": ratioMetric(
     "Citation precision",
     true,
@@ -67,7 +72,7 @@ const SPECS: Record<EvalMetric, Spec> = {
     read: (r) => r.controls?.timeMs?.p95 ?? null,
   },
   "peak-rss-max-bytes": {
-    title: "Peak memory per control, highest",
+    title: "Peak memory of the run",
     unit: "bytes",
     higherIsBetter: false,
     gatesRelease: false,

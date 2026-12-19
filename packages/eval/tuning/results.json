@@ -13,6 +13,7 @@
       "metrics": {
         "outcome-agreement": 0.2,
         "false-effective": 0,
+        "prd-false-effective": 0,
         "citation-precision": null,
         "citation-recall": 0,
         "control-gap-recall": 1,
@@ -33,6 +34,7 @@
       "metrics": {
         "outcome-agreement": 0.2,
         "false-effective": 0,
+        "prd-false-effective": 0,
         "citation-precision": null,
         "citation-recall": 0,
         "control-gap-recall": 1,
@@ -53,6 +55,7 @@
       "metrics": {
         "outcome-agreement": 0.2,
         "false-effective": 0,
+        "prd-false-effective": 0,
         "citation-precision": null,
         "citation-recall": 0,
         "control-gap-recall": 1,

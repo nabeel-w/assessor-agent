@@ -35,8 +35,9 @@ const NOT_AN_OUTCOME = aaError(
 
 /**
  * The control's result from how proposing ended, as the metrics read it: the last draft's
- * citations by pack path (a citation of a chunk with no path failed `citation-exists`, which the
- * guard rate counts). A draft whose outcome is outside the IRAP vocabulary gives no outcome, so
+ * citations by pack path. A citation of a chunk with no path failed `citation-exists`, which the
+ * guard rate counts, and is counted in `unresolvedCitations`, which citation precision counts as
+ * wrong (#144). A draft whose outcome is outside the IRAP vocabulary gives no outcome, so
  * the control failed, as a run result has no other place for it; a quality outside the scale is
  * left out. A failed control carries why, as an error code and its fixed message.
  */
@@ -56,12 +57,14 @@ export function assessmentOf(
     const path = pathOf(chunkId);
     return path === undefined ? [] : [{ path, quote }];
   });
+  const unresolved = draft.citations.length - citations.length;
   return {
     ismId,
     status: proposed.status,
     outcome: outcome.data,
     ...(quality.success && { quality: quality.data }),
     citations,
+    ...(unresolved > 0 && { unresolvedCitations: unresolved }),
     guards: [...guards],
   };
 }

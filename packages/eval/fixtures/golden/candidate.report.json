@@ -55,6 +55,11 @@
       "total": 10,
       "value": 0.1
     },
+    "prdFalseEffective": {
+      "hits": 1,
+      "total": 21,
+      "value": 0.047619
+    },
     "unsupportedEffective": 0,
     "gapRecall": {
       "hits": 8,
@@ -71,6 +76,7 @@
       "total": 41,
       "value": 1
     },
+    "unresolvedCitations": 0,
     "guardFailure": {
       "hits": 2,
       "total": 128,

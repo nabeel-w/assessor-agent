@@ -12,6 +12,7 @@ Controls: ISM-0041, ISM-0043, ISM-0123, ISM-0252, ISM-0428, ISM-0430, ISM-0580, 
 | Started | 2026-12-16T01:00:00Z | 2026-12-16T02:00:00Z |
 | Outcome agreement | 81.0% | 95.2% |
 | False "Effective" rate | 20.0% | 10.0% |
+| False "Effective" rate (PRD target) | 4.8% | 4.8% |
 | Citation precision | 97.0% | 100.0% |
 | Citation recall | 78.0% | 100.0% |
 | Gap recall (controls) | 55.6% | 88.9% |
@@ -21,7 +22,7 @@ Controls: ISM-0041, ISM-0043, ISM-0123, ISM-0252, ISM-0428, ISM-0430, ISM-0580, 
 | Left for the assessor | 4.8% | 4.8% |
 | Time per control, median | 8676 ms | 6352 ms |
 | Time per control, 95th percentile | 12271 ms | 8757 ms |
-| Peak memory per control, highest | 217.0 MiB | 217.0 MiB |
+| Peak memory of the run | 217.0 MiB | 217.0 MiB |
 
 ## Compared with baseline
 

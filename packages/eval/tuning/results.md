@@ -4,11 +4,11 @@
 
 Controls: ISM-0041, ISM-0043, ISM-0428, ISM-1175, ISM-1490
 
-| Entry | Tier | Model | Prompt | Outcome agreement | False "Effective" rate | Citation precision | Citation recall | Gap recall (controls) | Gap recall (rule findings) | Rule finding precision | Guard failure rate | Left for the assessor |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| weak-laptop | weak-laptop | small-model | propose@1 | 20.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
-| laptop | laptop | medium-model | propose@1 | 20.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
-| gpu-server | gpu-server | large-model | propose@1 | 20.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
+| Entry | Tier | Model | Prompt | Outcome agreement | False "Effective" rate | False "Effective" rate (PRD target) | Citation precision | Citation recall | Gap recall (controls) | Gap recall (rule findings) | Rule finding precision | Guard failure rate | Left for the assessor |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| weak-laptop | weak-laptop | small-model | propose@1 | 20.0% | 0.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
+| laptop | laptop | medium-model | propose@1 | 20.0% | 0.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
+| gpu-server | gpu-server | large-model | propose@1 | 20.0% | 0.0% | 0.0% | not measured | 0.0% | 100.0% | not measured | not measured | 0.0% | 0.0% |
 
 ## Defaults per tier
 
