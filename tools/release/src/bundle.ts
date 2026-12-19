@@ -15,10 +15,15 @@ export interface BundleDoc {
   readonly target: string;
 }
 
-/** The guides every bundle carries. */
+/**
+ * The guides every bundle carries. `PROVIDERS.md` covers pointing `aa` at a model server, the
+ * refusals a user meets (proxy variables on a corporate machine among them) and the opt-in hosted
+ * providers; MODEL-SETUP.md points to it (#128).
+ */
 export const BUNDLE_DOCS: readonly BundleDoc[] = [
   { source: "docs/offline-install.md", target: "INSTALL.md" },
   { source: "docs/model-setup.md", target: "MODEL-SETUP.md" },
+  { source: "docs/providers.md", target: "PROVIDERS.md" },
   { source: "docs/pilot-support.md", target: "SUPPORT.md" },
 ];
 

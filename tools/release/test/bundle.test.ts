@@ -31,10 +31,11 @@ describe("bundle layout", () => {
     expect(missingFiles(requiredFiles())).toEqual([]);
   });
 
-  test("ships the install, model setup and support guides from docs/", async () => {
+  test("ships the install, model setup, providers and support guides from docs/", async () => {
     expect(BUNDLE_DOCS.map((doc) => doc.target)).toEqual([
       "INSTALL.md",
       "MODEL-SETUP.md",
+      "PROVIDERS.md",
       "SUPPORT.md",
     ]);
     for (const doc of BUNDLE_DOCS) {

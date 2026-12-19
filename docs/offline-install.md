@@ -14,6 +14,7 @@ English language data are compiled into each binary.
 |---|---|
 | `INSTALL.md` | This guide |
 | `MODEL-SETUP.md` | How to set up llama.cpp `llama-server` (the default) or Ollama, offline |
+| `PROVIDERS.md` | Pointing `aa` at a model server, the refusals you may meet, and the opt-in hosted providers (NC only) |
 | `bun-<target>/aa` (`aa.exe` on Windows) | The binary for one platform; one folder per target, below |
 | `bun-<target>/aa.map` | Its source map, for reading crash stack traces; not needed to run |
 | `SHA256SUMS` | SHA-256 of every file in the bundle |

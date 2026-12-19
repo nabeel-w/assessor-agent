@@ -15,7 +15,7 @@ example "Pilot A") for the firm.
       and licence report attached (P7-T1, `docs/release.md`). **(owner)**
 - [ ] The bundle installs and passes `aa doctor --offline` with networking off on the pilot's
       platforms (the release workflow does this on all six; P7-T2).
-- [ ] The bundle carries `INSTALL.md`, `MODEL-SETUP.md` and `SUPPORT.md`.
+- [ ] The bundle carries `INSTALL.md`, `MODEL-SETUP.md`, `PROVIDERS.md` and `SUPPORT.md`.
 - [ ] The **Pilot issue** form is live in the repository and GitHub's private vulnerability
       reporting is turned on (Security tab). **(owner)**
 - [ ] A maintainer is named to triage pilot issues, with an agreed response time. **(owner)**
